@@ -1,0 +1,230 @@
+# Product Requirements Document (PRD): BukaPasal
+
+| Metadata Dokumen | Keterangan |
+| :--- | :--- |
+| **Nama Produk** | **BukaPasal** |
+| **Kompetisi** | Web Application Competition TECHCOMFEST 2027 (UKM PCC Polines) |
+| **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
+| **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
+| **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
+| **Versi PRD** | v1.2 (Final + NLP Matcher & Prinsip UI/UX Warga) |
+| **Tanggal Penyusunan** | 2 Desember 2026 |
+| **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(16 hari efektif)* |
+| **Tech Stack** | Next.js (App Router) + TypeScript + Tailwind CSS + PostgreSQL (Neon) + Vercel |
+| **Tim** | 3 Orang |
+
+---
+
+## 1. Visi Produk & Tujuan Kompetisi
+
+### 1.1 Pernyataan Masalah
+Masyarakat Indonesia menghadapi kesenjangan akses terhadap rancangan peraturan perundang-undangan (RUU/Perda):
+1. Draf revisi diterbitkan dalam format PDF ratusan halaman tanpa tampilan perbandingan langsung dengan aturan lama.
+2. Perubahan kata kunci krusial (misalnya `wajib` menjadi `dapat`) sering luput dari pengawasan publik hingga aturan disahkan.
+3. Masukan warga di media sosial tidak terstruktur sehingga tidak memenuhi syarat formil *Meaningful Participation* (Putusan MK No. 91/PUU-XVIII/2020 & UU No. 13/2022).
+
+### 1.2 Tujuan Produk
+Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybrid** (*Deterministic Legal Engine + Grounded Generative AI API*) yang memungkinkan warga, akademisi, dan jurnalis memahami perubahan pasal dalam hitungan menit, mendeteksi risiko pasal karet serta konflik rujukan, dan menghasilkan dokumen aspirasi standar RDPU.
+
+### 1.3 Metrik Keberhasilan (Selaras Bobot Penilaian Rulebook)
+- **Fungsionalitas & Kinerja (30%):** Tautan publik Vercel bebas *error* fatal, halaman utama dan studi kasus terbuka `< 1,5 detik`, seluruh alur inti (*Diff, Risk Scanner, Graph, Persona AI, Export PDF/PNG, Sandbox*) berjalan mulus di desktop maupun seluler.
+- **Kesesuaian Tema & Solusi (25%):** Selaras langsung dengan SDG 16 (Target 16.6 & 16.7) dan alur partisipasi publik Indonesia.
+- **Desain UI/UX (25%):** Navigasi intuitif tanpa paksaan registrasi (*zero-friction judging*), keterbacaan teks hukum tinggi, dan estetika *Civic Editorial*.
+- **Demo Video (20%):** Alur *end-to-end* dari masalah PDF hingga ekspor Kertas Posisi RDPU dapat didemonstrasikan secara runtut dalam 3 menit.
+
+---
+
+## 2. Batasan Cakupan (*Scope & Non-Goals* untuk Sprint 16 Hari)
+
+### 2.1 Termasuk dalam Cakupan (MVP)
+- Katalog regulasi dengan **3 studi kasus regulasi Indonesia terkurasi** (*pre-loaded* + *AI cache*):
+  1. Perbandingan Revisi **UU ITE** (pasal pencemaran nama baik & transaksi elektronik).
+  2. Perbandingan Draf **Perda Retribusi & Penataan Ruang/UMKM**.
+  3. Perbandingan Aturan **Perlindungan Pekerja Digital / Ketenagakerjaan**.
+- Mesin *Deterministic Legal Engine* (`parser`, `word-level diff`, `risk scanner`, `citation graph`, dan `nlp-matcher` berbasis TF-IDF + *Cosine Similarity*) + *unit test*.
+- Antarmuka *3-Pane Diff Workspace* (*Split View* & *Unified View*, filter perubahan/risiko, navigasi pohon Bab/Pasal).
+- *Grounded Generative AI Layer* (via API): Simulator *"Dampaknya Buat Saya"* (4 persona) & *Civic Aspirasi Polisher*.
+- Partisipasi publik *inline* per pasal (`Dukung`, `Usul Revisi`, `Tolak`, *upvote*, dan ringkasan konsensus).
+- Generator **PDF Kertas Posisi RDPU** dan **PNG Shareable Fact-Card**.
+- Mode **Sandbox "Uji Draf Sendiri"** (input teks langsung atau unggah PDF teks + tombol 1-klik sampel).
+
+### 2.2 Di Luar Cakupan (*Non-Goals* MVP)
+- Melatih (*training*) model AI/ML sendiri dari nol — lapisan AI cukup menggunakan **integrasi Generative AI API** yang di-*ground* dengan hasil dari *Deterministic Legal Engine*.
+- Integrasi *scraping* otomatis *real-time* ke situs JDIH/DPR (berisiko *timeout* atau struktur HTML berubah saat dinilai juri).
+- OCR untuk PDF hasil *scan* gambar (fokus pada PDF berbasis teks/digital dan input teks langsung).
+- Sistem otentikasi kompleks (cukup mode anonim/nama tampilan opsional + sesi ringan agar juri langsung bisa mencoba).
+- *Multi-user real-time collaborative editing*.
+
+---
+
+## 3. Pengguna Sasaran & Persona
+
+1. **Dewan Juri Techcomfest *(Pengguna Prioritas Evaluasi)*:** Ingin langsung menguji fitur inti dalam <3 menit tanpa terhambat halaman login. Membutuhkan data nyata, respons cepat, dan bukti kecanggihan teknis pada *Sandbox*.
+2. **Warga Umum / Mahasiswa / Pekerja / UMKM *(Pengguna Akhir)*:** Ingin cepat memahami apakah sebuah aturan baru merugikan atau menguntungkan dirinya tanpa membaca ratusan halaman.
+3. **Jurnalis / Aktivis / BEM / Asosiasi *(Pengguna Lanjutan)*:** Membutuhkan deteksi pasal berisiko, peta rujukan antar-pasal, dan ekspor dokumen Kertas Posisi RDPU yang rapi.
+
+---
+
+## 4. Kebutuhan Fungsional (*Functional Requirements*)
+
+### FR-01: Katalog Regulasi & Halaman Utama (*Zero-Friction Entry*)
+- **FR-01.1:** Halaman utama langsung menampilkan ringkasan nilai produk (*hero section* ringkas), statistik cepat temuan perubahan, dan daftar 3 studi kasus regulasi siap buka tanpa *login wall*.
+- **FR-01.2:** Setiap kartu regulasi menampilkan judul, kategori (*Nasional/Daerah*), status (*Rancangan/Berlaku*), jumlah pasal berubah, dan jumlah pasal berisiko tinggi.
+- **FR-01.3:** Tersedia tombol pintas langsung menuju **Sandbox Uji Draf Sendiri**.
+
+### FR-02: Mesin Parser & *Visual Legislative Diff* (Non-AI)
+- **FR-02.1:** Sistem memecah teks regulasi Indonesia mengikuti hierarki standar (`BAB → Bagian → Pasal → Ayat → Huruf`) dengan mempertahankan nomor identitas tiap unit.
+- **FR-02.2:** Mendukung dua mode tampilan: **Split View** (Lama di kiri, Baru di kanan) dan **Unified View** (gabungan baris merah/hijau).
+- **FR-02.3:** Penyorotan perubahan hingga tingkat kata/frasa: penambahan (hijau), penghapusan (merah coret), dan pasal baru/dihapus utuh.
+- **FR-02.4:** Panel navigasi kiri (*Legal Outline Tree*) menyediakan filter: `Semua Pasal`, `Hanya Berubah`, dan `Risiko Tinggi`.
+
+### FR-03: *Rule-Based Risk & Pasal Karet Scanner* (Non-AI)
+- **FR-03.1:** Mendeteksi otomatis pergeseran kata modal hukum pada teks yang berubah (misal `wajib → dapat`, `harus → dimungkinkan`, `dilarang → dikecualikan`).
+- **FR-03.2:** Mendeteksi frasa multitafsir (*pasal karet*) seperti *"sebagaimana mestinya"*, *"pihak tertentu"*, *"kepentingan umum"*, atau delegasi penuh ke aturan turunan tanpa batas waktu.
+- **FR-03.3:** Mendeteksi perubahan angka sanksi, denda, tarif retribusi, atau masa pidana.
+- **FR-03.4:** Menampilkan *badge* tingkat keparahan (`Rendah`, `Sedang`, `Kritis`) beserta daftar alasan aturan yang terpicu (*explainable rule triggers*).
+
+### FR-04: *Interactive Citation & Topic Similarity Graph* (Non-AI)
+- **FR-04.1:** Mengekstrak rujukan internal (misal *"Pasal 27 ayat (3)"*) dan rujukan eksternal (misal *"UU No. 11 Tahun 2008"*) menggunakan parser pola regulasi.
+- **FR-04.2:** Menggunakan modul **`nlp-matcher` (TF-IDF + *Cosine Similarity* Bahasa Indonesia)** untuk mendeteksi keterkaitan topik antar-pasal yang tidak saling menyebut nomor pasal secara eksplisit.
+- **FR-04.3:** Merender graf interaktif (zoom, pan, klik node) dengan dua jenis relasi: **Garis Solid** (*Rujukan Eksplisit*) dan **Garis Putus-Putus** (*Kemiripan Substansi / Potensi Tumpang Tindih*).
+- **FR-04.4:** Ketika pengguna memilih satu pasal di *Diff Viewer*, node terkait pada graf ikut tersorot (*ripple highlight*) untuk menunjukkan pasal lain yang terdampak oleh perubahan tersebut.
+
+### FR-05: *Grounded Generative AI Layer* (Dampak Persona & Perapi Aspirasi)
+- **FR-05.1:** Pada panel kanan, pengguna dapat memilih 1 dari 4 persona (`Warga Umum`, `Mahasiswa`, `Pekerja / Gig Worker`, `Pelaku UMKM`).
+- **FR-05.2:** Generative AI API menghasilkan penjelasan berformat JSON terstruktur (*Inti Perubahan*, *Dampak bagi Persona*, *Hal yang Perlu Diwaspadai*, dan *Kutipan Bukti Pasal*) dengan konteks terkunci **hanya** pada teks pasal lama dan baru yang sedang dibuka.
+- **FR-05.3:** Hasil penjelasan AI untuk 3 studi kasus utama disimpan di *cache* PostgreSQL (Neon) agar termuat instan dan tetap berfungsi meski kuota API eksternal penuh (*graceful fallback*).
+- **FR-05.4:** Fitur **AI Aspirasi Polisher** mengubah draf keluhan berbahasa santai menjadi kalimat masukan resmi RDPU dalam 1 klik, dengan pratinjau yang dapat disunting sebelum dikirim.
+
+### FR-06: Partisipasi Publik *Inline* & Ekspor Dokumen Nyata
+- **FR-06.1:** Pengguna dapat membuka utas komentar pada setiap pasal, memilih sikap (`Dukung`, `Usul Revisi`, `Tolak`), mengisi komentar serta usulan redaksi alternatif, dan melakukan *upvote*.
+- **FR-06.2:** Untuk menjaga kelancaran demo, pengguna dapat mengirim komentar langsung sebagai *"Warga Demo"* atau memasukkan nama tampilan/inisial opsional tanpa verifikasi email.
+- **FR-06.3:** **Klasterisasi Aspirasi Otomatis (`nlp-matcher`):** Mengelompokkan komentar warga yang memiliki kemiripan isu (berbasis TF-IDF + *Cosine Similarity*) menjadi ringkasan klaster topik pada tiap pasal tanpa membebani kuota Generative AI API.
+- **FR-06.4:** **Export Kertas Posisi RDPU (PDF):** Mengunduh dokumen PDF terformat rapi berisi ringkasan regulasi, daftar pasal prioritas, perbandingan teks *Before/After*, klaster masukan publik, dan usulan redaksi.
+- **FR-06.5:** **Shareable Fact-Card (PNG):** Mengunduh kartu gambar ringkas untuk 1 pasal tertentu yang menampilkan perbandingan singkat dan tautan sumber resmi.
+
+### FR-07: *Sandbox* "Uji Draf Sendiri"
+- **FR-07.1:** Menyediakan dua area input (Teks/PDF Versi Lama dan Teks/PDF Versi Baru) dengan batas ukuran aman (maksimal 5 MB / 50.000 karakter untuk menjaga performa peramban).
+- **FR-07.2:** Menyediakan tombol **"Muat Contoh Cepat"** agar penguji dapat mencoba *live parsing, diff, risk scanner,* dan *graph* dalam 1 klik.
+
+---
+
+## 5. Kebutuhan Non-Fungsional (*Non-Functional Requirements*)
+
+1. **Performa & Ketersediaan:**
+   - *First Contentful Paint* `< 1,5 detik` pada koneksi standar.
+   - Proses *parsing* dan *diff* untuk dokumen hingga 100 pasal selesai `< 500 ms`.
+2. **Keamanan & Privasi (Kepatuhan Rulebook AI):**
+   - *API Key* AI hanya disimpan di sisi server (*environment variable* Vercel), tidak pernah terekspos ke klien.
+   - Input teks pengguna pada *Sandbox* tidak dicatat secara permanen ke publik tanpa persetujuan.
+   - Selalu menyertakan *disclaimer* bahwa ringkasan AI bersifat bantu-paham dan bukan nasihat hukum mengikat.
+3. **Responsivitas & Aksesibilitas:**
+   - Tata letak adaptif: *3-Pane Workspace* pada desktop (`>= 1024px`) dan navigasi tab terpadu (*Outline | Diff | Analisis & Graf*) pada tablet/seluler (`< 1024px`).
+   - Kontras warna memenuhi standar WCAG AA agar teks hukum nyaman dibaca.
+4. **Prinsip UI/UX Ramah Semua Kalangan (*Citizen-First UX*):**
+   - **Bahasa Antarmuka Non-Teknis:** Menghindari jargon teknis di label tombol utama (misalnya *Visual Diff* → **"Lihat Perubahan"**, *Risk Severity* → **"Perlu Diwaspadai"**, *Persona Simulator* → **"Dampaknya Buat Saya"**, *Export RDPU* → **"Unduh Surat Masukan (PDF)"**).
+   - ***Progressive Disclosure*:** Menyajikan ringkasan paling mudah dicerna terlebih dahulu (label warna perubahan, skor risiko, dan penjelasan 2 kalimat), sementara detail graf keterkaitan dan *Sandbox* tersedia pada tab lanjutan agar tidak membanjiri pengguna awam.
+   - **Keterbacaan Seluler:** Pada layar kecil, *Split View* otomatis beralih ke *Unified View* vertikal yang lega dan mudah digulir.
+
+---
+
+## 6. Arsitektur Data & Skema Basis Data (PostgreSQL Neon)
+
+```mermaid
+erDiagram
+    REGULATIONS ||--o{ ARTICLES : contains
+    ARTICLES ||--o{ AI_ANALYSES : caches
+    ARTICLES ||--o{ COMMENTS : receives
+    ARTICLES ||--o{ ARTICLE_REFERENCES : links
+
+    REGULATIONS {
+        uuid id PK
+        string slug UK
+        string title
+        string category
+        string status
+        string source_label
+        timestamp created_at
+    }
+    ARTICLES {
+        uuid id PK
+        uuid regulation_id FK
+        string chapter_label
+        string article_number
+        int sort_order
+        text old_text
+        text new_text
+        string change_type
+        string severity
+        jsonb risk_flags
+    }
+    ARTICLE_REFERENCES {
+        uuid id PK
+        uuid source_article_id FK
+        string target_article_number
+        string external_law_ref
+    }
+    AI_ANALYSES {
+        uuid id PK
+        uuid article_id FK
+        string persona
+        jsonb structured_explanation
+        timestamp cached_at
+    }
+    COMMENTS {
+        uuid id PK
+        uuid article_id FK
+        string author_name
+        string stance
+        text body
+        text proposed_text
+        int upvotes
+        timestamp created_at
+    }
+```
+
+---
+
+## 7. Kontrak API Inti (*Next.js App Router Route Handlers*)
+
+| Endpoint | Metode | Fungsi Utama |
+| :--- | :--- | :--- |
+| `/api/regulations` | `GET` | Mengambil daftar regulasi beserta ringkasan jumlah perubahan & risiko. |
+| `/api/regulations/[slug]` | `GET` | Mengambil detail struktur pasal, hasil *diff*, *risk flags*, dan data graf rujukan. |
+| `/api/ai/explain` | `POST` | Menghasilkan/mengambil *cache* analisis dampak berdasarkan `articleId` & `persona`. |
+| `/api/ai/polish` | `POST` | Mengubah keluhan bahasa awam menjadi draf masukan formal RDPU. |
+| `/api/comments` | `GET` / `POST` | Mengambil dan menambahkan komentar *inline* per pasal (disertai *rate limit* dasar). |
+| `/api/comments/[id]/upvote` | `POST` | Menambah jumlah dukungan (*upvote*) pada satu komentar. |
+| `/api/sandbox/analyze` | `POST` | Memproses ekstraksi teks PDF/teks mentah secara *on-the-fly* dengan `legal-engine`. |
+
+---
+
+## 8. Penanganan *Edge Cases*
+
+1. **Format Teks Regulasi Tidak Seragam pada *Sandbox*:** Jika pengguna menempelkan teks yang tidak memakai format `Pasal X` secara baku, parser menyediakan *fallback* pemecahan per paragraf bernomor agar *diff* tetap berjalan tanpa *crash*.
+2. **Kegagalan / Limit API AI:** Jika kuota AI habis atau *timeout*, sistem menampilkan analisis deterministik (*Risk Flags* + ringkasan perubahan kata) dengan pesan informatif tanpa memblokir fitur lain.
+3. **File PDF Terkunci atau Berbasis Gambar (*Scan*):** Menampilkan peringatan ramah yang menyarankan pengguna menempelkan teks langsung atau memakai tombol contoh cepat.
+4. **Komentar Spam / Panjang Berlebih:** Validasi panjang karakter (`10–1500` karakter) dan pembatasan frekuensi kirim sederhana per sesi.
+
+---
+
+## 9. Pembagian Peran Tim (3 Orang) & Roadmap 16 Hari
+
+### Rekomendasi Pembagian Tugas (3 Orang)
+- **Anggota 1 — *Legal Engine & Backend Lead*:**
+  - Membangun `packages/legal-engine` (*parser*, *diff*, *risk scanner*, *citation graph*, dan `nlp-matcher` TF-IDF) + *unit test*.
+  - Setup PostgreSQL Neon + ORM (Drizzle/Prisma), API Routes, dan integrasi Generative AI API (*strict grounding* + *caching*).
+- **Anggota 2 — *Frontend & UI/UX Engineer*:**
+  - Membangun *Design System* (Tailwind CSS + komponen kustom) dengan estetika *Civic Editorial*.
+  - Mengimplementasikan halaman katalog, *3-Pane Diff Workspace*, *Interactive Citation Graph* (React Flow), *Sandbox UI*, serta fitur *Export PDF/PNG*.
+- **Anggota 3 — *Product Data, QA & Demo Lead*:**
+  - Mengurasi 3 dataset studi kasus regulasi Indonesia (*Revisi UU ITE*, *Perda Retribusi & UMKM*, *Perlindungan Pekerja Digital*) beserta *pre-warm cache* AI.
+  - Melakukan *end-to-end testing* (desktop & mobile), menyusun dokumentasi `README.md`, serta memproduksi & mengedit video demo (Google Drive).
+
+### Ringkasan Jadwal Eksekusi (2 – 18 Desember 2026)
+- **2 – 4 Des:** Inisialisasi monorepo, setup Neon DB, pembangunan `legal-engine` + *unit test*.
+- **5 – 8 Des:** Halaman utama, *3-Pane Diff Workspace*, *Citation Graph*, dan *seed* 3 regulasi.
+- **9 – 12 Des:** Integrasi Generative AI API + *caching*, *Inline Comment & Upvote*, serta *Sandbox*.
+- **13 – 15 Des:** *Export PDF RDPU* & *PNG Fact-Card*, *UI/UX polish* (*Best Visual Aesthetics*), responsivitas mobile.
+- **16 – 17 Des:** *Deploy* ke Vercel, *smoke test* produksi, perekaman & editing video demo.
+- **18 Des (maks. 23.59 WIB):** Verifikasi tautan (Vercel, GitHub monorepo publik, Google Drive *viewer*) & pengumpulan di `techcomfest.ukmpcc.org`.

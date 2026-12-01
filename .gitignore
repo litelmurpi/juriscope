@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js & Build Outputs
+.next/
+out/
+dist/
+build/
+.turbo/
+
+# Environment Variables (WAJIB DIABAIKAN - JANGAN COMMIT API KEY)
+.env
+.env*.local
+.env.production
+
+# Logs & Debug
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Testing & Coverage
+coverage/
+.nyc_output/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Vercel
+.vercel/
+
+# Local reference PDFs
+Rulebook WEB APP Techcomfest 2027.pdf
+blueprint_bedahpasal_techcomfest_2027.pdf
