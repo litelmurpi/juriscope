@@ -7,7 +7,7 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.4 (Final — Penetapan Nama Produk: Juriscope) |
+| **Versi PRD** | v1.5 (Final — Hybrid Auth & Anti-Abuse Guardrails) |
 | **Tanggal Penyusunan** | 2 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(16 hari efektif)* |
 | **Tech Stack** | Next.js (App Router) + TypeScript + Tailwind CSS + PostgreSQL (Neon) + Vercel |
@@ -52,7 +52,7 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
 - Melatih (*training*) model AI/ML sendiri dari nol — lapisan AI cukup menggunakan **integrasi Generative AI API** yang di-*ground* dengan hasil dari *Deterministic Legal Engine*.
 - Integrasi *scraping* otomatis *real-time* ke situs JDIH/DPR (berisiko *timeout* atau struktur HTML berubah saat dinilai juri).
 - OCR untuk PDF hasil *scan* gambar (fokus pada PDF berbasis teks/digital dan input teks langsung).
-- Sistem otentikasi kompleks (cukup mode anonim/nama tampilan opsional + sesi ringan agar juri langsung bisa mencoba).
+- Sistem verifikasi identitas kependudukan (KTP/NIK) — cukup autentikasi ringan (*Google/Email* + tombol *1-Klik Penguji Demo*) khusus untuk fitur komentar dan *vote*.
 - *Multi-user real-time collaborative editing*.
 
 ---
@@ -98,7 +98,7 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
 
 ### FR-06: Partisipasi Publik *Inline* & Ekspor Dokumen Nyata
 - **FR-06.1:** Pengguna dapat membuka utas komentar pada setiap pasal, memilih sikap (`Dukung`, `Usul Revisi`, `Tolak`), mengisi komentar serta usulan redaksi alternatif, dan melakukan *upvote*.
-- **FR-06.2:** Untuk menjaga kelancaran demo, pengguna dapat mengirim komentar langsung sebagai *"Warga Demo"* atau memasukkan nama tampilan/inisial opsional tanpa verifikasi email.
+- **FR-06.2:** **Hybrid Auth untuk Partisipasi:** Membaca regulasi, melihat *diff*, simulasi persona AI, *Sandbox*, dan ekspor PDF/PNG tetap **100% tanpa login**. Aksi menulis komentar dan *upvote* memerlukan sesi login (tersedia pilihan **Login Nyata** via Google/Email serta tombol **"1-Klik Masuk sebagai Penguji (Demo)"** agar dewan juri tidak terhambat saat evaluasi), disertai proteksi *1 akun = 1 vote* dan filter kata kasar/SARA/spam.
 - **FR-06.3:** **Klasterisasi Aspirasi Otomatis (`nlp-matcher`):** Mengelompokkan komentar warga yang memiliki kemiripan isu (berbasis TF-IDF + *Cosine Similarity*) menjadi ringkasan klaster topik pada tiap pasal tanpa membebani kuota Generative AI API.
 - **FR-06.4:** **Export Kertas Posisi RDPU (PDF):** Mengunduh dokumen PDF terformat rapi berisi ringkasan regulasi, daftar pasal prioritas, perbandingan teks *Before/After*, klaster masukan publik, dan usulan redaksi.
 - **FR-06.5:** **Shareable Fact-Card (PNG):** Mengunduh kartu gambar ringkas untuk 1 pasal tertentu yang menampilkan perbandingan singkat dan tautan sumber resmi.
@@ -152,7 +152,18 @@ erDiagram
     ARTICLES ||--o{ AI_ANALYSES : caches
     ARTICLES ||--o{ COMMENTS : receives
     ARTICLES ||--o{ ARTICLE_REFERENCES : links
+    USERS ||--o{ COMMENTS : writes
+    USERS ||--o{ COMMENT_VOTES : casts
+    COMMENTS ||--o{ COMMENT_VOTES : receives
 
+    USERS {
+        uuid id PK
+        string email UK
+        string name
+        string role
+        boolean is_demo
+        timestamp created_at
+    }
     REGULATIONS {
         uuid id PK
         string slug UK
@@ -190,11 +201,18 @@ erDiagram
     COMMENTS {
         uuid id PK
         uuid article_id FK
+        uuid user_id FK
         string author_name
         string stance
         text body
         text proposed_text
         int upvotes
+        timestamp created_at
+    }
+    COMMENT_VOTES {
+        uuid id PK
+        uuid comment_id FK
+        uuid user_id FK
         timestamp created_at
     }
 ```
@@ -205,12 +223,13 @@ erDiagram
 
 | Endpoint | Metode | Fungsi Utama |
 | :--- | :--- | :--- |
+| `/api/auth/*` | `GET` / `POST` | Autentikasi pengguna (Google/Email) dan *1-Click Demo Login* untuk penguji. |
 | `/api/regulations` | `GET` | Mengambil daftar regulasi beserta ringkasan jumlah perubahan & risiko. |
 | `/api/regulations/[slug]` | `GET` | Mengambil detail struktur pasal, hasil *diff*, *risk flags*, dan data graf rujukan. |
 | `/api/ai/explain` | `POST` | Menghasilkan/mengambil *cache* analisis dampak berdasarkan `articleId` & `persona`. |
 | `/api/ai/polish` | `POST` | Mengubah keluhan bahasa awam menjadi draf masukan formal RDPU. |
-| `/api/comments` | `GET` / `POST` | Mengambil dan menambahkan komentar *inline* per pasal (disertai *rate limit* dasar). |
-| `/api/comments/[id]/upvote` | `POST` | Menambah jumlah dukungan (*upvote*) pada satu komentar. |
+| `/api/comments` | `GET` / `POST` | Mengambil (`public`) dan menambahkan (`auth required`) komentar *inline* per pasal, disertai *rate limit* & filter konten. |
+| `/api/comments/[id]/upvote` | `POST` | Menambah/membatalkan dukungan (*1-user-1-vote*, `auth required`). |
 | `/api/sandbox/analyze` | `POST` | Memproses ekstraksi teks PDF/teks mentah secara *on-the-fly* dengan `legal-engine`. |
 
 ---
@@ -220,7 +239,7 @@ erDiagram
 1. **Format Teks Regulasi Tidak Seragam pada *Sandbox*:** Jika pengguna menempelkan teks yang tidak memakai format `Pasal X` secara baku, parser menyediakan *fallback* pemecahan per paragraf bernomor agar *diff* tetap berjalan tanpa *crash*.
 2. **Kegagalan / Limit API AI:** Jika kuota AI habis atau *timeout*, sistem menampilkan analisis deterministik (*Risk Flags* + ringkasan perubahan kata) dengan pesan informatif tanpa memblokir fitur lain.
 3. **File PDF Terkunci atau Berbasis Gambar (*Scan*):** Menampilkan peringatan ramah yang menyarankan pengguna menempelkan teks langsung atau memakai tombol contoh cepat.
-4. **Komentar Spam / Panjang Berlebih:** Validasi panjang karakter (`10–1500` karakter) dan pembatasan frekuensi kirim sederhana per sesi.
+4. **Komentar Spam, Bot Vote & Konten Terlarang:** Diterapkan kewajiban sesi login (*1-user-1-vote* via tabel `COMMENT_VOTES`), pembatasan frekuensi (*rate limit*), validasi panjang karakter (`10–1500` karakter), sanitasi XSS, serta filter kata kasar/SARA/tautan promosi.
 
 ---
 

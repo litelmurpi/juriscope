@@ -17,6 +17,19 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-03 02:39 WIB] — `PRD.md` (v1.4 → v1.5)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menerapkan skema **Hybrid Auth** pada `PRD.md` (akses baca, *diff*, persona AI, *Sandbox*, dan ekspor tetap tanpa login; aksi menulis komentar dan *upvote* mewajibkan sesi login dengan opsi Login Nyata serta tombol *1-Klik Masuk sebagai Penguji (Demo)*).
+  - Menambahkan tabel `USERS` dan `COMMENT_VOTES` pada Skema Basis Data (6.2), endpoint `/api/auth/*` pada Kontrak API (7), serta proteksi *1-user-1-vote*, *rate limit*, dan filter SARA/spam pada *Edge Cases* (8).
+- **Alasan:** Menutup celah penyalahgunaan (*spam* & manipulasi *vote*) pada partisipasi publik sekaligus mempertahankan kemudahan pengujian (*Zero-Friction Judging*) bagi dewan juri.
+
+### [2026-12-03 01:26 WIB] — `DESIGN.md` (Dokumen Baru)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Membuat `DESIGN.md` di root repositori sebagai panduan sistem desain resmi **Juriscope** (mengadaptasi estetika *editorial legal-tech* `harvey.ai`: latar kertas hangat `#FAFAF9`, tinta arang `#0F0E0D`, aksen `#1A5BDB`, pasangan font `Newsreader` + `Plus Jakarta Sans` + `JetBrains Mono`, radius presisi `4px–8px`, dan warna semantik *diff*).
+- **Alasan:** Menjadi acuan baku tampilan UI/UX saat membangun `apps/web` agar konsisten, nyaman dibaca semua kalangan, dan kompetitif untuk kategori *Best Visual Aesthetics*.
+
 ### [2026-12-03 00:40 WIB] — `PRD.md` (v1.3 → v1.4), `AGENTS.md`, `README.md`, `CHANGELOG_DOCS.md`
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:**
