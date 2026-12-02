@@ -7,7 +7,7 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.2 (Final + NLP Matcher & Prinsip UI/UX Warga) |
+| **Versi PRD** | v1.3 (Final + Sumber Data Resmi & Strategi Update) |
 | **Tanggal Penyusunan** | 2 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(16 hari efektif)* |
 | **Tech Stack** | Next.js (App Router) + TypeScript + Tailwind CSS + PostgreSQL (Neon) + Vercel |
@@ -129,6 +129,22 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
 ---
 
 ## 6. Arsitektur Data & Skema Basis Data (PostgreSQL Neon)
+
+### 6.1 Sumber Data Resmi & Strategi Pembaruan
+Sesuai UU No. 28 Tahun 2014 tentang Hak Cipta Pasal 42 huruf b, teks peraturan perundang-undangan resmi di Indonesia berstatus domain publik. BukaPasal menggunakan strategi data hibrida agar cepat, stabil, dan tetap dinamis:
+
+1. **Data 3 Studi Kasus Utama (*Curated Seed* di PostgreSQL Neon):**
+   - Naskah resmi lama dan revisi diambil langsung dari portal pemerintah Indonesia:
+     - **JDIH BPK RI (`peraturan.bpk.go.id`):** Sumber utama teks UU, PP, Perpres, dan riwayat perubahan peraturan (misal perbandingan UU ITE & aturan ketenagakerjaan).
+     - **Peraturan.go.id & JDIHN (`jdihn.go.id`):** Sumber resmi Perda daerah (misal Perda Retribusi & Penataan UMKM).
+     - **JDIH DPR RI (`jdih.dpr.go.id`) & PartisipasiKu BPHN (`partisipasiku.bphn.go.id`):** Sumber draf RUU dan Naskah Akademik terbaru.
+   - Disimpan sebagai *seed data* terkurasi (`data/seed-regulations/`) di PostgreSQL Neon beserta tautan sumber resminya, sehingga halaman termuat `< 1,5 detik` tanpa risiko *down* dari situs eksternal.
+2. **Pembaruan *Real-Time* oleh Pengguna (*Mode Sandbox*):**
+   - Pengguna atau dewan juri dapat langsung menempelkan teks atau mengunggah PDF draf regulasi terbaru kapan saja melalui menu **Uji Draf Sendiri**.
+3. **Opsional — Cek Status Hukum via Discovery API (`pasal.id`):**
+   - Endpoint REST `GET /api/v1/search` dari `pasal.id` dapat digunakan secara opsional hanya untuk menampilkan metadata status berlaku/diubah (*graceful fallback* jika token/kuota tidak tersedia), **bukan** sebagai sumber teks utama pasal.
+
+### 6.2 Skema Basis Data (PostgreSQL Neon)
 
 ```mermaid
 erDiagram

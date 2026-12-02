@@ -33,6 +33,5 @@ Thumbs.db
 # Vercel
 .vercel/
 
-# Local reference PDFs
-Rulebook WEB APP Techcomfest 2027.pdf
-blueprint_bedahpasal_techcomfest_2027.pdf
+# Local reference & exported PDFs
+*.pdf
