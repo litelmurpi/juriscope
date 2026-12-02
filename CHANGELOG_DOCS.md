@@ -1,4 +1,4 @@
-# Changelog Dokumen Proyek — BukaPasal
+# Changelog Dokumen Proyek — Juriscope
 
 > [!IMPORTANT]
 > **ATURAN WAJIB TIM & AI AGENT:**
@@ -16,6 +16,12 @@ Setiap entri wajib memuat:
 ---
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
+
+### [2026-12-03 00:40 WIB] — `PRD.md` (v1.3 → v1.4), `AGENTS.md`, `README.md`, `CHANGELOG_DOCS.md`
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menetapkan nama resmi produk menjadi **Juriscope** (`juriscope`) menggantikan **BukaPasal** di seluruh dokumen proyek (`PRD.md`, `AGENTS.md`, `README.md`, dan judul `CHANGELOG_DOCS.md`).
+- **Alasan:** Nama **Juriscope** (*juris* [hukum/hak] + *-scope* [melihat/mengamati]) secara harfiah berarti "alat untuk melihat/mengamati hukum", mudah dijelaskan kepada publik maupun dewan juri, dan langsung menyiratkan fungsi pemantauan regulasi tanpa terdengar terlalu teknis.
 
 ### [2026-12-03 00:01 WIB] — `PRD.md` (v1.2 → v1.3)
 - **Pelaku:** Tim + AI Agent (Antigravity)

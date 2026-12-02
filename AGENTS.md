@@ -1,6 +1,6 @@
-# AGENTS.md — Panduan Kerja AI Agent & Tim (BukaPasal)
+# AGENTS.md — Panduan Kerja AI Agent & Tim (Juriscope)
 
-Dokumen ini adalah acuan wajib bagi seluruh anggota tim (3 orang) dan setiap AI Agent (*Antigravity, Cursor, Claude, Copilot, dll.*) yang bekerja di repositori **BukaPasal** untuk **Web Application Competition TECHCOMFEST 2027**.
+Dokumen ini adalah acuan wajib bagi seluruh anggota tim (3 orang) dan setiap AI Agent (*Antigravity, Cursor, Claude, Copilot, dll.*) yang bekerja di repositori **Juriscope** untuk **Web Application Competition TECHCOMFEST 2027**.
 
 ---
 
@@ -11,7 +11,7 @@ Dokumen ini adalah acuan wajib bagi seluruh anggota tim (3 orang) dan setiap AI 
 ---
 
 ## 2. Konteks Proyek & Kepatuhan Rulebook Lomba
-- **Produk:** **BukaPasal** — *Visual Legislative Diff*, analisis konflik regulasi, dan partisipasi publik terstruktur (Sub-Tema 1: *Smart Governance & Public Service*, SDG 16).
+- **Produk:** **Juriscope** — *Visual Legislative Diff*, analisis konflik regulasi, dan partisipasi publik terstruktur (Sub-Tema 1: *Smart Governance & Public Service*, SDG 16).
 - **Acuan Utama:** Selalu baca [PRD.md](PRD.md) sebelum mengambil keputusan fitur atau skema data.
 - **Kepatuhan Rulebook Techcomfest 2027:**
   - **Monorepo:** Seluruh kode (*frontend*, *backend/API*, `legal-engine`, *seed data*) berada dalam **satu repository GitHub**.

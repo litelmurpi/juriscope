@@ -1,13 +1,13 @@
-# Product Requirements Document (PRD): BukaPasal
+# Product Requirements Document (PRD): Juriscope
 
 | Metadata Dokumen | Keterangan |
 | :--- | :--- |
-| **Nama Produk** | **BukaPasal** |
+| **Nama Produk** | **Juriscope** |
 | **Kompetisi** | Web Application Competition TECHCOMFEST 2027 (UKM PCC Polines) |
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.3 (Final + Sumber Data Resmi & Strategi Update) |
+| **Versi PRD** | v1.4 (Final — Penetapan Nama Produk: Juriscope) |
 | **Tanggal Penyusunan** | 2 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(16 hari efektif)* |
 | **Tech Stack** | Next.js (App Router) + TypeScript + Tailwind CSS + PostgreSQL (Neon) + Vercel |
@@ -131,7 +131,7 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
 ## 6. Arsitektur Data & Skema Basis Data (PostgreSQL Neon)
 
 ### 6.1 Sumber Data Resmi & Strategi Pembaruan
-Sesuai UU No. 28 Tahun 2014 tentang Hak Cipta Pasal 42 huruf b, teks peraturan perundang-undangan resmi di Indonesia berstatus domain publik. BukaPasal menggunakan strategi data hibrida agar cepat, stabil, dan tetap dinamis:
+Sesuai UU No. 28 Tahun 2014 tentang Hak Cipta Pasal 42 huruf b, teks peraturan perundang-undangan resmi di Indonesia berstatus domain publik. Juriscope menggunakan strategi data hibrida agar cepat, stabil, dan tetap dinamis:
 
 1. **Data 3 Studi Kasus Utama (*Curated Seed* di PostgreSQL Neon):**
    - Naskah resmi lama dan revisi diambil langsung dari portal pemerintah Indonesia:

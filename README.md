@@ -1,4 +1,4 @@
-# BukaPasal — Visual Legislative Diff & Partisipasi Publik Terstruktur
+# Juriscope — Visual Legislative Diff & Partisipasi Publik Terstruktur
 
 > **Platform berbasis web untuk membedah perubahan rancangan peraturan perundang-undangan (RUU/Perda) secara visual, mendeteksi pasal berisiko dan konflik aturan secara deterministik, menerjemahkan dampak bagi warga dengan *Grounded AI*, serta menghasilkan surat masukan resmi RDPU.**
 
@@ -41,7 +41,7 @@ Proyek ini menggunakan pendekatan **Arsitektur Hybrid** untuk menjamin **0% halu
 ## Struktur Monorepo
 
 ```text
-bukapasal/
+juriscope/
 ├── apps/
 │   └── web/                      # Aplikasi Next.js (UI Workspace, API Routes, Export PDF/PNG)
 ├── packages/
@@ -62,7 +62,7 @@ bukapasal/
 ```bash
 # 1. Clone repositori
 git clone <url-repo-github>
-cd bukapasal
+cd juriscope
 
 # 2. Pasang dependensi
 npm install
