@@ -17,6 +17,12 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-03 00:01 WIB] — `PRD.md` (v1.2 → v1.3)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menambahkan Sub-bagian **6.1 Sumber Data Resmi & Strategi Pembaruan** pada `PRD.md` (merujuk `peraturan.bpk.go.id`, `peraturan.go.id`/`jdihn.go.id`, `jdih.dpr.go.id`, `partisipasiku.bphn.go.id`, Mode Sandbox *real-time*, serta peran opsional Discovery API `pasal.id` hanya untuk metadata status).
+- **Alasan:** Mendokumentasikan secara resmi asal data regulasi yang legal, cepat, bebas ketergantungan *live scraping*, dan mudah dipertanggungjawabkan ke dewan juri.
+
 ### [2026-12-02 04:23 WIB] — `PRD.md`, `AGENTS.md`, `README.md`, `CHANGELOG_DOCS.md` (Penyesuaian Nama Produk)
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:**
