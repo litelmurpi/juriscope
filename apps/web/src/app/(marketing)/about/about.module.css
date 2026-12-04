@@ -1,0 +1,104 @@
+.hero,
+.story,
+.credits {
+  width: min(calc(100% - 48px), 1120px);
+  margin-inline: auto;
+}
+
+.hero {
+  padding-block: clamp(56px, 9vw, 138px) clamp(36px, 6vw, 84px);
+  text-align: center;
+}
+
+.hero p:first-child {
+  margin-bottom: 18px;
+  color: var(--cnl-mute);
+  font-weight: 600;
+}
+
+.hero h1 {
+  font: 400 clamp(46px, 7.3vw, 106px)/.98 var(--cnl-serif);
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+.hero p:last-child {
+  max-width: 47ch;
+  margin: 24px auto 0;
+  color: var(--cnl-mute);
+  font: 400 clamp(16px, 1.65vw, 21px)/1.5 var(--cnl-sans);
+  text-wrap: pretty;
+}
+
+figure.photograph {
+  width: min(calc(100% - 48px), 1506px);
+  aspect-ratio: 2.65;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #252525;
+}
+
+.photograph img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 48%;
+  filter: grayscale(1);
+}
+
+.story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: clamp(28px, 7vw, 108px);
+  padding-block: clamp(56px, 9vw, 126px);
+}
+
+.story h2 {
+  max-width: 14ch;
+  font: 400 clamp(38px, 5vw, 70px)/1.02 var(--cnl-serif);
+  letter-spacing: -.035em;
+}
+
+.story p {
+  margin-bottom: 16px;
+  color: var(--cnl-mute);
+  font: 400 clamp(16px, 1.5vw, 20px)/1.55 var(--cnl-sans);
+}
+
+.story a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 6px;
+  font-weight: 600;
+}
+
+.credits {
+  padding-block: 24px 42px;
+  border-top: 1px solid var(--cnl-line);
+  color: var(--cnl-mute);
+  scroll-margin-top: 80px;
+}
+
+.credits h2 { font: 600 1rem/1.3 var(--cnl-sans); color: var(--cnl-ink); }
+.credits ul, .credits p { margin-top: 10px; }
+.credits a { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 680px) {
+  .hero, .story, .credits, figure.photograph { width: calc(100% - 32px); }
+  .desktopBreak { display: none; }
+  figure.photograph { aspect-ratio: 1.35; }
+  .story { grid-template-columns: minmax(0, 1fr); }
+}
+
+.story a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 680px) {
+  .hero, .photograph, .story { width: calc(100% - 32px); }
+  .desktopBreak { display: none; }
+  .photograph { aspect-ratio: 1.5; }
+  .story { grid-template-columns: 1fr; }
+}
