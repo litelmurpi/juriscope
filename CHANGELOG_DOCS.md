@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-04 19:12 WIB] — `BRANCH_JOBDESK.md` (v1.0 — Dokumen Baru)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:** Membuat dokumen [BRANCH_JOBDESK.md](BRANCH_JOBDESK.md) yang merinci ruang lingkup direktori, daftar pekerjaan, dan definisi selesai untuk branch `feat/legal-engine-backend`, `feat/frontend-ui`, dan `feat/data-qa`.
+- **Alasan:** Menyamakan acuan kerja paralel tiga anggota tim sebelum masing-masing mulai mengerjakan fitur di branch-nya.
+
 ### [2026-12-04 15:14 WIB] — `PRD.md` (v1.5 → v1.6) & `README.md` (v1.1 → v1.2 — Kunci Sub-Stack, `pnpm`, & Skema DB)
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:**
