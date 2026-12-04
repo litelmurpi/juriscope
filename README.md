@@ -31,10 +31,10 @@ Proyek ini menggunakan pendekatan **Arsitektur Hybrid** untuk menjamin **0% halu
 
 | Lapisan | Teknologi | Tanggung Jawab |
 | :--- | :--- | :--- |
-| **Frontend & API** | Next.js (App Router), TypeScript, Tailwind CSS | *3-Pane Workspace*, navigasi seluler adaptif, API Routes, ekspor PDF/PNG |
-| **Deterministic Core (`packages/legal-engine`)** | TypeScript murni + Unit Tests | Parser struktur hukum, *word/clause diff*, *risk scanner*, *citation graph*, & `nlp-matcher` (TF-IDF + *Cosine Similarity*) |
-| **Grounded AI Layer** | Generative AI API (Server-side) | Penerjemah 4 persona warga & perapi kalimat aspirasi RDPU |
-| **Database & Hosting** | PostgreSQL (Neon) + Vercel | Penyimpanan regulasi, *cache* analisis AI, komentar publik, & *hosting* produksi |
+| **Monorepo & Frontend** | `pnpm workspaces`, Next.js (App Router), TypeScript, Tailwind CSS, GSAP, `@xyflow/react` | *Ember Window* UI ([DESIGN.md](DESIGN.md)), *3-Pane Workspace*, graf pasal, ekspor PNG (`next/og`) & PDF (`@react-pdf/renderer`) |
+| **Deterministic Core (`packages/legal-engine`)** | TypeScript murni + Unit Tests + `unpdf` | Parser struktur hukum (`<= 4 MB`), *word/clause diff*, *risk scanner*, *citation graph*, & `nlp-matcher` (TF-IDF + *Cosine Similarity*) |
+| **Grounded AI & Auth** | `Vercel AI SDK` + `Zod`, `Better Auth` | Penerjemah 4 persona warga, perapi kalimat aspirasi RDPU, login Google/Email & *1-Click Demo Login* |
+| **Database & Hosting** | PostgreSQL (Neon) + `Drizzle ORM` (`@neondatabase/serverless`) + Vercel | Penyimpanan regulasi, *cache* analisis AI, komentar publik (*1-user-1-vote*), & *hosting* produksi |
 
 ---
 
@@ -48,7 +48,9 @@ juriscope/
 │   └── legal-engine/             # Inti Deterministik Non-AI (Parser, Diff, Risk Scanner, Graph, TF-IDF)
 ├── data/
 │   └── seed-regulations/         # Dataset terkurasi 3 studi kasus regulasi Indonesia
+├── pnpm-workspace.yaml           # Konfigurasi paket monorepo pnpm
 ├── PRD.md                        # Product Requirements Document (acuan utama)
+├── DESIGN.md                     # Sistem desain & token visual (Ember Window v2.1)
 ├── AGENTS.md                     # Panduan kerja tim & AI Agent
 └── CHANGELOG_DOCS.md             # Log riwayat perubahan dokumen proyek
 ```
@@ -64,22 +66,23 @@ juriscope/
 git clone <url-repo-github>
 cd juriscope
 
-# 2. Pasang dependensi
-npm install
+# 2. Pasang dependensi monorepo (pnpm workspaces)
+pnpm install
 
 # 3. Salin environment variable (jangan commit .env.local!)
 cp .env.example .env.local
 
 # 4. Jalankan unit test legal-engine
-npm test
+pnpm test
 
 # 5. Jalankan server pengembangan
-npm run dev
+pnpm dev
 ```
 
 ---
 
 ## Dokumentasi Proyek
-- [PRD.md](PRD.md) — Spesifikasi lengkap produk, skema database, kontrak API, dan roadmap.
+- [PRD.md](PRD.md) — Spesifikasi lengkap produk, matriks *tech stack* terkunci, skema database, kontrak API, dan roadmap.
+- [DESIGN.md](DESIGN.md) — Sistem desain *Ember Window*, palet warna, tipografi (`Newsreader` + `Instrument Sans`), & aturan komponen.
 - [AGENTS.md](AGENTS.md) — Aturan kerja tim (3 orang) dan AI Agent.
 - [CHANGELOG_DOCS.md](CHANGELOG_DOCS.md) — Catatan seluruh perubahan dokumen proyek.

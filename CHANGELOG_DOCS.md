@@ -17,6 +17,36 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-04 15:14 WIB] — `PRD.md` (v1.5 → v1.6) & `README.md` (v1.1 → v1.2 — Kunci Sub-Stack, `pnpm`, & Skema DB)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - **`PRD.md` (v1.6):**
+    - Menurunkan batas unggah PDF Sandbox dari `5 MB` ke **`4 MB`** (`FR-07.1` & `/api/sandbox/analyze`) memakai `unpdf` agar aman di bawah *hard limit* payload `4.5 MB` Vercel Serverless.
+    - Mengunci generator **PNG Shareable Fact-Card** memakai **`next/og` (`ImageResponse`)** pada endpoint `GET /api/og/fact-card` serta generator **PDF RDPU** memakai **`@react-pdf/renderer`** (Section 5.5 & Section 7).
+    - Mengunci **`Drizzle ORM` + `@neondatabase/serverless`**, **`Better Auth`** (`/api/auth/[...all]` untuk Google/Email + *1-Click Demo Login*), **`Vercel AI SDK` + `Zod`**, serta *rate limit* berbasis timestamp DB di Neon.
+    - Melengkapi skema database (Section 6.2): menambah `description`, `old_law_label`, `new_law_label`, `source_url` pada `REGULATIONS`; `relation_type` & `similarity_score` pada `ARTICLE_REFERENCES`; serta penegasan constraint `UNIQUE(article_id, persona)`, `UNIQUE(comment_id, user_id)`, dan tabel sesi `Better Auth`.
+    - Mengunci manajemen monorepo dengan **`pnpm workspaces`** dan menyesuaikan jadwal eksekusi ke **4 – 18 Desember 2026** (Section 9) beserta rujukan ke `DESIGN.md` v2.1.
+  - **`README.md` (v1.2):** Menyelaraskan tabel *tech stack*, pohon direktori (`pnpm-workspace.yaml` & `DESIGN.md`), serta perintah pengembangan lokal ke `pnpm install`, `pnpm test`, dan `pnpm dev`.
+- **Alasan:** Menghilangkan ambiguitas pemilihan *library* antar-anggota tim, mencegah kegagalan *build/runtime* di Vercel Serverless (`413 Payload Too Large` & isu binary/Chromium), dan menyinkronkan skema database dengan desain UI final sebelum tahap implementasi kode dimulai.
+
+### [2026-12-03 16:20 WIB] — `DESIGN.md` (v2.0 → v2.1 — Adopsi Font Lokal `Newsreader` & `Instrument Sans`)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Memperbarui Section 3 (*Tipografi & Skala Ukuran*) di `DESIGN.md` dari `Instrument Serif + Inter` menjadi **`Newsreader`** (Display & Tajuk Editorial) + **`Instrument Sans`** (Antarmuka & Prosa), mengacu pada aset font di `juriscope-update/fonts/`.
+- **Alasan:** Menyelaraskan spesifikasi sistem desain dengan perubahan tipografi yang telah diterapkan pada seluruh halaman di FigCraft (`Newsreader` + `Instrument Sans` + `JetBrains Mono`).
+
+### [2026-12-03 15:46 WIB] — `DESIGN.md` (v1.1 → v2.0 — Adopsi Gaya `cairn-agents-landing/ember`)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Memperbarui `DESIGN.md` ke v2.0 mengadopsi *art direction* **"The Window"** dan palet **`ember`** dari `cairn-agents-landing` (`#F8F5F0` Warm Linen, `#100D0B` Night, `#FFFFFF` Floating Card `14px`, `#D9480F` Ember Dot/Alert, `#0F7C6E` Emerald Agent Teal, gradien horizon `#F2C8A0 → #4F3646`, tipografi `Instrument Serif` + `Inter` + `JetBrains Mono`, serta kurva animasi GSAP `cubic-bezier(0.22, 1, 0.36, 1)`).
+- **Alasan:** Memberikan karakter visual yang lebih hidup, berkelas, dan konsisten dengan referensi `21st.dev` pilihan tim sebelum memasuki tahap pengodean.
+
+### [2026-12-03 02:49 WIB] — `DESIGN.md` (v1.0 → v1.1 — Ekstraksi Token `harvey-clone`)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Memperbarui `DESIGN.md` dengan token warna, skala tipografi, radius (`2px–12px`), dan standar form yang diekstrak langsung dari `harvey-clone/styles.css` (`#0F0E0D` Ink, `#FAFAF9` Ivory, `#E5E5E3` Border, `#F2F1F0` Surface, `#333F40` Dark Casal, `#F6F202` Highlighter, serta pasangan font `Newsreader` + `Plus Jakarta Sans` + `JetBrains Mono`).
+- **Alasan:** Menyelaraskan sistem desain Juriscope secara presisi dengan referensi `harvey-clone` milik tim.
+
 ### [2026-12-03 02:39 WIB] — `PRD.md` (v1.4 → v1.5)
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:**

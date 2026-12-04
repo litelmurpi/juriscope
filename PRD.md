@@ -7,10 +7,10 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.5 (Final — Hybrid Auth & Anti-Abuse Guardrails) |
-| **Tanggal Penyusunan** | 2 Desember 2026 |
-| **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(16 hari efektif)* |
-| **Tech Stack** | Next.js (App Router) + TypeScript + Tailwind CSS + PostgreSQL (Neon) + Vercel |
+| **Versi PRD** | v1.6 (Final — Locked Sub-Stack, Drizzle + Better Auth & Schema Alignment) |
+| **Tanggal Pembaruan** | 4 Desember 2026 |
+| **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(15 hari efektif)* |
+| **Tech Stack** | pnpm Monorepo + Next.js (App Router) + TypeScript + Tailwind CSS + Drizzle ORM + PostgreSQL (Neon) + Better Auth + Vercel |
 | **Tim** | 3 Orang |
 
 ---
@@ -98,13 +98,13 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
 
 ### FR-06: Partisipasi Publik *Inline* & Ekspor Dokumen Nyata
 - **FR-06.1:** Pengguna dapat membuka utas komentar pada setiap pasal, memilih sikap (`Dukung`, `Usul Revisi`, `Tolak`), mengisi komentar serta usulan redaksi alternatif, dan melakukan *upvote*.
-- **FR-06.2:** **Hybrid Auth untuk Partisipasi:** Membaca regulasi, melihat *diff*, simulasi persona AI, *Sandbox*, dan ekspor PDF/PNG tetap **100% tanpa login**. Aksi menulis komentar dan *upvote* memerlukan sesi login (tersedia pilihan **Login Nyata** via Google/Email serta tombol **"1-Klik Masuk sebagai Penguji (Demo)"** agar dewan juri tidak terhambat saat evaluasi), disertai proteksi *1 akun = 1 vote* dan filter kata kasar/SARA/spam.
+- **FR-06.2:** **Hybrid Auth untuk Partisipasi (`Better Auth`):** Membaca regulasi, melihat *diff*, simulasi persona AI, *Sandbox*, dan ekspor PDF/PNG tetap **100% tanpa login**. Aksi menulis komentar dan *upvote* memerlukan sesi login menggunakan **`Better Auth`** (tersedia pilihan **Login Nyata** via Google/Email serta tombol **"1-Klik Masuk sebagai Penguji (Demo)"** berpenanda `is_demo = true` agar dewan juri tidak terhambat saat evaluasi), disertai proteksi *1 akun = 1 vote* dan filter kata kasar/SARA/spam.
 - **FR-06.3:** **Klasterisasi Aspirasi Otomatis (`nlp-matcher`):** Mengelompokkan komentar warga yang memiliki kemiripan isu (berbasis TF-IDF + *Cosine Similarity*) menjadi ringkasan klaster topik pada tiap pasal tanpa membebani kuota Generative AI API.
-- **FR-06.4:** **Export Kertas Posisi RDPU (PDF):** Mengunduh dokumen PDF terformat rapi berisi ringkasan regulasi, daftar pasal prioritas, perbandingan teks *Before/After*, klaster masukan publik, dan usulan redaksi.
-- **FR-06.5:** **Shareable Fact-Card (PNG):** Mengunduh kartu gambar ringkas untuk 1 pasal tertentu yang menampilkan perbandingan singkat dan tautan sumber resmi.
+- **FR-06.4:** **Export Kertas Posisi RDPU (PDF):** Mengunduh dokumen PDF terformat rapi berisi ringkasan regulasi, daftar pasal prioritas, perbandingan teks *Before/After*, klaster masukan publik, dan usulan redaksi menggunakan **`@react-pdf/renderer`** (tanpa *headless browser*).
+- **FR-06.5:** **Shareable Fact-Card (PNG):** Mengunduh kartu gambar ringkas untuk 1 pasal tertentu yang menampilkan perbandingan singkat, tipografi resmi (`Newsreader` & `Instrument Sans`), dan tautan sumber resmi menggunakan **`next/og` (`ImageResponse`)**.
 
 ### FR-07: *Sandbox* "Uji Draf Sendiri"
-- **FR-07.1:** Menyediakan dua area input (Teks/PDF Versi Lama dan Teks/PDF Versi Baru) dengan batas ukuran aman (maksimal 5 MB / 50.000 karakter untuk menjaga performa peramban).
+- **FR-07.1:** Menyediakan dua area input (Teks/PDF Versi Lama dan Teks/PDF Versi Baru) dengan ekstraksi teks berbasis **`unpdf`** dan batas ukuran aman (**maksimal 4 MB** / 50.000 karakter agar aman di bawah *hard limit* payload `4.5 MB` Vercel Serverless).
 - **FR-07.2:** Menyediakan tombol **"Muat Contoh Cepat"** agar penguji dapat mencoba *live parsing, diff, risk scanner,* dan *graph* dalam 1 klik.
 
 ---
@@ -125,6 +125,21 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
    - **Bahasa Antarmuka Non-Teknis:** Menghindari jargon teknis di label tombol utama (misalnya *Visual Diff* → **"Lihat Perubahan"**, *Risk Severity* → **"Perlu Diwaspadai"**, *Persona Simulator* → **"Dampaknya Buat Saya"**, *Export RDPU* → **"Unduh Surat Masukan (PDF)"**).
    - ***Progressive Disclosure*:** Menyajikan ringkasan paling mudah dicerna terlebih dahulu (label warna perubahan, skor risiko, dan penjelasan 2 kalimat), sementara detail graf keterkaitan dan *Sandbox* tersedia pada tab lanjutan agar tidak membanjiri pengguna awam.
    - **Keterbacaan Seluler:** Pada layar kecil, *Split View* otomatis beralih ke *Unified View* vertikal yang lega dan mudah digulir.
+
+### 5.5 Matriks *Tech Stack* & *Library* Terkunci (*Serverless-Safe*)
+Seluruh anggota tim wajib menggunakan paket yang telah dikunci berikut agar kompatibel penuh dengan batas *bundle* dan *runtime* Vercel:
+
+| Lapisan | Paket / Teknologi Terkunci | Alasan Teknis |
+| :--- | :--- | :--- |
+| **Monorepo & Package Manager** | **`pnpm workspaces`** (`apps/web`, `packages/legal-engine`) | Resolusi paket internal cepat; `transpilePackages: ["@juriscope/legal-engine"]` di `next.config.ts`. |
+| **UI, Desain & Graf** | `Next.js (App Router)`, `Tailwind CSS`, `shadcn/ui primitives`, `GSAP`, `@xyflow/react` | Mengacu pada [DESIGN.md](DESIGN.md) v2.1 (*Ember Window*, font lokal `Newsreader` + `Instrument Sans` + `JetBrains Mono`). |
+| **Database & ORM** | `PostgreSQL (Neon)` + **`Drizzle ORM`** + **`@neondatabase/serverless`** | Driver HTTP/WebSocket ringan dengan *cold-start* minimal di Vercel Serverless. |
+| **Autentikasi** | **`Better Auth`** (Google OAuth + Email + *1-Click Demo Session*) | Mendukung penuh skema Drizzle serta pembuatan sesi instan penguji (`is_demo = true`) dalam 1 klik. |
+| **Grounded AI** | **`Vercel AI SDK`** (`ai` + `@ai-sdk/google` Gemini 2.5 Flash) + **`Zod`** | `generateObject` menjamin keluaran JSON terstruktur selalu valid sebelum di-*cache* ke Neon. |
+| **PNG Fact-Card** | **`next/og`** (`ImageResponse` / Satori) | Merender kartu PNG tajam `< 300 ms` dengan font lokal tanpa ketergantungan Chromium/`Puppeteer`. |
+| **PDF Surat Masukan RDPU** | **`@react-pdf/renderer`** | Menghasilkan dokumen PDF multi-halaman murni JS/React tanpa *headless browser*. |
+| **Parser PDF Sandbox** | **`unpdf`** (batas berkas **`<= 4 MB`**) | Bebas dependensi native `canvas` dan patuh pada batas *request body* `4.5 MB` Vercel Serverless. |
+| **Rate Limit Komentar** | *Sliding-window query* pada `COMMENTS.created_at` di Neon | Mencegah spam tanpa perlu menambah infrastruktur eksternal baru (seperti Redis/Upstash). |
 
 ---
 
@@ -168,9 +183,13 @@ erDiagram
         uuid id PK
         string slug UK
         string title
+        text description
         string category
         string status
+        string old_law_label
+        string new_law_label
         string source_label
+        string source_url
         timestamp created_at
     }
     ARTICLES {
@@ -190,6 +209,8 @@ erDiagram
         uuid source_article_id FK
         string target_article_number
         string external_law_ref
+        string relation_type
+        float similarity_score
     }
     AI_ANALYSES {
         uuid id PK
@@ -217,20 +238,27 @@ erDiagram
     }
 ```
 
+**Aturan Integritas Skema & Tabel Pendukung `Better Auth`:**
+- **`AI_ANALYSES`:** Wajib memiliki constraint `UNIQUE (article_id, persona)` agar penyimpanan *cache* analisis dampak berjalan idempoten (`UPSERT`).
+- **`COMMENT_VOTES`:** Wajib memiliki constraint `UNIQUE (comment_id, user_id)` untuk menegakkan aturan *1 akun = 1 vote* langsung di tingkat PostgreSQL.
+- **`ARTICLE_REFERENCES.relation_type`:** Bernilai `'explicit'` (rujukan pasal tertulis → garis solid) atau `'similarity'` (kemiripan topik TF-IDF → garis putus-putus beserta `similarity_score`).
+- **Tabel Sesi `Better Auth`:** Skema Drizzle turut menyertakan tabel inti `Better Auth` (`sessions`, `accounts`, `verifications`) yang berelasi langsung ke `USERS`.
+
 ---
 
 ## 7. Kontrak API Inti (*Next.js App Router Route Handlers*)
 
 | Endpoint | Metode | Fungsi Utama |
 | :--- | :--- | :--- |
-| `/api/auth/*` | `GET` / `POST` | Autentikasi pengguna (Google/Email) dan *1-Click Demo Login* untuk penguji. |
+| `/api/auth/[...all]` | `GET` / `POST` | Handler `Better Auth` untuk login Google/Email serta *1-Click Demo Login* penguji. |
 | `/api/regulations` | `GET` | Mengambil daftar regulasi beserta ringkasan jumlah perubahan & risiko. |
-| `/api/regulations/[slug]` | `GET` | Mengambil detail struktur pasal, hasil *diff*, *risk flags*, dan data graf rujukan. |
-| `/api/ai/explain` | `POST` | Menghasilkan/mengambil *cache* analisis dampak berdasarkan `articleId` & `persona`. |
+| `/api/regulations/[slug]` | `GET` | Mengambil detail struktur pasal, hasil *diff*, *risk flags*, dan data graf rujukan/kemiripan. |
+| `/api/ai/explain` | `POST` | Menghasilkan/mengambil *cache* analisis dampak (`Vercel AI SDK` + `Zod`) berdasarkan `articleId` & `persona`. |
 | `/api/ai/polish` | `POST` | Mengubah keluhan bahasa awam menjadi draf masukan formal RDPU. |
-| `/api/comments` | `GET` / `POST` | Mengambil (`public`) dan menambahkan (`auth required`) komentar *inline* per pasal, disertai *rate limit* & filter konten. |
+| `/api/comments` | `GET` / `POST` | Mengambil (`public`) dan menambahkan (`auth required`) komentar *inline* per pasal, disertai *rate limit* DB & filter konten. |
 | `/api/comments/[id]/upvote` | `POST` | Menambah/membatalkan dukungan (*1-user-1-vote*, `auth required`). |
-| `/api/sandbox/analyze` | `POST` | Memproses ekstraksi teks PDF/teks mentah secara *on-the-fly* dengan `legal-engine`. |
+| `/api/og/fact-card` | `GET` | Merender gambar **PNG Shareable Fact-Card** per pasal secara dinamis via `next/og` (`ImageResponse`). |
+| `/api/sandbox/analyze` | `POST` | Memproses ekstraksi teks PDF (`unpdf`, maks. `4 MB`) / teks mentah secara *on-the-fly* dengan `legal-engine`. |
 
 ---
 
@@ -243,23 +271,23 @@ erDiagram
 
 ---
 
-## 9. Pembagian Peran Tim (3 Orang) & Roadmap 16 Hari
+## 9. Pembagian Peran Tim (3 Orang) & Roadmap 15 Hari
 
 ### Rekomendasi Pembagian Tugas (3 Orang)
 - **Anggota 1 — *Legal Engine & Backend Lead*:**
-  - Membangun `packages/legal-engine` (*parser*, *diff*, *risk scanner*, *citation graph*, dan `nlp-matcher` TF-IDF) + *unit test*.
-  - Setup PostgreSQL Neon + ORM (Drizzle/Prisma), API Routes, dan integrasi Generative AI API (*strict grounding* + *caching*).
+  - Inisialisasi monorepo `pnpm workspaces` dan membangun `packages/legal-engine` (*parser*, *diff*, *risk scanner*, *citation graph*, dan `nlp-matcher` TF-IDF) + *unit test*.
+  - Setup PostgreSQL Neon + `Drizzle ORM` (`@neondatabase/serverless`), `Better Auth` (*Google + 1-Click Demo*), API Routes, dan integrasi `Vercel AI SDK` + `Zod` (*strict grounding* + *caching*).
 - **Anggota 2 — *Frontend & UI/UX Engineer*:**
-  - Membangun *Design System* (Tailwind CSS + komponen kustom) dengan estetika *Civic Editorial*.
-  - Mengimplementasikan halaman katalog, *3-Pane Diff Workspace*, *Interactive Citation Graph* (React Flow), *Sandbox UI*, serta fitur *Export PDF/PNG*.
+  - Membangun *Design System* sesuai [DESIGN.md](DESIGN.md) v2.1 (Tailwind CSS + palet *Ember Window* + font lokal `Newsreader` & `Instrument Sans` + `GSAP`).
+  - Mengimplementasikan halaman katalog/landing, *3-Pane Diff Workspace*, *Interactive Citation Graph* (`@xyflow/react`), *Sandbox UI* (`unpdf`, maks. `4 MB`), serta fitur **PNG Fact-Card** (`next/og`) & **Export PDF RDPU** (`@react-pdf/renderer`).
 - **Anggota 3 — *Product Data, QA & Demo Lead*:**
   - Mengurasi 3 dataset studi kasus regulasi Indonesia (*Revisi UU ITE*, *Perda Retribusi & UMKM*, *Perlindungan Pekerja Digital*) beserta *pre-warm cache* AI.
   - Melakukan *end-to-end testing* (desktop & mobile), menyusun dokumentasi `README.md`, serta memproduksi & mengedit video demo (Google Drive).
 
-### Ringkasan Jadwal Eksekusi (2 – 18 Desember 2026)
-- **2 – 4 Des:** Inisialisasi monorepo, setup Neon DB, pembangunan `legal-engine` + *unit test*.
-- **5 – 8 Des:** Halaman utama, *3-Pane Diff Workspace*, *Citation Graph*, dan *seed* 3 regulasi.
-- **9 – 12 Des:** Integrasi Generative AI API + *caching*, *Inline Comment & Upvote*, serta *Sandbox*.
-- **13 – 15 Des:** *Export PDF RDPU* & *PNG Fact-Card*, *UI/UX polish* (*Best Visual Aesthetics*), responsivitas mobile.
-- **16 – 17 Des:** *Deploy* ke Vercel, *smoke test* produksi, perekaman & editing video demo.
+### Ringkasan Jadwal Eksekusi (4 – 18 Desember 2026)
+- **4 – 6 Des:** Inisialisasi monorepo `pnpm`, setup Neon + Drizzle + `Better Auth`, pembangunan `packages/legal-engine` + *unit test*.
+- **7 – 10 Des:** Halaman utama (*Ember Window*), *3-Pane Diff Workspace*, *Citation Graph* (`@xyflow/react`), dan *seed* 3 regulasi.
+- **11 – 13 Des:** Integrasi Generative AI API (`Vercel AI SDK` + `Zod` + *caching*), *Inline Comment & Upvote*, serta *Sandbox* (`unpdf`, `<= 4 MB`).
+- **14 – 15 Des:** *PNG Shareable Fact-Card* (`next/og`) & *Export PDF RDPU* (`@react-pdf/renderer`), *UI/UX polish* (*Best Visual Aesthetics*), responsivitas mobile.
+- **16 – 17 Des:** *Deploy* monorepo ke Vercel, *smoke test* produksi, perekaman & editing video demo.
 - **18 Des (maks. 23.59 WIB):** Verifikasi tautan (Vercel, GitHub monorepo publik, Google Drive *viewer*) & pengumpulan di `techcomfest.ukmpcc.org`.
