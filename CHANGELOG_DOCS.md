@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-04 22:53 WIB] — `DESIGN.md` (v2.1 → v2.2)
+- **Pelaku** AI Agent (Codex).
+- **Perubahan** Mencatat beranda monokrom, pencarian, perbandingan pasal, dan spesifikasi kartu fitur beserta lokasi CSS di monorepo.
+- **Alasan** Menyelaraskan dokumentasi tim dengan UI yang dimigrasikan ke branch frontend.
+
 ### [2026-12-04 19:12 WIB] — `BRANCH_JOBDESK.md` (v1.0 — Dokumen Baru)
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:** Membuat dokumen [BRANCH_JOBDESK.md](BRANCH_JOBDESK.md) yang merinci ruang lingkup direktori, daftar pekerjaan, dan definisi selesai untuk branch `feat/legal-engine-backend`, `feat/frontend-ui`, dan `feat/data-qa`.
