@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import JuriscopeMark from "./juriscope-mark"
+import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
 import { regulationExamples } from "@/lib/regulation-examples"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
@@ -491,8 +492,7 @@ const CNL_CSS = `
 .cnl-foot-col li+li{margin-top:9px}
 .cnl-foot-col a,.cnl-foot-col button{font-size:13.5px;color:var(--cnl-mute);transition:color .2s}
 .cnl-foot-col a:hover,.cnl-foot-col button:hover{color:var(--cnl-ink)}
-.cnl-foot-word{margin-top:70px;height:clamp(110px,19vw,290px);overflow:hidden;text-align:center;-webkit-mask-image:linear-gradient(180deg,#000 55%,transparent);mask-image:linear-gradient(180deg,#000 55%,transparent)}
-.cnl-foot-word span{display:inline-flex;align-items:center;gap:.08em;font-family:var(--cnl-serif);font-size:clamp(150px,27vw,420px);line-height:.92;letter-spacing:-.05em;color:var(--cnl-ink)}
+.cnl-foot-word{max-width:1240px;margin:clamp(32px,6vw,70px) auto clamp(16px,3vw,36px)}
 .cnl-foot-bottom{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;max-width:1240px;margin:0 auto;padding:22px 0 28px;border-top:1px solid var(--cnl-line);font-size:12.5px;color:var(--cnl-faint)}
 .cnl-foot-bottom nav{display:flex;gap:18px}
 
@@ -592,7 +592,6 @@ const CNL_CSS = `
 
 .cnl-vista img,.cnl-law-film{filter:grayscale(1)}
 .cnl-brand{font-family:var(--cnl-serif);font-size:25px;font-weight:400}
-.cnl-foot-word span{font-size:clamp(64px,22vw,320px)}
 .cnl-regulation-preview{padding:16px 0;display:grid;gap:18px}
 .cnl-regulation-preview p{font:400 clamp(24px,3vw,36px)/1.1 var(--cnl-serif)}
 .cnl-regulation-link{display:inline-flex;justify-self:start;align-items:center;min-height:44px;border:1px solid currentColor;border-radius:100px;padding:0 15px;transition:background-color .2s,color .2s}
@@ -1865,8 +1864,8 @@ function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.Reac
           </div>
         ))}
       </div>
-      <div className="cnl-foot-word" aria-hidden="true">
-        <span data-foot-word="">{brand}</span>
+      <div className="cnl-foot-word">
+        <ShutterWordmark word={brand} shutterAt={6} ink="var(--cnl-ink)" />
       </div>
       <div className="cnl-foot-bottom">
         <span>
@@ -1894,7 +1893,7 @@ export function JuriscopePageFrame({ children, currentPage }: { children: React.
         homeHref="/"
         currentPage={currentPage}
         nav={DEFAULT_NAV.map(homeLink)}
-        login={{ label: "Masuk" }}
+        login={{ label: "Masuk", href: "/masuk" }}
         action={{ label: "Jelajahi regulasi", href: "/#talk" }}
         onAction={useNativeNavigation}
         onNav={useNativeNavigation}
@@ -1910,7 +1909,7 @@ export default function JuriscopeLanding({
   brand = "Juriscope",
   logo,
   nav = DEFAULT_NAV,
-  login = { label: "Masuk" },
+  login = { label: "Masuk", href: "/masuk" },
   action = { label: "Jelajahi regulasi", href: "#talk" },
   announcement = null,
   title = "Pahami perubahan\ndi setiap pasal.",
@@ -2031,9 +2030,6 @@ export default function JuriscopeLanding({
           once: true,
           onEnter: (b) => gsap.to(b, { autoAlpha: 1, y: 0, duration: 1.1, ease: "expo.out", stagger: 0.08, overwrite: true }),
         })
-
-        const fw = r.querySelector("[data-foot-word]")
-        if (fw) gsap.fromTo(fw, { yPercent: 70 }, { yPercent: 0, ease: "none", scrollTrigger: { trigger: fw.parentElement, start: "top bottom", end: "bottom bottom", scrub: true } })
       })
     }, r)
     const raf = requestAnimationFrame(() => {
