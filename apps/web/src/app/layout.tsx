@@ -4,8 +4,8 @@ import "./globals.css";
 
 const newsreader = localFont({
   src: [
-    { path: "../../public/fonts/newsreader.woff2", weight: "400", style: "normal" },
-    { path: "../../public/fonts/newsreader-italic.woff2", weight: "400", style: "italic" },
+    { path: "../../public/fonts/newsreader.woff2", weight: "400 600", style: "normal" },
+    { path: "../../public/fonts/newsreader-italic.woff2", weight: "400 600", style: "italic" },
   ],
   variable: "--font-serif",
   display: "swap",
@@ -13,14 +13,15 @@ const newsreader = localFont({
 
 const instrumentSans = localFont({
   src: "../../public/fonts/instrument-sans.woff2",
+  weight: "400 700",
   variable: "--font-sans",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Juriscope — Hukum yang Terbaca, Bukan Sekadar Diunggah",
+  title: "Juriscope | Perubahan regulasi",
   description:
-    "Platform Visual Legislative Diff, analisis konflik regulasi, dan partisipasi publik terstruktur.",
+    "Cari rancangan peraturan dan bandingkan perubahan pasalnya.",
 };
 
 export default function RootLayout({
