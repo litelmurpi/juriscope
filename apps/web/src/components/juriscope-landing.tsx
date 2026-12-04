@@ -1,9 +1,10 @@
 "use client"
 
 import * as React from "react"
+import { Search } from "lucide-react"
 import JuriscopeMark from "./juriscope-mark"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
-import { regulationExamples } from "@/lib/regulation-examples"
+import { findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 
@@ -1676,51 +1677,61 @@ function RegulationFeatures() {
   )
 }
 
-function findRegulations(query: string) {
-  const terms = query.toLocaleLowerCase("id-ID").split(/[\s-]+/).filter(Boolean)
-  const articleNumber = query.match(/\bpasal\s+(\d+)\b/i)?.[1]
-  const types = { uu: "Undang-Undang", perda: "Peraturan Daerah", permen: "Peraturan Menteri" }
-  return terms.length
-    ? Object.entries(regulationExamples).flatMap(([key, regulation]) =>
-        regulation.articles.filter((article) => {
-          if (articleNumber && article.number !== Number(articleNumber)) return false
-          const type = types[regulation.kind as keyof typeof types]
-          const index = [regulation.title, regulation.topics, regulation.kind, type?.replace("-", " "), regulation.year, "Pasal " + article.number, article.title, article.note].join(" ").toLocaleLowerCase("id-ID")
-          return terms.every((term) => index.includes(term))
-        }).map((article) => ({ key: key + "-" + article.number, regulation, article })),
-      )
-    : []
-
-}
-
 function LandingSearch() {
   const [query, setQuery] = React.useState("")
   const [open, setOpen] = React.useState(false)
-  const [showAll, setShowAll] = React.useState(false)
   const [active, setActive] = React.useState(-1)
+  const [completed, setCompleted] = React.useState<{ term: string; response: RegulationSearch }>()
   const input = React.useRef<HTMLInputElement>(null)
+  const term = normalizeRegulationQuery(query)
+  const expanded = open && term.length >= 2
+  const response = completed?.term === term ? completed.response : undefined
+  const suggestions = expanded ? response?.results ?? [] : []
+  const activeOptionId = suggestions[active] ? "cnl-option-" + active : undefined
 
   useIso(() => {
     const params = new URLSearchParams(window.location.search)
-    const initial = params.get("q")?.trim().slice(0, 120) ?? ""
+    const initial = normalizeRegulationQuery(params.get("q") ?? "")
     setQuery(initial)
-    if (!initial) return
-    setOpen(true)
+    setOpen(initial.length >= 2)
   }, [])
 
-  const term = query.trim()
-  const expanded = open && (term.length >= 2 || (showAll && !!term))
-  const matches = expanded ? findRegulations(term) : []
-  const suggestions = showAll ? matches : matches.slice(0, 5)
-  const activeOptionId = suggestions[active] ? "cnl-option-" + suggestions[active].key : undefined
+  React.useEffect(() => {
+    if (!expanded) return
+    const controller = new AbortController()
+    const debounce = window.setTimeout(async () => {
+      try {
+        const result = await fetch("/api/discovery/search?" + new URLSearchParams({ q: term }), {
+          signal: controller.signal,
+        })
+        if (!result.ok) throw Error("Search was unavailable")
+        const response: RegulationSearch = await result.json()
+        if (!controller.signal.aborted) setCompleted({ term, response })
+      } catch {
+        if (!controller.signal.aborted) {
+          setCompleted({ term, response: { state: "offline", results: findLocalResults(term, 5) } })
+        }
+      }
+    }, 350)
+    return () => {
+      window.clearTimeout(debounce)
+      controller.abort()
+    }
+  }, [expanded, term])
 
   React.useEffect(() => {
     if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" })
   }, [activeOptionId])
 
-  function choose(key: string) {
-    window.location.assign("/pasal/" + key)
-  }
+  const message = !response
+    ? "Mencari regulasi…"
+    : response.state === "busy"
+      ? "Pencarian Pasal.id sedang sibuk. Coba lagi sebentar."
+      : response.state === "offline"
+        ? "Pencarian Pasal.id belum tersedia."
+        : !suggestions.length
+          ? "Belum ada regulasi yang cocok."
+          : null
 
   return (
     <>
@@ -1730,19 +1741,15 @@ function LandingSearch() {
           setActive(-1)
         }
       }}>
-        <form role="search" action="/#talk" onSubmit={(event) => {
-          event.preventDefault()
+        <form className="cnl-search-form" role="search" action="/cari" onSubmit={(event) => {
           const suggestion = suggestions[active]
           if (suggestion) {
-            choose(suggestion.key)
-          } else if (term) {
-            input.current?.focus()
-            setShowAll(true)
-            setOpen(true)
+            event.preventDefault()
+            window.location.assign(suggestion.href)
           }
         }}>
           <label className="cnl-sr" htmlFor="cnl-hero-query">Judul, topik, atau nomor pasal</label>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+          <Search size={18} strokeWidth={1.7} aria-hidden="true" />
           <input
             ref={input}
             id="cnl-hero-query"
@@ -1754,6 +1761,7 @@ function LandingSearch() {
             aria-controls="cnl-search-options"
             aria-activedescendant={activeOptionId}
             maxLength={120}
+            minLength={2}
             autoComplete="off"
             value={query}
             placeholder="Judul, topik, atau pasal"
@@ -1762,10 +1770,13 @@ function LandingSearch() {
             onChange={(event) => {
               setQuery(event.target.value)
               setActive(-1)
-              setShowAll(false)
               setOpen(true)
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) {
+                if (event.key === "Enter") event.preventDefault()
+                return
+              }
               if (event.key === "Escape" && expanded) {
                 event.preventDefault()
                 setOpen(false)
@@ -1774,48 +1785,44 @@ function LandingSearch() {
                 event.preventDefault()
                 setOpen(true)
                 setActive((current) => {
-                  if (!suggestions.length) return 0
+                  if (!suggestions.length) return -1
                   return event.key === "ArrowDown"
                     ? Math.min(current + 1, suggestions.length - 1)
                     : current < 0 ? suggestions.length - 1 : Math.max(current - 1, 0)
                 })
-              } else if (event.key === "Enter" && event.nativeEvent.isComposing) {
-                event.preventDefault()
               }
             }}
           />
           <button type="submit" onFocus={() => setActive(-1)} onPointerDown={() => setActive(-1)}>Cari regulasi</button>
         </form>
         <div className="cnl-search-dropdown" hidden={!expanded}>
-          <ul id="cnl-search-options" role="listbox" aria-label="Hasil cepat">
-            {suggestions.map((match, index) => (
-              <li id={"cnl-option-" + match.key} key={match.key} role="option" aria-selected={active === index}
-                onPointerDown={(event) => event.preventDefault()} onClick={() => choose(match.key)}>
-                <span className="cnl-search-kind">{match.regulation.kind.toUpperCase()}</span>
-                <span className="cnl-search-name">
-                  <strong>{match.regulation.title}</strong>
-                  <small>Pasal {match.article.number}: {match.article.title}</small>
-                </span>
-                <span className="cnl-search-year">{match.regulation.year}</span>
-              </li>
-            ))}
+          <ul id="cnl-search-options" role="listbox" aria-label="Hasil cepat" aria-busy={!response}>
+            {suggestions.map((match, index) => {
+              const title = response?.state === "ready" ? match.title : match.title + " (" + match.description + ")"
+              return (
+                <li id={"cnl-option-" + index} key={match.href} role="option" aria-selected={active === index}
+                  onPointerDown={(event) => event.preventDefault()} onClick={() => window.location.assign(match.href)}>
+                  <span className="cnl-search-kind" title={match.kind}>{match.kind}</span>
+                  <span className="cnl-search-name" title={title}>{title}</span>
+                  <span className="cnl-search-year">{match.year}</span>
+                </li>
+              )
+            })}
           </ul>
-          {expanded && !suggestions.length && <p role="status">Belum ada pasal yang cocok.</p>}
+          {message && <p role="status">{message}</p>}
         </div>
       </div>
-      <div className="cnl-search-examples" role="group" aria-label="Coba cari">
-        <span aria-hidden="true">Coba cari</span>
-        {["UMKM Pasal 4", "Revisi UU ITE", "Ketenagakerjaan"].map((example) => (
+      <div className="cnl-search-examples" role="group" aria-label="Pencarian populer">
+        <span aria-hidden="true">Populer</span>
+        {["Pelindungan Data Pribadi", "UUD 1945", "UU Ketenagakerjaan", "UU Perkawinan"].map((example) => (
           <button key={example} type="button" onClick={() => {
             setQuery(example)
             setActive(-1)
-            setShowAll(false)
             setOpen(true)
             input.current?.focus()
           }}>{example}</button>
         ))}
       </div>
-
     </>
   )
 }

@@ -4,16 +4,6 @@
   padding-block: clamp(30px, 6vw, 78px) clamp(60px, 10vw, 128px);
 }
 
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-weight: 600;
-}
-
-.back:hover { text-decoration: underline; text-underline-offset: 4px; }
-
 .heading { margin-block: 32px; }
 .heading p { color: var(--cnl-mute); }
 .heading h1 {

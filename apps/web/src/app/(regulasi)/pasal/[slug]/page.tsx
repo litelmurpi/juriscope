@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { JuriscopePageFrame } from "@/components/juriscope-landing";
 import { regulationExamples } from "@/lib/regulation-examples";
 import styles from "./pasal.module.css";
+import { RegulationBreadcrumb } from "../../regulation-breadcrumb";
 
 const examples = Object.entries(regulationExamples).flatMap(([key, regulation]) =>
   regulation.articles.map((article) => ({
@@ -41,7 +42,7 @@ export default async function ArticlePreviewPage({ params }: Props) {
   return (
     <JuriscopePageFrame>
       <article className={styles.page}>
-        <a className={styles.back} href="/#talk"><span aria-hidden="true">←</span> Kembali ke pencarian</a>
+        <RegulationBreadcrumb category="Pratinjau perbandingan" title={"Pasal " + article.number} />
         <header className={styles.heading}>
           <p>{title}</p>
           <h1>Pasal {article.number}</h1>
