@@ -35,8 +35,11 @@ export default function AboutPage() {
           <li><a href="https://kompaspedia.kompas.id/wp-content/uploads/2024/10/20241011-IKN-KUM-2-scaled.jpg">Istana Garuda IKN</a> dari Kompaspedia.</li>
           <li><a href="https://commons.wikimedia.org/wiki/File:Constitutional_Court_of_Indonesia.jpg">Mahkamah Konstitusi</a> oleh Christophe95, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
           <li><a href="https://commons.wikimedia.org/wiki/File:Interior_Perpustakaan_Jakarta_dan_Pusat_Dokumen_Sastra_HB_Jassin.jpg">Interior Perpustakaan Jakarta</a> oleh Hanhanne, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+          <li><a href="https://commons.wikimedia.org/wiki/File:Wikimedia-Summit-2024-Portraits-99.jpg">Potret peserta Wikimedia Summit 2024</a> oleh Ekvidi, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
+          <li><a href="https://commons.wikimedia.org/wiki/File:Wikimedia_Summit_2019_-_Portrait_Biyanto_Rebin_(1).jpg">Potret Biyanto Rebin</a> oleh Aida Kadrispahic untuk Wikimedia Deutschland e.V., <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
+          <li><a href="https://commons.wikimedia.org/wiki/File:Jakarta_Indonesia_Hawkers-in-_Glodok-04.jpg">Pedagang di Glodok, Jakarta</a> oleh CEphoto, Uwe Aranas, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
         </ul>
-        <p>Ketiga foto dikompresi, dipotong sesuai bidang tampil, dan ditampilkan hitam-putih.</p>
+        <p>Foto gedung dikompresi, dipotong sesuai bidang tampil, dan ditampilkan hitam-putih; foto potret dipotong persegi untuk avatar testimoni.</p>
       </section>
     </JuriscopePageFrame>
   );
