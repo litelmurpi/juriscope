@@ -77,3 +77,61 @@ Menggunakan pasangan *font* lokal resmi di `/juriscope-update/fonts` (`newsreade
    - Desktop (`>= 1024px`): *3-Pane Workspace* (`#F8F5F0` rail kiri | `#FFFFFF` kertas baca tengah | `#F8F5F0` panel kanan *Dampaknya Buat Saya* `#0F7C6E` + *Perlu Diwaspadai* `#D9480F` + *Peta Graf*).
    - Seluler (`< 1024px`): Navigasi kapsul bawah (*thumb-zone*) + *Unified View* vertikal.
 3. **Mode Sandbox (`/sandbox`):** *Dual-panel dropzone* bergaya *Canvas Card* (`14px`) dengan tombol *1-Klik Muat Contoh Cepat*.
+
+## 6. Antarmuka monokrom pada branch frontend
+
+Versi 2.2 mendokumentasikan implementasi beranda, Tentang, dan detail pasal di branch `feat/frontend-ui`. Bagian sebelumnya tetap menjadi acuan rancangan workspace dan Sandbox.
+
+- Beranda mendahulukan kolom pencarian. Saran tampil dalam urutan jenis peraturan, judul, lalu tahun. Memilih saran membuka `/pasal/[slug]`.
+- Beranda memakai palet hitam putih. Foto ditampilkan dalam skala abu-abu, sementara teks yang dihapus atau ditambahkan ditandai merah atau hijau.
+- Tombol **Masuk** dan **Jelajahi regulasi** memakai tinggi, ukuran teks, dan bentuk kapsul yang sama. **Masuk** memakai garis tepi dan masih nonaktif.
+- Tinggi foto IKN mengikuti `clamp(480px, 74svh, 740px)` pada pengaturan awal. Panel ajakan mencari dengan foto Mahkamah Konstitusi memakai `clamp(540px, 86svh, 780px)`.
+- Pencarian dan perbandingan memakai data mockup di `apps/web/src/lib/regulation-examples.ts`. Kredit aset foto dapat dilihat di `/about#kredit-foto`.
+- Warna, tata letak responsif, dan gaya pencarian berada di [`globals.css`](apps/web/src/app/globals.css). Font lokal didaftarkan di [`layout.tsx`](apps/web/src/app/layout.tsx).
+
+### 6.1 Kartu fitur
+
+Bagian `#fitur` di beranda.
+
+Dua kartu menampilkan **Cari regulasi** dan **Bandingkan pasal**. Komposisinya mengikuti bagian dua kartu pada [beranda Harvey](https://www.harvey.ai/). Juriscope memakai judul, isi pratinjau, logo, dan tipografinya sendiri. Kedua tekstur ditampilkan dalam skala abu-abu.
+
+#### Tata letak
+
+| Elemen | Desktop | Layar ≤800 px |
+| --- | --- | --- |
+| Wadah | Maksimum 1.506 px, total ruang tepi minimum 48 px | Total ruang tepi 32 px |
+| Kartu | Dua kolom sama lebar, tinggi `clamp(420px, 39.6vw, 754px)` | Satu kolom, tinggi `clamp(400px, 92vw, 540px)` |
+| Jarak antarkartu | `clamp(14px, 1.2vw, 23px)` | Sama |
+| Sudut kartu | 10 px | Sama |
+| Area judul dan aksi | Padding `clamp(22px, 2.35vw, 45px)`, deskripsi maksimum 33 karakter tipografis (`33ch`) | Sama |
+| Pratinjau | Mulai dari `max(40%, 216px)` dari atas dan 14,7% dari kiri, rata kanan dan bawah | Jarak kiri 10% |
+| Rel ikon pratinjau | `clamp(29px, 2.4vw, 46px)` | Sama |
+
+Pada viewport 1.901 px, tiap kartu berukuran sekitar 742 × 753 px. Pada 390 px, tiap kartu berukuran 358 × 400 px dan tersusun vertikal.
+
+#### Tipografi dan warna
+
+| Elemen | Nilai |
+| --- | --- |
+| Judul kartu | Newsreader 400, `clamp(30px, 2.45vw, 47px)`, tinggi baris 1,05 |
+| Deskripsi | Instrument Sans 500, `clamp(15px, 1.05vw, 20px)`, tinggi baris 1,3 |
+| Judul pratinjau | Newsreader 400, `clamp(19px, 1.55vw, 30px)`, tinggi baris 1,14 |
+| Teks kartu dan deskripsi | `#fff` dan `#f5f5f5` |
+| Latar cadangan kartu | `#222` |
+| Pratinjau | Latar `#fafafa`, teks `#171717`, rel ikon `#111` |
+| Teks dihapus | `#851e31` pada `#fbe4e8`, dengan coretan |
+| Teks ditambahkan | `#1e5836` pada `#dff4e6` |
+
+Tekstur kartu memakai `feature-search.webp` dan `feature-compare.webp` dari `apps/web/public/media/`.
+
+#### Interaksi
+
+- Seluruh kartu menjadi satu tautan. **Jelajahi katalog** menuju `#talk`, dan **Buka perbandingan** menuju `#demo`.
+- Desktop dengan pointer yang mendukung hover memperlebar kartu aktif dengan `flex-grow: 1.4` dan meredupkan kartu di sebelahnya ke opasitas 50%. Durasi 400 ms dengan `ease-in-out`. Fokus keyboard mendapat perlakuan yang sama.
+- Preferensi *reduced motion* meniadakan perubahan lebar. Di ponsel, kartu tetap bertumpuk dan dapat diketuk.
+- Pratinjau bersifat ilustratif. Nama aksesibel mengikuti label aksi pada setiap kartu.
+
+#### Implementasi
+
+- `apps/web/src/app/globals.css` memuat token `--feature-*` di dalam `.cnl-regulation-features` dan semua aturan kartu.
+- `apps/web/src/components/juriscope-landing.tsx` memuat komponen `RegulationFeatures`, isi pratinjau, dan tujuan tautan.
