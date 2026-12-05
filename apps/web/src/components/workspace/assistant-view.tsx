@@ -508,10 +508,6 @@ export function AssistantWorkspace({
     el.style.overflowY = el.scrollHeight > maxPx ? "auto" : "hidden";
   }, []);
 
-  useEffect(() => {
-    syncTextareaHeight();
-  }, [question, isNewChat, syncTextareaHeight]);
-
   // Sync collapsible history state from localStorage without SSR mismatch.
   useEffect(() => {
     try {
@@ -571,6 +567,10 @@ export function AssistantWorkspace({
   }, [mobileHistoryOpen]);
 
   const isNewChat = messages.length === 0 && !sending && !sendError;
+
+  useEffect(() => {
+    syncTextareaHeight();
+  }, [question, isNewChat, syncTextareaHeight]);
 
   const syncScrollBottomState = useCallback(() => {
     const el = scrollContainerRef.current;
