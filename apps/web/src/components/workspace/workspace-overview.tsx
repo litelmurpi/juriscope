@@ -98,6 +98,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
               id="ws-overview-search"
               name="q"
               type="search"
+              maxLength={200}
               placeholder="Cari di koleksi"
               className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
             />
@@ -149,19 +150,20 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                       {data.overview.data.lastComparison.subtitle}
                     </p>
                     <div className="my-3.5 h-px bg-[var(--ws-hero-line)]" />
-                    <p className="text-[14px] leading-[1.6] text-white">
-                      {data.overview.data.lastComparison.snippetPrefix}{" "}
-                      {data.overview.data.lastComparison.removedWord ? (
-                        <del className="mx-0.5 inline-block rounded-[4px] bg-[var(--ws-diff-del-dark-bg)] px-1.5 py-0.5 text-[var(--ws-diff-del-dark-ink)]">
-                          {data.overview.data.lastComparison.removedWord}
-                        </del>
-                      ) : null}
-                      {data.overview.data.lastComparison.addedWord ? (
-                        <ins className="mx-0.5 inline-block rounded-[4px] bg-[var(--ws-diff-add-dark-bg)] px-1.5 py-0.5 text-[var(--ws-diff-add-dark-ink)] no-underline">
-                          {data.overview.data.lastComparison.addedWord}
-                        </ins>
-                      ) : null}{" "}
-                      {data.overview.data.lastComparison.snippetSuffix}
+                    <p className="flex flex-wrap gap-1.5 break-all text-[14px] leading-[1.6] text-white">
+                      {data.overview.data.lastComparison.preview.length
+                        ? data.overview.data.lastComparison.preview.map(({ type, value }, index) =>
+                            type === "del" ? (
+                              <del key={index} className="rounded-[4px] bg-[var(--ws-diff-del-dark-bg)] px-1.5 py-0.5 text-[var(--ws-diff-del-dark-ink)]">
+                                {value}
+                              </del>
+                            ) : (
+                              <ins key={index} className="rounded-[4px] bg-[var(--ws-diff-add-dark-bg)] px-1.5 py-0.5 text-[var(--ws-diff-add-dark-ink)] no-underline">
+                                {value}
+                              </ins>
+                            ),
+                          )
+                        : "Tidak ada perubahan"}
                     </p>
                   </div>
 
@@ -221,15 +223,6 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                         {data.overview.data.lastAssistantSession.contextLabel}
                       </span>
                     </span>
-                    <p
-                      className="line-clamp-2 text-[14px] font-medium leading-[1.4] text-[var(--ws-ink)]"
-                      title={data.overview.data.lastAssistantSession.lastQuestion}
-                    >
-                      {data.overview.data.lastAssistantSession.lastQuestion}
-                    </p>
-                    <p className="text-[12px] text-[var(--ws-ink-subtle)]">
-                      {data.overview.data.lastAssistantSession.note}
-                    </p>
                   </div>
                 ) : (
                   <div className="mt-4 space-y-1.5">
@@ -245,12 +238,12 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
 
               <div className="mt-5">
                 <Link
-                  href={data.overview.data.lastAssistantSession?.href ?? "/asisten"}
+                  href="/asisten"
                   className="ws-interactive flex h-[40px] items-center justify-between rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-bg)] pl-3 pr-1.5 text-[13px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                 >
                   <span className="truncate">
                     {data.overview.data.lastAssistantSession
-                      ? "Buka sesi terakhir"
+                      ? "Buka asisten hukum"
                       : "Mulai sesi asisten hukum"}
                   </span>
                   <span className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--ws-ink)] text-white">

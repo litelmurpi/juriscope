@@ -1,8 +1,8 @@
-﻿import { and, desc, eq, sql } from "drizzle-orm";
+﻿import { and, eq } from "drizzle-orm";
 import { collectionItems, comparisons, uploads } from "@/db/schema";
-import { collectionCreateRequestSchema, collectionQuerySchema, type CollectionListResponse } from "@/lib/workspace/contract";
+import { collectionCreateRequestSchema, collectionQuerySchema } from "@/lib/workspace/contract";
 import { parseJson, withUser, workspaceError, workspaceJson } from "@/lib/workspace/http";
-import { comparisonHref, ownedComparison, ownedUpload, serializeCollectionItem, uploadHref } from "@/lib/workspace/storage";
+import { comparisonHref, getWorkspaceCollection, ownedComparison, ownedUpload, serializeCollectionItem, uploadHref } from "@/lib/workspace/storage";
 
 export function GET(request: Request) {
   return withUser(request, async (db, ownerId) => {
@@ -10,13 +10,7 @@ export function GET(request: Request) {
     const parsed = collectionQuerySchema.safeParse({ q: params.get("q") ?? undefined, kind: params.get("kind") ?? undefined });
     if (!parsed.success) return workspaceError("invalid_request", 400);
 
-    const { q, kind } = parsed.data;
-    const rows = await db.select().from(collectionItems).where(and(
-      eq(collectionItems.ownerId, ownerId),
-      kind ? eq(collectionItems.kind, kind) : undefined,
-      q ? sql`position(lower(${q}) in lower(concat_ws(' ', ${collectionItems.title}, ${collectionItems.subtitle}))) > 0` : undefined,
-    )).orderBy(desc(collectionItems.createdAt), desc(collectionItems.id));
-    return workspaceJson<CollectionListResponse>({ items: rows.map(serializeCollectionItem) });
+    return workspaceJson({ items: await getWorkspaceCollection(db, ownerId, parsed.data) });
   });
 }
 

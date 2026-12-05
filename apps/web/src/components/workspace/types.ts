@@ -1,3 +1,5 @@
+import type { WorkspaceSummaryResponse } from "@/lib/workspace/contract";
+
 export type WorkspaceNavKey =
   | "overview"
   | "collection"
@@ -16,19 +18,13 @@ export type ComparisonSummary = {
   id: string;
   title: string;
   subtitle: string;
-  snippetPrefix: string;
-  removedWord?: string;
-  addedWord?: string;
-  snippetSuffix: string;
+  preview: NonNullable<WorkspaceSummaryResponse["lastComparison"]>["preview"];
   href: string;
 };
 
 export type AssistantSessionSummary = {
   id: string;
   contextLabel: string;
-  lastQuestion: string;
-  note: string;
-  href: string;
 };
 
 export type CollectionKind =

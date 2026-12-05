@@ -1,9 +1,16 @@
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
+import { type getDb } from "@/db";
 import { chatMessages, chatSessions, collectionItems, comments, comparisons, uploads } from "@/db/schema";
-import { type ChatMessage, type ChatSession, type CollectionItem, type Comment, type Comparison, type Upload } from "./contract";
+import { analyzeComparison } from "./analysis";
+import type {
+  ChatMessage, ChatSession, CollectionItem, CollectionQuery, Comment, Comparison,
+  ComparisonDetailResponse, Upload, WorkspaceSummaryResponse,
+} from "./contract";
+
+type WorkspaceDb = NonNullable<ReturnType<typeof getDb>>;
 
 export const ownedComparison = (id: string, ownerId: string) =>
   and(eq(comparisons.id, id), eq(comparisons.ownerId, ownerId));
@@ -58,4 +65,62 @@ export function serializeChatSession(row: typeof chatSessions.$inferSelect): Cha
 
 export function serializeChatMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
   return { ...row, createdAt: row.createdAt.toISOString() };
+}
+
+export async function getWorkspaceSummary(db: WorkspaceDb, ownerId: string): Promise<WorkspaceSummaryResponse> {
+  const [[last], [collection], recentCollection, recentActivity, [lastChat]] = await Promise.all([
+    db.select().from(comparisons).where(eq(comparisons.ownerId, ownerId))
+      .orderBy(desc(comparisons.updatedAt), desc(comparisons.id)).limit(1),
+    db.select({ count: count() }).from(collectionItems).where(eq(collectionItems.ownerId, ownerId)),
+    db.select().from(collectionItems).where(eq(collectionItems.ownerId, ownerId))
+      .orderBy(desc(collectionItems.createdAt), desc(collectionItems.id)).limit(5),
+    activityQuery(db, ownerId).limit(5),
+    db.select({ id: chatSessions.id, title: chatSessions.title }).from(chatSessions)
+      .where(eq(chatSessions.ownerId, ownerId)).orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id)).limit(1),
+  ]);
+
+  let lastComparison: WorkspaceSummaryResponse["lastComparison"] = null;
+  if (last) {
+    const { oldText, newText, ...comparison } = serializeComparison(last);
+    const { units } = analyzeComparison(oldText, newText);
+    const preview = units.filter((unit) => unit.changeType !== "unchanged")
+      .flatMap((unit) => unit.segments.filter((segment) => segment.type !== "equal"))
+      .slice(0, 6).map(({ type, value }) => ({ type, value: value.slice(0, 160) }));
+    lastComparison = { ...comparison, preview };
+  }
+
+  return {
+    lastComparison,
+    collectionCount: collection?.count ?? 0,
+    recentCollection: recentCollection.map(serializeCollectionItem),
+    recentActivity: recentActivity.map(serializeComment),
+    lastChat: lastChat ?? null,
+  };
+}
+
+export async function getWorkspaceCollection(db: WorkspaceDb, ownerId: string, { q, kind }: CollectionQuery) {
+  const rows = await db.select().from(collectionItems).where(and(
+    eq(collectionItems.ownerId, ownerId),
+    kind ? eq(collectionItems.kind, kind) : undefined,
+    q ? sql`position(lower(${q}) in lower(concat_ws(' ', ${collectionItems.title}, ${collectionItems.subtitle}))) > 0` : undefined,
+  )).orderBy(desc(collectionItems.createdAt), desc(collectionItems.id));
+  return rows.map(serializeCollectionItem);
+}
+
+function activityQuery(db: WorkspaceDb, ownerId: string) {
+  return db.select().from(comments).where(eq(comments.ownerId, ownerId))
+    .orderBy(desc(comments.updatedAt), desc(comments.id));
+}
+
+export async function getWorkspaceActivity(db: WorkspaceDb, ownerId: string) {
+  return (await activityQuery(db, ownerId)).map(serializeComment);
+}
+
+export async function getWorkspaceComparison(db: WorkspaceDb, ownerId: string, id: string): Promise<ComparisonDetailResponse | null> {
+  const [row] = await db.select().from(comparisons).where(ownedComparison(id, ownerId));
+  if (!row) return null;
+  return {
+    comparison: serializeComparison(row),
+    analysis: analyzeComparison(row.oldText, row.newText),
+  };
 }

@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import {
   Bookmark,
@@ -12,7 +10,6 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
 import type { CollectionKind, CollectionPageData } from "./types";
 import { WorkspaceErrorCard } from "./workspace-error-card";
 
@@ -40,21 +37,15 @@ function itemIcon(kind: CollectionKind) {
 }
 
 export function CollectionView({ data }: { data: CollectionPageData }) {
-  const [query, setQuery] = useState(data.initialQuery);
-  const [activeFilter, setActiveFilter] = useState<FilterKind>(data.initialKind);
+  const { initialQuery: query, initialKind: activeFilter } = data;
+  const hasFilters = !!query || activeFilter !== "all";
 
-  const filteredItems = useMemo(() => {
-    if (data.items.status !== "ready") return [];
-    const normalizedQuery = query.trim().toLowerCase();
-    return data.items.data.filter((item) => {
-      if (activeFilter !== "all" && item.kind !== activeFilter) return false;
-      if (!normalizedQuery) return true;
-      return (
-        item.title.toLowerCase().includes(normalizedQuery) ||
-        item.meta.toLowerCase().includes(normalizedQuery)
-      );
-    });
-  }, [activeFilter, data.items, query]);
+  function collectionHref(nextQuery: string, kind: FilterKind) {
+    const params = new URLSearchParams();
+    if (nextQuery) params.set("q", nextQuery);
+    if (kind !== "all") params.set("jenis", kind);
+    return params.size ? `/koleksi?${params}` : "/koleksi";
+  }
 
   return (
     <div className="space-y-6">
@@ -63,33 +54,33 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
       </h1>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
+        <form action="/koleksi" method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
           <label htmlFor="ws-collection-search" className="sr-only">
             Cari di koleksi
           </label>
-          <Search
-            className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]"
-            aria-hidden="true"
-          />
+          <button type="submit" aria-label="Cari" className="flex h-8 w-7 shrink-0 items-center justify-center text-[var(--ws-ink-muted)]">
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </button>
+          {activeFilter !== "all" && <input type="hidden" name="jenis" value={activeFilter} />}
           <input
             id="ws-collection-search"
             type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            name="q"
+            defaultValue={query}
+            maxLength={200}
             placeholder="Cari di koleksi"
             className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
           />
           {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
+            <a
+              href={collectionHref("", activeFilter)}
               aria-label="Hapus kata pencarian"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            </a>
           ) : null}
-        </div>
+        </form>
 
         <Link
           href="/bandingkan"
@@ -110,11 +101,10 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
           const Icon = filter.icon;
           const active = activeFilter === filter.key;
           return (
-            <button
+            <a
               key={filter.key}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setActiveFilter(filter.key)}
+              href={collectionHref(query, filter.key)}
+              aria-current={active ? "true" : undefined}
               className={`ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold sm:min-h-[36px] ${
                 active
                   ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
@@ -123,7 +113,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{filter.label}</span>
-            </button>
+            </a>
           );
         })}
       </div>
@@ -133,7 +123,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
           title="Daftar koleksi gagal dimuat"
           message={data.items.message}
         />
-      ) : data.items.data.length === 0 ? (
+      ) : data.items.data.length === 0 && !hasFilters ? (
         <section
           aria-label="Koleksi kosong"
           className="space-y-4"
@@ -162,26 +152,22 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
             <span>Jelajahi regulasi</span>
           </Link>
         </section>
-      ) : filteredItems.length === 0 ? (
+      ) : data.items.data.length === 0 ? (
         <div className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5">
           <p className="text-[15px] font-semibold text-[var(--ws-ink)]">
             Tidak ada hasil yang cocok
             {query.trim() ? ` untuk "${query.trim()}"` : ""}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              setActiveFilter("all");
-            }}
+          <a
+            href="/koleksi"
             className="ws-interactive mt-3 inline-flex min-h-[40px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
           >
             Atur ulang filter
-          </button>
+          </a>
         </div>
       ) : (
         <ul className="divide-y divide-[var(--ws-border)] overflow-hidden rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)]">
-          {filteredItems.map((item) => {
+          {data.items.data.map((item) => {
             const Icon = itemIcon(item.kind);
             return (
               <li key={item.id}>

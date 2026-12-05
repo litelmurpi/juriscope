@@ -1,9 +1,8 @@
 import { sql } from "drizzle-orm";
 import { collectionItems, comparisons } from "@/db/schema";
-import { analyzeComparison } from "@/lib/workspace/analysis";
-import { comparisonUpdateRequestSchema, idSchema, type ComparisonDetailResponse } from "@/lib/workspace/contract";
+import { comparisonUpdateRequestSchema, idSchema } from "@/lib/workspace/contract";
 import { parseJson, withUser, workspaceError, workspaceJson } from "@/lib/workspace/http";
-import { ownedComparison, serializeComparison } from "@/lib/workspace/storage";
+import { getWorkspaceComparison, ownedComparison, serializeComparison } from "@/lib/workspace/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -12,12 +11,8 @@ export function GET(request: Request, context: RouteContext) {
     const { id } = await context.params;
     if (!idSchema.safeParse(id).success) return workspaceError("not_found", 404);
 
-    const [row] = await db.select().from(comparisons).where(ownedComparison(id, ownerId));
-    if (!row) return workspaceError("not_found", 404);
-    return workspaceJson<ComparisonDetailResponse>({
-      comparison: serializeComparison(row),
-      analysis: analyzeComparison(row.oldText, row.newText),
-    });
+    const result = await getWorkspaceComparison(db, ownerId, id);
+    return result ? workspaceJson(result) : workspaceError("not_found", 404);
   });
 }
 
