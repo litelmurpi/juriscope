@@ -1,44 +1,39 @@
 {
   "slug": "ite",
-  "title": "Revisi UU ITE",
-  "kind": "uu",
-  "year": 2024,
+  "title": "Revisi UU Informasi dan Transaksi Elektronik (UU 11/2008 → UU 1/2024)",
   "category": "Nasional",
-  "status": "Rancangan",
-  "sourceLabel": "JDIH BPK RI / JDIH DPR RI (Contoh Kurasi Revisi UU ITE)",
-  "sourceUrl": "https://peraturan.bpk.go.id/",
-  "topics": "Undang-Undang Informasi dan Transaksi Elektronik hak pengguna pengaduan",
-  "summary": "Alasan pembatasan akun dan tenggat jawaban pengaduan.",
+  "status": "Berlaku",
+  "oldRegulation": {
+    "title": "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+    "frbrUri": "akn/id/act/uu/2008/11",
+    "sourceUrl": "https://peraturan.go.id/id/uu-no-11-tahun-2008",
+    "pdfUrl": "https://peraturan.go.id/files/UU+11+Tahun+2008.pdf"
+  },
+  "newRegulation": {
+    "title": "Undang-Undang Nomor 1 Tahun 2024 tentang Perubahan Kedua Atas UU Nomor 11 Tahun 2008 tentang ITE",
+    "frbrUri": "akn/id/act/uu/2024/1",
+    "sourceUrl": "https://peraturan.go.id/id/uu-no-1-tahun-2024",
+    "pdfUrl": "https://peraturan.go.id/files/uu-no-1-tahun-2024.pdf"
+  },
   "articles": [
     {
-      "articleRef": "ite-3",
-      "number": 3,
-      "severity": "Penting",
-      "before": "Penyelenggara dapat memberitahukan alasan pembatasan akun kepada pengguna.",
-      "after": "Penyelenggara wajib memberitahukan alasan pembatasan akun kepada pengguna.",
-      "title": "Pemberitahuan menjadi wajib",
-      "note": "Penyelenggara harus menyampaikan alasan pembatasan akun pada versi baru.",
-      "perspectives": {
-        "warga": "Pengguna yang akunnya dibatasi berhak menerima alasannya dalam contoh ini.",
-        "umkm": "Alasan pembatasan dapat membantu pedagang menyiapkan pengaduan atas akun usahanya.",
-        "pekerja": "Pemberitahuan memberi pekerja konteks saat akses ke akun dibatasi.",
-        "mahasiswa": "Telusuri cara dan tenggat pemberitahuan pada ketentuan terkait."
-      }
+      "number": "27",
+      "articleRef": "akn/id/act/uu/2024/1#pasal-27",
+      "beforeArticleRef": "akn/id/act/uu/2008/11#pasal-27",
+      "title": "Muatan Kesusilaan, Perjudian, serta Pemisahan Pencemaran Nama Baik & Pemerasan",
+      "before": "(1) Setiap Orang dengan sengaja dan tanpa hak mendistribusikan dan/atau mentransmisikan dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan yang melanggar kesusilaan.\n(2) Setiap Orang dengan sengaja dan tanpa hak mendistribusikan dan/atau mentransmisikan dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan perjudian.\n(3) Setiap Orang dengan sengaja dan tanpa hak mendistribusikan dan/atau mentransmisikan dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan penghinaan dan/atau pencemaran nama baik.\n(4) Setiap Orang dengan sengaja dan tanpa hak mendistribusikan dan/atau mentransmisikan dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan pemerasan dan/atau pengancaman.",
+      "after": "(1) Setiap Orang dengan sengaja dan tanpa hak menyiarkan, mempertunjukkan, mendistribusikan, mentransmisikan, dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan yang melanggar kesusilaan untuk diketahui umum.\n(2) Setiap Orang dengan sengaja dan tanpa hak mendistribusikan, mentransmisikan, dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan perjudian.",
+      "note": "UU No. 1/2024 menambahkan unsur 'menyiarkan, mempertunjukkan... untuk diketahui umum' pada ayat (1) serta memisahkan ketentuan pencemaran nama baik ke Pasal 27A dan pemerasan ke Pasal 27B."
     },
     {
-      "articleRef": "ite-6",
-      "number": 6,
-      "severity": "Penting",
-      "before": "Pengaduan pengguna dijawab dalam 14 hari kerja sejak diterima.",
-      "after": "Pengaduan pengguna dijawab dalam 7 hari kerja sejak diterima.",
-      "title": "Tenggat jawaban dipersingkat",
-      "note": "Waktu menjawab pengaduan berkurang dari 14 menjadi 7 hari kerja.",
-      "perspectives": {
-        "warga": "Simpan tanggal pengaduan diterima untuk menghitung tenggat jawabannya.",
-        "umkm": "Pedagang dapat memakai tenggat baru untuk menindaklanjuti pengaduannya.",
-        "pekerja": "Hitung tenggat berdasarkan hari kerja sejak pengaduan diterima.",
-        "mahasiswa": "Bedakan tenggat menjawab pengaduan dan tenggat menyelesaikan pengaduan."
-      }
+      "number": "27A",
+      "articleRef": "akn/id/act/uu/2024/1#pasal-27a",
+      "beforeArticleRef": "akn/id/act/uu/2008/11#pasal-27",
+      "title": "Pasal Sisipan Pencemaran Nama Baik (Pasal 27A)",
+      "before": "(3) Setiap Orang dengan sengaja dan tanpa hak mendistribusikan dan/atau mentransmisikan dan/atau membuat dapat diaksesnya Informasi Elektronik dan/atau Dokumen Elektronik yang memiliki muatan penghinaan dan/atau pencemaran nama baik.",
+      "after": "Setiap Orang dengan sengaja menyerang kehormatan atau nama baik orang lain dengan cara menuduhkan suatu hal, dengan maksud supaya hal tersebut diketahui umum dalam bentuk Informasi Elektronik dan/atau Dokumen Elektronik yang dilakukan melalui Sistem Elektronik.",
+      "note": "Rumusan lama Pasal 27 ayat (3) diganti menjadi Pasal 27A yang mensyaratkan unsur menuduhkan suatu hal agar diketahui umum."
     }
-  ]
+  ],
+  "interactiveExampleRefs": ["ite-3", "ite-6"]
 }

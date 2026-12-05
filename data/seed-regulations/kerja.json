@@ -1,44 +1,30 @@
 {
   "slug": "kerja",
-  "title": "Perlindungan pekerja digital",
-  "kind": "permen",
-  "year": 2026,
+  "title": "Batas Waktu Perjanjian Kerja Waktu Tertentu / PKWT (UU 13/2003 → PP 35/2021)",
   "category": "Nasional",
-  "status": "Rancangan",
-  "sourceLabel": "PartisipasiKu BPHN / JDIH Kemnaker (Contoh Kurasi Pekerja Platform)",
-  "sourceUrl": "https://partisipasiku.bphn.go.id/",
-  "topics": "Ketenagakerjaan pekerja platform gig mitra upah perlindungan",
-  "summary": "Rincian potongan pendapatan dan tenggat banding pekerja platform.",
+  "status": "Berlaku",
+  "oldRegulation": {
+    "title": "Undang-Undang Nomor 13 Tahun 2003 tentang Ketenagakerjaan",
+    "frbrUri": "akn/id/act/uu/2003/13",
+    "sourceUrl": "https://peraturan.go.id/id/uu-no-13-tahun-2003",
+    "pdfUrl": "https://peraturan.go.id/files/UU+13-2003.pdf"
+  },
+  "newRegulation": {
+    "title": "Peraturan Pemerintah Nomor 35 Tahun 2021 tentang PKWT, Alih Daya, Waktu Kerja dan Waktu Istirahat, dan PHK",
+    "frbrUri": "akn/id/act/pp/2021/35",
+    "sourceUrl": "https://peraturan.go.id/id/pp-no-35-tahun-2021",
+    "pdfUrl": "https://peraturan.go.id/files/pp35-2021bt.pdf"
+  },
   "articles": [
     {
-      "articleRef": "kerja-5",
-      "number": 5,
-      "severity": "Penting",
-      "before": "Platform menyampaikan rincian potongan pendapatan atas permintaan pekerja.",
-      "after": "Platform menyampaikan rincian potongan pendapatan pada setiap pembayaran.",
-      "title": "Rincian diberikan saat pembayaran",
-      "note": "Pekerja mendapat rincian potongan pada setiap pembayaran di versi baru.",
-      "perspectives": {
-        "warga": "Pasal ini mengatur informasi pembayaran yang disampaikan kepada pekerja.",
-        "umkm": "Periksa apakah aturan berlaku pada jenis kerja dan platform yang digunakan.",
-        "pekerja": "Cocokkan rincian potongan dengan nilai bersih yang diterima.",
-        "mahasiswa": "Perhatikan perubahan dari pemberitahuan atas permintaan menjadi pemberitahuan rutin."
-      }
-    },
-    {
-      "articleRef": "kerja-9",
-      "number": 9,
-      "severity": "Penting",
-      "before": "Pekerja dapat mengajukan banding dalam 7 hari sejak pemberitahuan.",
-      "after": "Pekerja dapat mengajukan banding dalam 14 hari sejak pemberitahuan.",
-      "title": "Waktu banding bertambah",
-      "note": "Pekerja memiliki waktu 14 hari untuk banding pada versi baru.",
-      "perspectives": {
-        "warga": "Tenggat dihitung sejak pemberitahuan, sesuai bunyi contoh pasal.",
-        "umkm": "Jika bekerja lewat platform, catat tanggal pemberitahuan untuk menghitung tenggat.",
-        "pekerja": "Siapkan dokumen pendukung dan kirim banding sebelum batas 14 hari.",
-        "mahasiswa": "Periksa apakah ketentuan lain mendefinisikan hari kalender atau hari kerja."
-      }
+      "number": "59 → 8",
+      "articleRef": "akn/id/act/pp/2021/35#pasal-8",
+      "beforeArticleRef": "akn/id/act/uu/2003/13#pasal-59",
+      "title": "Jangka Waktu & Perpanjangan PKWT",
+      "before": "(1) Perjanjian kerja untuk waktu tertentu hanya dapat dibuat untuk pekerjaan tertentu yang menurut jenis dan sifat atau kegiatan pekerjaannya akan selesai dalam waktu tertentu, yaitu: a. pekerjaan yang sekali selesai atau yang sementara sifatnya; b. pekerjaan yang diperkirakan penyelesaiannya dalam waktu yang tidak terlalu lama dan paling lama 3 (tiga) tahun; c. pekerjaan yang bersifat musiman; atau d. pekerjaan yang berhubungan dengan produk baru, kegiatan baru, atau produk tambahan yang masih dalam percobaan atau penjajakan.\n(4) Perjanjian kerja waktu tertentu yang didasarkan atas jangka waktu tertentu dapat diadakan untuk paling lama 2 (dua) tahun dan hanya boleh diperpanjang 1 (satu) kali untuk jangka waktu paling lama 1 (satu) tahun.",
+      "after": "(1) PKWT berdasarkan jangka waktu sebagaimana dimaksud dalam Pasal 5 ayat (1) dapat dibuat untuk paling lama 5 (lima) tahun.\n(2) Dalam hal jangka waktu PKWT sebagaimana dimaksud pada ayat (1) akan berakhir dan pekerjaan yang dilaksanakan belum selesai maka dapat dilakukan perpanjangan PKWT dengan jangka waktu sesuai kesepakatan antara Pengusaha dengan Pekerja/Buruh, dengan ketentuan jangka waktu keseluruhan PKWT beserta perpanjangannya tidak lebih dari 5 (lima) tahun.\n(3) Masa kerja Pekerja/Buruh dalam hal perpanjangan jangka waktu PKWT sebagaimana dimaksud pada ayat (2) tetap dihitung sejak terjadinya Hubungan Kerja berdasarkan PKWT.",
+      "note": "Batas total jangka waktu PKWT berubah dari paling lama 2 tahun (+1 kali perpanjangan 1 tahun) di UU 13/2003 menjadi keseluruhan maksimal 5 tahun di PP 35/2021."
     }
-  ]
+  ],
+  "interactiveExampleRefs": ["kerja-5", "kerja-9"]
 }

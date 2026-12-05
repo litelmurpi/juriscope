@@ -1,44 +1,30 @@
 {
   "slug": "umkm",
-  "title": "Penataan UMKM",
-  "kind": "perda",
-  "year": 2025,
-  "category": "Daerah",
-  "status": "Rancangan",
-  "sourceLabel": "JDIHN / Peraturan.go.id (Contoh Kurasi Perda Penataan UMKM)",
-  "sourceUrl": "https://jdihn.go.id/",
-  "topics": "Perda retribusi perizinan izin usaha mikro kecil penataan kios",
-  "summary": "Penyediaan tempat usaha dan perubahan tarif kios.",
+  "title": "Kriteria & Pemberdayaan UMKM (UU 20/2008 → PP 7/2021)",
+  "category": "Nasional",
+  "status": "Berlaku",
+  "oldRegulation": {
+    "title": "Undang-Undang Nomor 20 Tahun 2008 tentang Usaha Mikro, Kecil, dan Menengah",
+    "frbrUri": "akn/id/act/uu/2008/20",
+    "sourceUrl": "https://peraturan.go.id/id/uu-no-20-tahun-2008",
+    "pdfUrl": "https://peraturan.go.id/files/UU+20+2008.pdf"
+  },
+  "newRegulation": {
+    "title": "Peraturan Pemerintah Nomor 7 Tahun 2021 tentang Kemudahan, Pelindungan, dan Pemberdayaan Koperasi dan UMKM",
+    "frbrUri": "akn/id/act/pp/2021/7",
+    "sourceUrl": "https://peraturan.go.id/id/pp-no-7-tahun-2021",
+    "pdfUrl": "https://peraturan.go.id/files/pp7-2021bt.pdf"
+  },
   "articles": [
     {
-      "articleRef": "umkm-4",
-      "number": 4,
-      "severity": "Kritis",
-      "before": "Pemerintah daerah wajib menyediakan tempat usaha bagi pedagang kecil.",
-      "after": "Pemerintah daerah dapat menyediakan tempat usaha bagi pedagang kecil.",
-      "title": "Kewajiban menjadi pilihan",
-      "note": "Penyediaan tempat usaha tidak lagi diwajibkan dalam versi baru.",
-      "perspectives": {
-        "warga": "Warga bisa menanyakan kapan pemerintah daerah akan menyediakan tempat usaha.",
-        "umkm": "Pedagang kecil perlu mengecek apakah tempat usaha tetap disediakan di daerahnya.",
-        "pekerja": "Pekerja di kios bisa meninjau apakah tempat kerja mereka masuk rencana penataan.",
-        "mahasiswa": "Bandingkan pasal ini dengan ayat yang menjelaskan kriteria penyediaan tempat usaha."
-      }
-    },
-    {
-      "articleRef": "umkm-7",
-      "number": 7,
-      "severity": "Perlu Dicek",
-      "before": "Biaya penggunaan kios ditetapkan sebesar Rp25.000 per bulan untuk setiap pedagang.",
-      "after": "Biaya penggunaan kios ditetapkan sebesar Rp40.000 per bulan untuk setiap pedagang.",
-      "title": "Retribusi naik Rp15.000",
-      "note": "Tarif bulanan naik dari Rp25.000 menjadi Rp40.000.",
-      "perspectives": {
-        "warga": "Perubahan ini berlaku untuk penggunaan kios yang disebut dalam contoh.",
-        "umkm": "Pedagang perlu menambah Rp15.000 per bulan dalam anggaran biaya kios.",
-        "pekerja": "Tarif ditagihkan kepada pedagang yang menggunakan kios.",
-        "mahasiswa": "Periksa tarif bersama ketentuan tentang pengecualian tarif."
-      }
+      "number": "6 → 35",
+      "articleRef": "akn/id/act/pp/2021/7#pasal-35",
+      "beforeArticleRef": "akn/id/act/uu/2008/20#pasal-6",
+      "title": "Perubahan Batas Modal Usaha Mikro, Kecil, dan Menengah",
+      "before": "(1) Kriteria Usaha Mikro adalah sebagai berikut: a. memiliki kekayaan bersih paling banyak Rp50.000.000,00 (lima puluh juta rupiah) tidak termasuk tanah dan bangunan tempat usaha; atau b. memiliki hasil penjualan tahunan paling banyak Rp300.000.000,00 (tiga ratus juta rupiah).\n(2) Kriteria Usaha Kecil adalah sebagai berikut: a. memiliki kekayaan bersih lebih dari Rp50.000.000,00 (lima puluh juta rupiah) sampai dengan paling banyak Rp500.000.000,00 (lima ratus juta rupiah) tidak termasuk tanah dan bangunan tempat usaha; atau b. memiliki hasil penjualan tahunan lebih dari Rp300.000.000,00 (tiga ratus juta rupiah) sampai dengan paling banyak Rp2.500.000.000,00 (dua milyar lima ratus juta rupiah).",
+      "after": "(1) Usaha Mikro, Kecil, dan Menengah dikelompokkan berdasarkan kriteria modal usaha atau hasil penjualan tahunan.\n(2) Kriteria modal usaha sebagaimana dimaksud pada ayat (1) digunakan untuk pendirian atau pendaftaran kegiatan usaha.\n(3) Kriteria modal usaha sebagaimana dimaksud pada ayat (2) terdiri atas:\na. Usaha Mikro memiliki modal usaha sampai dengan paling banyak Rp1.000.000.000,00 (satu miliar rupiah) tidak termasuk tanah dan bangunan tempat usaha;\nb. Usaha Kecil memiliki modal usaha lebih dari Rp1.000.000.000,00 (satu miliar rupiah) sampai dengan paling banyak Rp5.000.000.000,00 (lima miliar rupiah) tidak termasuk tanah dan bangunan tempat usaha; dan\nc. Usaha Menengah memiliki modal usaha lebih dari Rp5.000.000.000,00 (lima miliar rupiah) sampai dengan paling banyak Rp10.000.000.000,00 (sepuluh miliar rupiah) tidak termasuk tanah dan bangunan tempat usaha.",
+      "note": "Batas maksimum klasifikasi Usaha Mikro naik dari Rp50 juta menjadi Rp1 miliar, dan Usaha Kecil dari Rp500 juta menjadi Rp5 miliar (tidak termasuk tanah dan bangunan)."
     }
-  ]
+  ],
+  "interactiveExampleRefs": ["umkm-4", "umkm-7"]
 }
