@@ -66,7 +66,7 @@ function AvatarEye({
   );
 }
 
-/** Monochrome orb avatar for Asisten Juriscope with subtle texture, shine, and reduced-motion-safe blink. */
+/** Monochrome orb avatar for Juris with subtle texture, shine, and reduced-motion-safe blink. */
 export function JuriscopeAvatar({
   blinking = true,
   size = "md",
@@ -81,7 +81,7 @@ export function JuriscopeAvatar({
   return (
     <div
       role="img"
-      aria-label="Asisten Juriscope"
+      aria-label="Juris"
       className={[
         "juriscope-avatar relative flex shrink-0 select-none items-center justify-center overflow-hidden",
         dims.orb,

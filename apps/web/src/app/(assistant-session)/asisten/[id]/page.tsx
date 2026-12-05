@@ -6,7 +6,7 @@ import { AssistantChatView } from "@/components/workspace/assistant-view";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Percakapan asisten hukum | Juriscope",
+  title: "Percakapan Juris | Juriscope",
 };
 
 export default async function AssistantDetailPage({

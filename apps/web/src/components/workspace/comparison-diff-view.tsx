@@ -445,7 +445,7 @@ export function ComparisonDiffView({
               ) : (
                 <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
               )}
-              <span>{startingChat ? "Membuka asisten..." : "Tanya Asisten"}</span>
+              <span>{startingChat ? "Membuka Juris..." : "Tanya Juris"}</span>
             </button>
           ) : null}
         </div>

@@ -80,7 +80,7 @@ const RAIL_NAV_ITEMS: RailNavItem[] = [
   { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
   { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
   { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
-  { key: "assistant", label: "Asisten hukum", href: "/asisten", icon: MessageSquare },
+  { key: "assistant", label: "Juris", href: "/asisten", icon: MessageSquare },
   { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
   { key: "explore", label: "Jelajahi regulasi", href: "/cari", icon: Globe },
 ];
@@ -262,7 +262,7 @@ function formatDownloadMarkdown(
   message: AssistantMessageWithBlocks,
   questionText?: string,
 ): string {
-  const lines: string[] = ["# Jawaban Asisten Juriscope", ""];
+  const lines: string[] = ["# Jawaban Juris", ""];
   if (questionText) {
     lines.push(`**Pertanyaan:** ${questionText}`, "");
   }
@@ -313,7 +313,7 @@ function AssistantMessageActions({
     const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
-    anchor.download = "jawaban-asisten-juriscope.md";
+    anchor.download = "jawaban-juris.md";
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -525,7 +525,7 @@ export function AssistantWorkspace({
     };
   }, []);
 
-  // Pick up pending "Tanya Asisten" intent if navigated without server session creation.
+  // Pick up pending "Tanya Juris" intent if navigated without server session creation.
   useEffect(() => {
     if (activeSession || initialContext) return;
     const pending = readPendingIntent();
@@ -889,7 +889,7 @@ export function AssistantWorkspace({
           : "mx-auto w-full max-w-[760px] shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4"
       }
     >
-      {/* Context chip above input when opened from Tanya Asisten */}
+      {/* Context chip above input when opened from Tanya Juris */}
       {contextChip && messages.length === 0 ? (
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[var(--ws-ink)]">
@@ -1127,7 +1127,7 @@ export function AssistantWorkspace({
 
       {/* Full-screen borderless main chat area */}
       <main
-        aria-label="Percakapan Asisten Juriscope"
+        aria-label="Percakapan Juris"
         className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--ws-surface)]"
       >
         {/* Mobile top-left history drawer trigger */}
@@ -1183,8 +1183,11 @@ export function AssistantWorkspace({
               <div className="my-auto flex flex-col items-center">
                 <JuriscopeAvatar size="lg" />
                 <h1 className="ws-serif mt-3.5 text-center text-[28px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[32px]">
-                  Asisten Juriscope
+                  Juris
                 </h1>
+                <p className="mt-1 text-center text-[13px] font-medium text-[var(--ws-ink-muted)]">
+                  Asisten hukum Juriscope
+                </p>
               </div>
 
               <div className="mt-4 lg:hidden">{exampleQuestionsList}</div>
@@ -1207,7 +1210,7 @@ export function AssistantWorkspace({
                 <div className="flex flex-col items-center">
                   <JuriscopeAvatar size="sm" />
                   <span className="-mt-1.5 rounded-full bg-[var(--ws-ink)] px-3 py-0.5 text-[11px] font-semibold leading-[1.3] text-white shadow-[0_2px_8px_rgba(17,18,17,0.18)]">
-                    Asisten Juriscope
+                    Juris
                   </span>
                 </div>
               </div>
@@ -1236,7 +1239,7 @@ export function AssistantWorkspace({
                   return (
                     <article
                       key={msg.id}
-                      aria-label="Jawaban Asisten Juriscope"
+                      aria-label="Jawaban Juris"
                       className="flex items-start gap-3"
                     >
                       <JuriscopeAvatar size="sm" className="mt-0.5" />
@@ -1319,7 +1322,7 @@ export function AssistantWorkspace({
                         <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
                       </div>
                       <span className="sr-only">
-                        Asisten Juriscope sedang menyusun jawaban
+                        Juris sedang menyusun jawaban
                       </span>
                     </div>
                   </div>

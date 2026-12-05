@@ -161,6 +161,6 @@ Versi 2.3 menambahkan token monokrom dan spesifikasi shell ruang kerja berdasark
 | `--ws-diff-add-dark-bg` / `--ws-diff-add-dark-ink` | `#234537` / `#d5f7e4` | Sorotan kata ditambahkan pada cuplikan kartu gelap |
 
 ### 7.2 Tata Letak & Tipografi
-- **Desktop (`>= 1024px`):** Sidebar kiri tetap (`225px`) berisi logo `JuriscopeMark` + wordmark `Newsreader`, 5 menu utama (`Ringkasan`, `Koleksi saya`, `Bandingkan versi`, `Asisten hukum`, `Aktivitas saya`), pemisah, `Jelajahi regulasi` (`/cari`), dan blok sesi akun di bawah. Header atas `65px`.
+- **Desktop (`>= 1024px`):** Sidebar kiri tetap (`225px`) berisi logo `JuriscopeMark` + wordmark `Newsreader`, 5 menu utama (`Ringkasan`, `Koleksi saya`, `Bandingkan versi`, `Juris`, `Aktivitas saya`), pemisah, `Jelajahi regulasi` (`/cari`), dan blok sesi akun di bawah. Header atas `65px`. Khusus halaman `/asisten` & `/asisten/[id]` (karakter asisten **Juris**), tata letak memakai layar penuh `100dvh` dengan rail ikon sempit + panel riwayat dapat dilipat.
 - **Seluler (`< 1024px`):** Header atas `64px` putih dengan tombol `Buka menu` (`44×44px`) yang membuka panel `Menu ruang kerja` (Frame 22), serta tata letak vertikal 1 kolom dan tab filter responsif.
 - **Tipografi:** Judul halaman & judul bagian memakai `Newsreader` (`--font-serif`); seluruh kontrol, daftar, dan input memakai `Instrument Sans` (`--font-sans`) dengan ukuran input minimal `16px` pada seluler agar tidak memicu auto-zoom iOS.

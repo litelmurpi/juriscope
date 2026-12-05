@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-06 00:48 WIB] — `docs/figcraft-frame-map.md`, `DESIGN.md` (v2.3 → v2.4), dan `PRD.md` (v1.7)
+- **Pelaku:** AI Agent (T10c Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menetapkan nama karakter asisten dan label menu navigasi asisten menjadi **Juris** (*Asisten hukum Juriscope*) pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) (tabel navigasi & baris Frame `16`), [DESIGN.md](DESIGN.md) (Bagian 7.2), serta [PRD.md](PRD.md) (Bagian 6.2).
+- **Alasan:** Menyeragamkan penamaan asisten **Juris** dan tombol `Tanya Juris` di seluruh antarmuka dan dokumentasi proyek.
+
 ### [2026-12-06 00:35 WIB] — `docs/figcraft-frame-map.md` (v1.5 → v1.6)
 - **Pelaku:** AI Agent (T10b Frontend Assistant Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk tata letak penuh `100dvh` khusus `/asisten` dan `/asisten/[id]` dengan rail ikon kiri, panel riwayat dapat dilipat (`Hari ini` / `7 hari terakhir`), identitas sticky tengah-atas bergaya Muse saat percakapan berjalan, serta laci riwayat HP.
