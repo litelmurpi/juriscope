@@ -301,7 +301,7 @@ export function ArticleDiscussionPanel({
         setBody("");
         setProposedText("");
         setPolishPreview(null);
-        setConfirmingDraftId(saved.id);
+        setConfirmingDraftId(null);
       } catch {
         setFormError("Koneksi terganggu saat menyimpan draf. Coba lagi.");
       } finally {
