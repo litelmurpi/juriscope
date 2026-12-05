@@ -30,7 +30,7 @@ const PRIMARY_NAV: NavItem[] = [
   { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
   { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
   { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
-  { key: "assistant", label: "Juris", href: "/asisten", icon: MessageSquare },
+  { key: "assistant", label: "Tanya Juris", href: "/asisten", icon: MessageSquare },
   { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
 ];
 

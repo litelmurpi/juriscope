@@ -11,7 +11,7 @@ import { getAssistantListPageData } from "../_data";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Juris | Juriscope",
+  title: "Tanya Juris | Juriscope",
 };
 
 function firstString(value: string | string[] | undefined): string | undefined {

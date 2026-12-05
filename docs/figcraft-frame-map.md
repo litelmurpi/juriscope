@@ -14,7 +14,7 @@ Urutan menu pada sidebar desktop (`>= 1024px`, mengacu ke Frame `00 · Dashboard
 | **Ringkasan** | `/ruang-kerja` | Perlu sesi | Halaman utama ruang kerja pengguna (`Ruang kerja saya`) |
 | **Koleksi saya** | `/koleksi` | Perlu sesi | Regulasi tersimpan, dokumen unggahan, dan hasil perbandingan/ekspor |
 | **Bandingkan versi** | `/bandingkan` | Publik (simpan perlu sesi) | Alur unggah PDF / tempel teks dan perbandingan dua versi |
-| **Juris** | `/asisten` | Perlu sesi | Tanya jawab kontekstual berbasis pasal rujukan |
+| **Tanya Juris** | `/asisten` | Perlu sesi | Tanya jawab kontekstual berbasis pasal rujukan |
 | **Aktivitas saya** | `/aktivitas` | Perlu sesi | Draf usulan redaksi, komentar terbit, dan dukungan |
 | **Jelajahi regulasi** | `/cari` | Publik | Pencarian katalog regulasi publik |
 | **Masuk / Sesi** | `/masuk?callbackURL=<route>` | Publik | Pengalihan otomatis memakai `safeCallbackURL` dari `components/auth/callback-url.ts` |
@@ -78,7 +78,7 @@ Keterangan status:
 ## 3. Rangkuman Alur Prototipe (Prototype Transitions)
 
 Dari metadata `prototypeInteractions` pada `Juriscope - Alur Fitur.figcraft`:
-1. **Navigasi Sidebar & Menu HP (`22`)**: `Ringkasan` -> `00`, `Jelajahi regulasi` -> `01` (`/cari`), `Koleksi saya` -> `14` (`/koleksi`), `Bandingkan versi` -> `02` (`/bandingkan`), `Juris` -> `16` (`/asisten`), `Aktivitas saya` -> `17` (`/aktivitas`).
+1. **Navigasi Sidebar & Menu HP (`22`)**: `Ringkasan` -> `00`, `Jelajahi regulasi` -> `01` (`/cari`), `Koleksi saya` -> `14` (`/koleksi`), `Bandingkan versi` -> `02` (`/bandingkan`), `Tanya Juris` -> `16` (`/asisten`), `Aktivitas saya` -> `17` (`/aktivitas`).
 2. **Dashboard (`00`)**:
    - CTA `Bandingkan versi` -> `02` (`/bandingkan`).
    - Tombol `Lanjutkan perbandingan` -> `05` (`/bandingkan` / hasil terakhir).

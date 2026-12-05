@@ -80,7 +80,7 @@ const RAIL_NAV_ITEMS: RailNavItem[] = [
   { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
   { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
   { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
-  { key: "assistant", label: "Juris", href: "/asisten", icon: MessageSquare },
+  { key: "assistant", label: "Tanya Juris", href: "/asisten", icon: MessageSquare },
   { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
   { key: "explore", label: "Jelajahi regulasi", href: "/cari", icon: Globe },
 ];
@@ -885,8 +885,8 @@ export function AssistantWorkspace({
       onSubmit={handleSubmit}
       className={
         isNewChat
-          ? "w-full shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 lg:max-w-[760px] lg:px-0 lg:pb-0 lg:pt-0"
-          : "mx-auto w-full max-w-[760px] shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4"
+          ? "w-full shrink-0 px-3 pb-1 pt-2 lg:max-w-[760px] lg:px-0 lg:py-0"
+          : "mx-auto w-full max-w-[760px] shrink-0 px-3 pb-1.5 pt-2 sm:px-6 sm:pb-2"
       }
     >
       {/* Context chip above input when opened from Tanya Juris */}
@@ -948,10 +948,6 @@ export function AssistantWorkspace({
           <Send className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
-
-      <p className="mt-1.5 text-center text-[11.5px] leading-[1.35] text-[var(--ws-ink-muted)]">
-        Jawaban dapat keliru, periksa sumbernya.
-      </p>
     </form>
   );
 
@@ -1183,7 +1179,7 @@ export function AssistantWorkspace({
               <div className="my-auto flex flex-col items-center">
                 <JuriscopeAvatar size="lg" />
                 <h1 className="ws-serif mt-3.5 text-center text-[28px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[32px]">
-                  Juris
+                  Tanya Juris
                 </h1>
                 <p className="mt-1 text-center text-[13px] font-medium text-[var(--ws-ink-muted)]">
                   Asisten hukum Juriscope
@@ -1199,12 +1195,13 @@ export function AssistantWorkspace({
             </div>
           </div>
         ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <div
-              ref={scrollContainerRef}
-              onScroll={syncScrollBottomState}
-              className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
-            >
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div
+                ref={scrollContainerRef}
+                onScroll={syncScrollBottomState}
+                className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+              >
               {/* Sticky centered Muse-style character identity */}
               <div className="pointer-events-none sticky top-0 z-10 flex justify-center bg-gradient-to-b from-[var(--ws-surface)] via-[var(--ws-surface)]/92 to-transparent pb-3 pt-3">
                 <div className="flex flex-col items-center">
@@ -1355,22 +1352,29 @@ export function AssistantWorkspace({
               </div>
             </div>
 
-            {showScrollBottom ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[86px] z-20 flex justify-center">
-                <button
-                  type="button"
-                  onClick={scrollToBottom}
-                  aria-label="Gulir ke bagian bawah percakapan"
-                  className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
-                >
-                  <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            ) : null}
+              {showScrollBottom ? (
+                <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={scrollToBottom}
+                    aria-label="Gulir ke bagian bawah percakapan"
+                    className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
+                  >
+                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </div>
 
             {composerElement}
           </div>
         )}
+
+        <footer className="ws-assistant-footer shrink-0 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 text-center">
+          <p className="text-[11.5px] leading-[1.35] text-[var(--ws-ink-muted)]">
+            Jawaban dapat keliru, periksa sumbernya.
+          </p>
+        </footer>
       </main>
 
       {/* Mobile history + navigation drawer (< 1024px) */}
