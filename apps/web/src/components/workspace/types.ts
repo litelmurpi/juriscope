@@ -1,0 +1,84 @@
+export type WorkspaceNavKey =
+  | "overview"
+  | "collection"
+  | "compare"
+  | "assistant"
+  | "activity";
+
+export type WorkspaceUser = {
+  id: string;
+  name: string;
+  accountLabel: string;
+  isDemo: boolean;
+};
+
+export type ComparisonSummary = {
+  id: string;
+  title: string;
+  subtitle: string;
+  snippetPrefix: string;
+  removedWord?: string;
+  addedWord?: string;
+  snippetSuffix: string;
+  href: string;
+};
+
+export type AssistantSessionSummary = {
+  id: string;
+  contextLabel: string;
+  lastQuestion: string;
+  note: string;
+  href: string;
+};
+
+export type CollectionKind =
+  | "regulation"
+  | "document"
+  | "comparison"
+  | "saved_result";
+
+export type CollectionItem = {
+  id: string;
+  kind: CollectionKind;
+  title: string;
+  meta: string;
+  href: string;
+};
+
+export type ActivityKind = "draft" | "published" | "support";
+
+export type ActivityItem = {
+  id: string;
+  kind: ActivityKind;
+  title: string;
+  regulationTitle: string;
+  actionLabel: string;
+  href: string;
+};
+
+export type WorkspaceSectionState<T> =
+  | { status: "ready"; data: T }
+  | { status: "error"; message: string };
+
+export type WorkspaceOverviewData = {
+  user: WorkspaceUser;
+  overview: WorkspaceSectionState<{
+    lastComparison: ComparisonSummary | null;
+    lastAssistantSession: AssistantSessionSummary | null;
+  }>;
+  collection: WorkspaceSectionState<CollectionItem[]>;
+  activity: WorkspaceSectionState<ActivityItem[]>;
+};
+
+export type CollectionPageData = {
+  user: WorkspaceUser;
+  initialQuery: string;
+  initialKind: CollectionKind | "all";
+  items: WorkspaceSectionState<CollectionItem[]>;
+};
+
+export type ActivityPageData = {
+  user: WorkspaceUser;
+  initialKind: ActivityKind | "all";
+  items: WorkspaceSectionState<ActivityItem[]>;
+};
