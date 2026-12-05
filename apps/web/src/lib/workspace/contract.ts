@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;
 export const MAX_TEXT_LENGTH = 50_000;
@@ -9,8 +9,7 @@ const titleSchema = z.string().trim().min(1).max(200);
 const labelSchema = z.string().trim().min(1).max(200);
 export const documentTextSchema = z.string().max(MAX_TEXT_LENGTH).refine((text) => text.trim().length > 0);
 export const localHrefSchema = z.string().max(2048).regex(/^\/(?!\/)[^\\\u0000-\u0020\u007f]*$/);
-export const frbrSchema = z.string().max(512).regex(/^\/[\p{L}\p{N}._~-]+(?:\/[\p{L}\p{N}._~-]+)+$/u)
-  .refine((value) => !value.split("/").some((part) => part === "." || part === ".."));
+export const frbrSchema = z.string().max(181).regex(/^\/?akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/i);
 const regulationRefSchema = z.union([frbrSchema, z.string().max(512).regex(/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/u)]);
 
 export const sandboxErrorCodeSchema = z.enum([
@@ -75,17 +74,18 @@ const comparisonInputSchema = z.object({
   oldText: documentTextSchema,
   newText: documentTextSchema,
   regulationRef: regulationRefSchema.optional(),
-}).strict().refine(({ source, regulationRef }) => (source === "regulation") === Boolean(regulationRef));
-export const comparisonCreateRequestSchema = comparisonInputSchema.innerType().extend({
+}).strict();
+export const comparisonCreateRequestSchema = comparisonInputSchema.extend({
   // Client IDs let a retried save return the same comparison.
   id: idSchema.optional(),
+  stats: comparisonStatsSchema.optional(),
 }).refine(({ source, regulationRef }) => (source === "regulation") === Boolean(regulationRef));
 export const comparisonUpdateRequestSchema = z.object({
   title: titleSchema.optional(),
   oldLabel: labelSchema.optional(),
   newLabel: labelSchema.optional(),
 }).strict().refine((input) => Object.keys(input).length > 0);
-export const comparisonSchema = comparisonInputSchema.innerType().extend({
+export const comparisonSchema = comparisonInputSchema.extend({
   id: idSchema,
   stats: comparisonStatsSchema,
   createdAt: timestampSchema,
