@@ -17,6 +17,10 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 19:40 WIB] ? `PRD.md` (v1.6, Bagian 6?7)
+- **Pelaku** AI Agent (Codex).
+- **Perubahan dan alasan** Menetapkan skema ruang kerja dan kontrak Sandbox, perbandingan, koleksi, unggahan, aktivitas, ringkasan, dan sesi chat agar frontend dapat mengakses data akun dengan kepemilikan yang ditegakkan di server.
+
 ### [2026-12-04 22:53 WIB] — `DESIGN.md` (v2.1 → v2.2)
 - **Pelaku** AI Agent (Codex).
 - **Perubahan** Mencatat beranda monokrom, pencarian, perbandingan pasal, dan spesifikasi kartu fitur beserta lokasi CSS di monorepo.

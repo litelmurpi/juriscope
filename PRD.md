@@ -165,9 +165,16 @@ Sesuai UU No. 28 Tahun 2014 tentang Hak Cipta Pasal 42 huruf b, teks peraturan p
 erDiagram
     REGULATIONS ||--o{ ARTICLES : contains
     ARTICLES ||--o{ AI_ANALYSES : caches
-    ARTICLES ||--o{ COMMENTS : receives
     ARTICLES ||--o{ ARTICLE_REFERENCES : links
+    USERS ||--o{ COMPARISONS : owns
+    USERS ||--o{ UPLOADS : owns
+    USERS ||--o{ COLLECTION_ITEMS : owns
     USERS ||--o{ COMMENTS : writes
+    USERS ||--o{ CHAT_SESSIONS : owns
+    USERS ||--o{ CHAT_MESSAGES : owns
+    COMPARISONS ||--o{ COLLECTION_ITEMS : references
+    UPLOADS ||--o{ COLLECTION_ITEMS : references
+    CHAT_SESSIONS ||--o{ CHAT_MESSAGES : contains
     USERS ||--o{ COMMENT_VOTES : casts
     COMMENTS ||--o{ COMMENT_VOTES : receives
 
@@ -219,15 +226,69 @@ erDiagram
         jsonb structured_explanation
         timestamp cached_at
     }
+    COMPARISONS {
+        uuid id PK
+        uuid owner_id FK
+        string title
+        string source
+        string old_label
+        string new_label
+        text old_text
+        text new_text
+        string regulation_ref
+        jsonb stats
+        timestamp created_at
+        timestamp updated_at
+    }
+    UPLOADS {
+        uuid id PK
+        uuid owner_id FK
+        string filename
+        int size_bytes
+        text extracted_text
+        timestamp created_at
+    }
+    COLLECTION_ITEMS {
+        uuid id PK
+        uuid owner_id FK
+        string kind
+        uuid comparison_id FK
+        uuid upload_id FK
+        string frbr
+        string title
+        string subtitle
+        string href
+        timestamp created_at
+    }
+    CHAT_SESSIONS {
+        uuid id PK
+        uuid owner_id FK
+        string title
+        jsonb context
+        timestamp created_at
+        timestamp updated_at
+    }
+    CHAT_MESSAGES {
+        uuid id PK
+        uuid owner_id FK
+        uuid session_id FK
+        string role
+        text content
+        timestamp created_at
+    }
     COMMENTS {
         uuid id PK
-        uuid article_id FK
-        uuid user_id FK
+        string article_id
+        uuid owner_id FK
+        string href
         string author_name
         string stance
         text body
         text proposed_text
         int upvotes
+        string status
+        timestamp published_at
+        timestamp updated_at
         timestamp created_at
     }
     COMMENT_VOTES {
@@ -243,6 +304,10 @@ erDiagram
 - **`COMMENT_VOTES`:** Wajib memiliki constraint `UNIQUE (comment_id, user_id)` untuk menegakkan aturan *1 akun = 1 vote* langsung di tingkat PostgreSQL.
 - **`ARTICLE_REFERENCES.relation_type`:** Bernilai `'explicit'` (rujukan pasal tertulis → garis solid) atau `'similarity'` (kemiripan topik TF-IDF → garis putus-putus beserta `similarity_score`).
 - **Tabel Sesi `Better Auth`:** Skema Drizzle turut menyertakan tabel inti `Better Auth` (`sessions`, `accounts`, `verifications`) yang berelasi langsung ke `USERS`.
+- **Ruang kerja:** Perbandingan menyimpan teks kedua versi dan ringkasan deterministik. Unggahan menyimpan teks hasil ekstraksi. Koleksi menyimpan tautan internal, dengan FRBR untuk regulasi dan referensi ke unggahan atau perbandingan yang dimiliki akun yang sama.
+- **Komentar:** `article_id` menyimpan pengenal stabil pasal publik dan `href` mengarah ke pasal tersebut. Komentar berstatus `draft` sampai pengguna mengonfirmasi terbit. `published_at` wajib terisi untuk status `published`. Vote tetap menggunakan `user_id` sebagai pemilik suara.
+- **Asisten:** Sesi menyimpan referensi pasal atau unit diff yang dipilih dalam `context`. Pesan dan sesi wajib dimiliki akun yang sama.
+- **Koneksi:** Produksi menggunakan Neon HTTP. Pengembangan dengan `DATABASE_URL` di alamat loopback menggunakan PostgreSQL melalui TCP.
 
 ---
 
@@ -258,7 +323,21 @@ erDiagram
 | `/api/comments` | `GET` / `POST` | Mengambil (`public`) dan menambahkan (`auth required`) komentar *inline* per pasal, disertai *rate limit* DB & filter konten. |
 | `/api/comments/[id]/upvote` | `POST` | Menambah/membatalkan dukungan (*1-user-1-vote*, `auth required`). |
 | `/api/og/fact-card` | `GET` | Merender gambar **PNG Shareable Fact-Card** per pasal secara dinamis via `next/og` (`ImageResponse`). |
-| `/api/sandbox/analyze` | `POST` | Memproses ekstraksi teks PDF (`unpdf`, maks. `4 MB`) / teks mentah secara *on-the-fly* dengan `legal-engine`. |
+| `/api/sandbox/analyze` | `POST` | Publik. Menganalisis teks atau PDF (`oldFile`, `newFile`) dengan batas 4 MiB per berkas dan 50.000 karakter per sisi. Mengembalikan teks, unit diff, dan risiko. |
+| `/api/comparisons` | `GET` / `POST` | Daftar perbandingan akun. Penyimpanan menambahkan item koleksi secara atomik. |
+| `/api/comparisons/[id]` | `GET` / `PATCH` / `DELETE` | Buka analisis tersimpan, ubah judul atau label versi, atau hapus perbandingan. |
+| `/api/collection` | `GET` / `POST` | Cari koleksi akun dengan `q` dan `kind`, atau simpan referensi. |
+| `/api/collection/[id]` | `DELETE` | Hapus item koleksi akun. |
+| `/api/uploads` | `POST` | Simpan dokumen hasil ekstraksi ke akun. |
+| `/api/uploads/[id]` | `GET` | Buka unggahan milik akun. |
+| `/api/activity` | `GET` | Daftar draf dan komentar terbit milik akun beserta tautan pasal. |
+| `/api/workspace/summary` | `GET` | Perbandingan terakhir dan cuplikannya, jumlah dan item koleksi terkini, aktivitas terkini, serta sesi chat terakhir jika ada. |
+| `/api/chat/sessions` | `POST` | Buat sesi asisten milik akun dengan konteks pasal atau perbandingan. |
+| `/api/chat/sessions/[id]` | `GET` | Buka sesi dan pesan milik akun. |
+
+Kontrak Zod ada di [contract.ts](apps/web/src/lib/workspace/contract.ts). Endpoint ruang kerja mengembalikan `401 auth_required` jika sesi tidak ada, `404 not_found` jika ID tidak tersedia untuk akun, dan `503 storage_unavailable` jika penyimpanan belum dikonfigurasi. Ringkasan akun baru memakai `lastComparison: null`, `lastChat: null`, daftar kosong, dan jumlah koleksi nol.
+
+Sandbox memproses masukan tanpa penyimpanan. JSON memakai `oldText` dan `newText`. Multipart memakai teks atau PDF untuk masing-masing versi. Jika salah satu sisi gagal, respons menyertakan sisi yang gagal dan teks valid yang sudah tersedia. Perbandingan identik mengembalikan `200` dengan `noChanges: true`. Pada deployment dengan batas payload Vercel 4,5 MB, ambil teks dari tiap PDF melalui permintaan terpisah dan bandingkan kedua teks.
 
 ---
 
