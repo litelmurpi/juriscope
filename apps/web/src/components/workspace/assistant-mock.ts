@@ -384,10 +384,6 @@ export type MockReplyResult =
     }
   | { ok: false; error: string };
 
-export function shouldSimulateMockFailure(question: string): boolean {
-  return /\b(gagal|error|putus)\b/i.test(question);
-}
-
 function buildMockAnswer(
   question: string,
   context: AssistantMockContext | null,
@@ -534,13 +530,13 @@ export async function generateMockAssistantReply(options: {
   forceFail?: boolean;
   delayMs?: number;
 }): Promise<MockReplyResult> {
-  const { question, context, attempt, forceFail = false, delayMs = 700 } = options;
+  const { question, context, forceFail = false, delayMs = 700 } = options;
 
   if (delayMs > 0) {
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 
-  if (forceFail || (attempt === 1 && shouldSimulateMockFailure(question))) {
+  if (forceFail) {
     return {
       ok: false,
       error:

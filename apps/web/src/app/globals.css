@@ -879,3 +879,10 @@
     transform: none;
   }
 }
+
+/* On tight mobile keyboard viewports, hide starter chips so avatar + title never overlap. */
+@media (max-width: 1023px) and (max-height: 620px) {
+  .ws-assistant-examples {
+    display: none;
+  }
+}

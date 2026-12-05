@@ -423,6 +423,8 @@ export function AssistantWorkspace({
   );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const [simulateNextError, setSimulateNextError] = useState(false);
+  const [devPopoverOpen, setDevPopoverOpen] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -509,6 +511,11 @@ export function AssistantWorkspace({
       setQuestion("");
     }
 
+    const shouldFailThisSend = appendUserMessage && simulateNextError;
+    if (shouldFailThisSend) {
+      setSimulateNextError(false);
+    }
+
     setSending(true);
     setSendError(null);
     setFailedRetryState(null);
@@ -518,6 +525,7 @@ export function AssistantWorkspace({
       question: trimmed,
       context: contextChip,
       attempt,
+      forceFail: shouldFailThisSend,
     });
 
     if (!reply.ok) {
@@ -700,18 +708,42 @@ export function AssistantWorkspace({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 lg:gap-4">
-      {/* Page title row with single Pratinjau indicator */}
+      {/* Page title row with single Pratinjau indicator (opens discreet dev simulation option) */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="relative flex min-w-0 items-center gap-2.5">
           <h1 className="ws-serif truncate text-[26px] leading-[1.18] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[38px]">
             Asisten hukum
           </h1>
-          <span
+          <button
+            type="button"
+            onClick={() => setDevPopoverOpen((prev) => !prev)}
+            aria-expanded={devPopoverOpen}
             title="Pratinjau antarmuka dengan respons contoh lokal"
-            className="inline-flex shrink-0 items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ws-ink-muted)]"
+            className="ws-interactive inline-flex shrink-0 items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
           >
             Pratinjau
-          </span>
+          </button>
+
+          {devPopoverOpen ? (
+            <div
+              role="dialog"
+              aria-label="Opsi simulasi pratinjau"
+              className="absolute left-0 top-full z-30 mt-2 w-64 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3 shadow-[0_10px_24px_rgba(17,18,17,0.12)]"
+            >
+              <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] font-medium text-[var(--ws-ink)]">
+                <input
+                  type="checkbox"
+                  checked={simulateNextError}
+                  onChange={(event) => {
+                    setSimulateNextError(event.target.checked);
+                    setDevPopoverOpen(false);
+                  }}
+                  className="custom-checkbox"
+                />
+                <span>Simulasi gagal pada kirim berikutnya</span>
+              </label>
+            </div>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2 lg:hidden">
@@ -970,7 +1002,7 @@ export function AssistantWorkspace({
           {isNewChat ? (
             <div
               aria-label="Contoh pertanyaan hukum"
-              className="order-2 max-h-[36%] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pb-2 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:shrink-0 lg:overflow-visible lg:px-8 lg:pb-0"
+              className="ws-assistant-examples order-2 max-h-[36%] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pb-2 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:shrink-0 lg:overflow-visible lg:px-8 lg:pb-0"
             >
               <div className="flex flex-wrap justify-start gap-2 lg:justify-center">
                 {ASSISTANT_STARTER_PROMPTS.map((prompt) => (

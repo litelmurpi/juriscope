@@ -210,7 +210,7 @@ export function WorkspaceShell({
               </span>
               <div className="min-w-0 flex-1">
                 <p
-                  className={`text-[14px] font-semibold leading-[1.25] text-[var(--ws-ink)] ${user.isDemo ? "wrap-anywhere" : "truncate"}`}
+                  className="truncate text-[14px] font-semibold leading-[1.25] text-[var(--ws-ink)]"
                   title={user.name}
                 >
                   {user.name}
@@ -365,7 +365,7 @@ export function WorkspaceShell({
                       </span>
                       <div className="min-w-0">
                         <p
-                          className={`text-[14px] font-semibold text-[var(--ws-ink)] ${user.isDemo ? "wrap-anywhere" : "truncate"}`}
+                          className="truncate text-[14px] font-semibold text-[var(--ws-ink)]"
                           title={user.name}
                         >
                           {user.name}
