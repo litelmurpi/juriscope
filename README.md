@@ -70,7 +70,7 @@ cd juriscope
 pnpm install
 
 # 3. Salin environment variable (jangan commit .env.local!)
-cp .env.example .env.local
+cp .env.example apps/web/.env.local
 
 # 4. Jalankan unit test legal-engine
 pnpm test
@@ -78,6 +78,12 @@ pnpm test
 # 5. Jalankan server pengembangan
 pnpm dev
 ```
+
+### Seed akun juri di Neon bersama
+
+Jalankan `pnpm --filter web db:migrate` dengan URL direct Neon di environment proses. Jalankan server aplikasi lokal dan `pnpm --filter web db:seed-dev` dengan URL pooled yang sama di environment kedua proses.
+
+Khusus proses seed, set `DEV_SEED_ALLOW_REMOTE=1` dan gunakan `DEV_SEED_EMAIL` serta `DEV_SEED_PASSWORD` dari konfigurasi lokal. Arahkan `BETTER_AUTH_URL` ke server lokal tersebut dan samakan `DEMO_LOGIN_EMAIL` dengan `DEV_SEED_EMAIL` di server. Jalankan seed di luar `NODE_ENV=production`.
 
 ---
 

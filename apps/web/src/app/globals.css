@@ -50,6 +50,22 @@
   --diff-del-ink: #b42318;
   --cnl-r: 14px;
   --cnl-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ws-bg: #f7f7f7;
+  --ws-sidebar: #efefef;
+  --ws-surface: #ffffff;
+  --ws-surface-muted: #efefef;
+  --ws-border: #e3e3e3;
+  --ws-border-subtle: #dcdcdc;
+  --ws-ink: #141414;
+  --ws-ink-muted: #555555;
+  --ws-ink-subtle: #666666;
+  --ws-hero-bg: #171717;
+  --ws-hero-line: #323232;
+  --ws-hero-mute: #c2c2c2;
+  --ws-diff-del-dark-bg: #4f2930;
+  --ws-diff-del-dark-ink: #ffe0e4;
+  --ws-diff-add-dark-bg: #234537;
+  --ws-diff-add-dark-ink: #d5f7e4;
 }
 
 @layer base {
@@ -73,6 +89,26 @@
   .auth-theme :where(h1, p) { margin: 0; }
   .auth-theme :where(button) { background-color: transparent; padding: 0; }
   .auth-theme :where(input) { font: inherit; color: inherit; }
+
+  :is(.ws-root, .ws-embedded) *, :is(.ws-root, .ws-embedded) *::before, :is(.ws-root, .ws-embedded) *::after {
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--ws-border);
+  }
+  :is(.ws-root, .ws-embedded) :where(h1, h2, h3, h4, p, ul, ol) { margin: 0; padding: 0; }
+  :is(.ws-root, .ws-embedded) :where(ul, ol) { list-style: none; }
+  :is(.ws-root, .ws-embedded) :where(button) { background-color: transparent; padding: 0; }
+  :is(.ws-root, .ws-embedded) :where(input, textarea, select) {
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+    border-width: 0;
+    appearance: none;
+  }
+  :is(.ws-root, .ws-embedded) input[type="search"]::-webkit-search-decoration,
+  :is(.ws-root, .ws-embedded) input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
@@ -713,6 +749,68 @@
     animation: none !important;
     opacity: 1 !important;
     filter: none !important;
+    transform: none !important;
+  }
+}
+
+/* Workspace monochrome shell & views */
+.ws-root {
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  min-height: 100dvh;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.ws-embedded {
+  color: var(--ws-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:is(.ws-root, .ws-embedded) :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--ws-ink);
+  outline-offset: 2px;
+}
+
+.ws-dark-card :where(a, button):focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.ws-search-box:focus-within {
+  border-color: var(--ws-ink);
+  box-shadow: 0 0 0 1px var(--ws-ink);
+}
+
+.ws-search-box input:focus-visible {
+  outline: none;
+}
+
+.ws-serif {
+  font-family: var(--font-serif), Georgia, serif;
+}
+
+.ws-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-interactive {
+  transition: background-color 150ms var(--cnl-ease), border-color 150ms var(--cnl-ease), color 150ms var(--cnl-ease), transform 150ms var(--cnl-ease);
+}
+
+.ws-interactive:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-interactive {
+    transition-duration: 0s !important;
+  }
+  .ws-interactive:active:not(:disabled) {
     transform: none !important;
   }
 }

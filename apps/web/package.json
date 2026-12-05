@@ -9,7 +9,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed-dev": "node --env-file-if-exists=.env.local scripts/seed-dev-user.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^1.2.10",
@@ -25,6 +26,7 @@
     "gsap": "^3.13.0",
     "lucide-react": "^0.503.0",
     "next": "^15.3.1",
+    "postgres": "3.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwind-merge": "^3.2.0",
