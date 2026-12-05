@@ -1,17 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowDown,
+  Bookmark,
   Check,
   Copy,
+  CornerDownRight,
   Download,
   FileDiff,
   FileText,
+  Globe,
   History,
+  Home,
   Link2,
+  LogIn,
+  LogOut,
   MessageSquare,
   Minus,
+  PanelLeft,
   Plus,
   RotateCw,
   Send,
@@ -28,7 +36,9 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import JuriscopeMark from "@/components/juriscope-mark";
 import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar";
+import { signOut } from "@/lib/auth-client";
 import type {
   ChatContext,
   ChatMessage,
@@ -46,11 +56,49 @@ import {
   type AssistantMockContext,
 } from "./assistant-mock";
 import { clearPendingIntent, readPendingIntent } from "./pending-intent";
-import type { AssistantDetailPageData, AssistantListPageData } from "./types";
+import type {
+  AssistantDetailPageData,
+  AssistantListPageData,
+  WorkspaceNavKey,
+  WorkspaceUser,
+} from "./types";
 import { WorkspaceErrorCard } from "./workspace-error-card";
 
 export type AssistantSimulationMode = "loading" | "gagal" | "rujukan" | null;
 type FeedbackVote = "up" | "down" | null;
+
+const HISTORY_COLLAPSED_KEY = "juriscope:assistant-history-collapsed";
+
+type RailNavItem = {
+  key: WorkspaceNavKey | "explore";
+  label: string;
+  href: string;
+  icon: typeof Home;
+};
+
+const RAIL_NAV_ITEMS: RailNavItem[] = [
+  { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
+  { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
+  { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
+  { key: "assistant", label: "Asisten hukum", href: "/asisten", icon: MessageSquare },
+  { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
+  { key: "explore", label: "Jelajahi regulasi", href: "/cari", icon: Globe },
+];
+
+function userInitial(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? trimmed[0].toUpperCase() : "J";
+}
+
+function isSameCalendarDay(iso: string, reference: Date): boolean {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return (
+    parsed.getFullYear() === reference.getFullYear() &&
+    parsed.getMonth() === reference.getMonth() &&
+    parsed.getDate() === reference.getDate()
+  );
+}
 
 function formatContextFromChat(title: string, ctx: ChatContext): AssistantMockContext {
   const cleanTitle = title.replace(/\s*[—–-]\s*(Pasal\b)/i, ", $1");
@@ -253,7 +301,7 @@ function AssistantMessageActions({
     try {
       await navigator.clipboard?.writeText(`${body}${sources}`);
     } catch {
-      // Clipboard may be restricted in headless contexts; still provide local confirmation.
+      // Clipboard may be restricted in headless contexts; still show local feedback.
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
@@ -340,6 +388,8 @@ function AssistantMessageActions({
 }
 
 interface AssistantWorkspaceProps {
+  user: WorkspaceUser | null;
+  loginCallbackURL: string;
   sessionsState: AssistantListPageData["sessions"];
   activeSession?: ChatSession;
   initialMessages?: ChatMessage[];
@@ -348,12 +398,15 @@ interface AssistantWorkspaceProps {
 }
 
 export function AssistantWorkspace({
+  user,
+  loginCallbackURL,
   sessionsState,
   activeSession,
   initialMessages = [],
   initialContext = null,
   initialSimulation = null,
 }: AssistantWorkspaceProps) {
+  const router = useRouter();
   const initialThreadFromSim =
     initialSimulation === "rujukan" ? ASSISTANT_MOCK_THREADS[0] : null;
 
@@ -422,9 +475,15 @@ export function AssistantWorkspace({
       : {},
   );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [simulateNextError, setSimulateNextError] = useState(false);
   const [devPopoverOpen, setDevPopoverOpen] = useState(false);
+  const [mobileViewportHeight, setMobileViewportHeight] = useState<number | null>(
+    null,
+  );
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -432,6 +491,39 @@ export function AssistantWorkspace({
   const historyTriggerRef = useRef<HTMLButtonElement | null>(null);
   const historyCloseRef = useRef<HTMLButtonElement | null>(null);
   const wasHistoryOpenRef = useRef(false);
+
+  // Sync collapsible history state from localStorage without SSR mismatch.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(HISTORY_COLLAPSED_KEY);
+      if (saved === "1") setHistoryCollapsed(true);
+    } catch {
+      // Ignore storage access failures.
+    }
+  }, []);
+
+  // Track mobile visualViewport height so soft keyboard never hides composer.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const updateHeight = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileViewportHeight(null);
+        return;
+      }
+      const nextHeight = window.visualViewport?.height ?? window.innerHeight;
+      setMobileViewportHeight(Math.round(nextHeight));
+    };
+    updateHeight();
+    const vv = window.visualViewport;
+    window.addEventListener("resize", updateHeight);
+    vv?.addEventListener("resize", updateHeight);
+    vv?.addEventListener("scroll", updateHeight);
+    return () => {
+      window.removeEventListener("resize", updateHeight);
+      vv?.removeEventListener("resize", updateHeight);
+      vv?.removeEventListener("scroll", updateHeight);
+    };
+  }, []);
 
   // Pick up pending "Tanya Asisten" intent if navigated without server session creation.
   useEffect(() => {
@@ -473,6 +565,30 @@ export function AssistantWorkspace({
   useEffect(() => {
     syncScrollBottomState();
   }, [messages, sending, sendError, sourcesOpenByMessage, syncScrollBottomState]);
+
+  function toggleHistoryCollapsed() {
+    setHistoryCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(HISTORY_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage failures.
+      }
+      return next;
+    });
+  }
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+      router.push("/");
+      router.refresh();
+    } catch {
+      setSigningOut(false);
+    }
+  }
 
   function scrollToBottom() {
     requestAnimationFrame(() => {
@@ -604,122 +720,439 @@ export function AssistantWorkspace({
     }));
   }
 
-  const firstUserQuestion = messages.find((m) => m.role === "user")?.content;
-  const compactChatTitle =
-    activeSession?.title ??
-    firstUserQuestion ??
-    contextChip?.label ??
-    "Asisten Juriscope";
-
   const realSessions =
     sessionsState.status === "ready" ? sessionsState.data : [];
 
-  const historyListContent = (
-    <>
-      {sessionsState.status === "error" ? (
-        <div className="mt-3">
+  const groupedRealSessions = useMemo(() => {
+    const now = new Date();
+    const today: ChatSession[] = [];
+    const last7Days: ChatSession[] = [];
+    for (const s of realSessions) {
+      if (isSameCalendarDay(s.updatedAt, now)) {
+        today.push(s);
+      } else {
+        last7Days.push(s);
+      }
+    }
+    return { today, last7Days };
+  }, [realSessions]);
+
+  const mockToday = ASSISTANT_MOCK_THREADS.filter((t) => t.group === "Hari ini");
+  const mockLast7 = ASSISTANT_MOCK_THREADS.filter(
+    (t) => t.group === "7 hari terakhir",
+  );
+
+  const historyPanelBody = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="p-2.5">
+        {activeSession ? (
+          <Link
+            href="/asisten"
+            onClick={() => setMobileHistoryOpen(false)}
+            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Percakapan baru</span>
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={handleStartFresh}
+            className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] ${
+              isNewChat && !activeMockThreadId
+                ? "border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+                : "border border-transparent font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+            }`}
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Percakapan baru</span>
+          </button>
+        )}
+      </div>
+
+      <div className="h-px w-full bg-[var(--ws-border)]" />
+
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3">
+        {sessionsState.status === "error" ? (
           <WorkspaceErrorCard
             title="Riwayat gagal dimuat"
             message={sessionsState.message}
           />
+        ) : realSessions.length > 0 ? (
+          <div className="space-y-4">
+            {groupedRealSessions.today.length > 0 ? (
+              <div className="space-y-1">
+                <p className="px-2 text-[11px] font-semibold text-[var(--ws-ink-subtle)]">
+                  Hari ini
+                </p>
+                <ul className="space-y-0.5">
+                  {groupedRealSessions.today.map((item) => {
+                    const isActive = activeSession?.id === item.id;
+                    return (
+                      <li key={item.id}>
+                        <Link
+                          href={`/asisten/${item.id}`}
+                          onClick={() => setMobileHistoryOpen(false)}
+                          aria-current={isActive ? "page" : undefined}
+                          title={item.title}
+                          className={`ws-interactive block truncate rounded-[8px] px-2.5 py-2 text-[13px] ${
+                            isActive
+                              ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+                              : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+                          }`}
+                        >
+                          {item.title}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+
+            {groupedRealSessions.last7Days.length > 0 ? (
+              <div className="space-y-1">
+                <p className="px-2 text-[11px] font-semibold text-[var(--ws-ink-subtle)]">
+                  7 hari terakhir
+                </p>
+                <ul className="space-y-0.5">
+                  {groupedRealSessions.last7Days.map((item) => {
+                    const isActive = activeSession?.id === item.id;
+                    return (
+                      <li key={item.id}>
+                        <Link
+                          href={`/asisten/${item.id}`}
+                          onClick={() => setMobileHistoryOpen(false)}
+                          aria-current={isActive ? "page" : undefined}
+                          title={item.title}
+                          className={`ws-interactive block truncate rounded-[8px] px-2.5 py-2 text-[13px] ${
+                            isActive
+                              ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+                              : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+                          }`}
+                        >
+                          {item.title}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {[
+              { label: "Hari ini", items: mockToday },
+              { label: "7 hari terakhir", items: mockLast7 },
+            ].map((group) => (
+              <div key={group.label} className="space-y-1">
+                <p className="px-2 text-[11px] font-semibold text-[var(--ws-ink-subtle)]">
+                  {group.label}
+                </p>
+                <ul className="space-y-0.5">
+                  {group.items.map((thread) => {
+                    const isActive = activeMockThreadId === thread.id;
+                    return (
+                      <li key={thread.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMockThread(thread.id)}
+                          aria-current={isActive ? "true" : undefined}
+                          title={thread.title}
+                          className={`ws-interactive block w-full truncate rounded-[8px] px-2.5 py-2 text-left text-[13px] ${
+                            isActive
+                              ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+                              : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+                          }`}
+                        >
+                          {thread.title}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const composerElement = (
+    <form
+      onSubmit={handleSubmit}
+      className={
+        isNewChat
+          ? "w-full shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 lg:max-w-[760px] lg:px-0 lg:pb-0 lg:pt-0"
+          : "mx-auto w-full max-w-[760px] shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4"
+      }
+    >
+      {/* Context chip above input when opened from Tanya Asisten */}
+      {contextChip && messages.length === 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[var(--ws-ink)]">
+            {activeSession?.context.kind === "comparison" ? (
+              <FileDiff
+                className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
+                aria-hidden="true"
+              />
+            ) : (
+              <FileText
+                className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
+                aria-hidden="true"
+              />
+            )}
+            <span className="truncate">{contextChip.label}</span>
+            <button
+              type="button"
+              onClick={() => setContextChip(null)}
+              aria-label={`Lepas konteks ${contextChip.label}`}
+              className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-black/[0.08] hover:text-[var(--ws-ink)]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </span>
         </div>
-      ) : realSessions.length > 0 ? (
-        <ul className="mt-3 divide-y divide-[var(--ws-border)]">
-          {realSessions.map((item) => {
-            const isActive = activeSession?.id === item.id;
-            const kindLabel =
-              item.context.kind === "comparison" ? "Perbandingan" : "Pasal resmi";
-            return (
-              <li key={item.id}>
-                <Link
-                  href={`/asisten/${item.id}`}
-                  onClick={() => setMobileHistoryOpen(false)}
-                  aria-current={isActive ? "page" : undefined}
-                  title={item.title}
-                  className={`ws-interactive flex items-start gap-2.5 rounded-[8px] px-2.5 py-2.5 ${
-                    isActive ? "bg-[#f3f3f1]" : "hover:bg-[#f7f7f7]"
-                  }`}
-                >
-                  <MessageSquare
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={`truncate text-[13.5px] text-[var(--ws-ink)] ${
-                        isActive ? "font-bold" : "font-semibold"
-                      }`}
-                      title={item.title}
-                    >
-                      {item.title}
-                    </p>
-                    <p className="truncate text-[12px] text-[var(--ws-ink-muted)]">
-                      {kindLabel}
-                    </p>
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <div className="mt-3 space-y-2">
-          <p className="text-[12px] text-[var(--ws-ink-subtle)]">
-            Belum ada sesi tersimpan. Contoh percakapan:
-          </p>
-          <ul className="divide-y divide-[var(--ws-border)]">
-            {ASSISTANT_MOCK_THREADS.map((thread) => {
-              const isActive = activeMockThreadId === thread.id;
-              return (
-                <li key={thread.id}>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenMockThread(thread.id)}
-                    aria-current={isActive ? "true" : undefined}
-                    className={`ws-interactive flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2.5 text-left ${
-                      isActive ? "bg-[#f3f3f1]" : "hover:bg-[#f7f7f7]"
-                    }`}
-                  >
-                    <MessageSquare
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`truncate text-[13.5px] text-[var(--ws-ink)] ${
-                          isActive ? "font-bold" : "font-semibold"
-                        }`}
-                      >
-                        {thread.title}
-                      </p>
-                      <p className="truncate text-[12px] text-[var(--ws-ink-muted)]">
-                        {thread.regulationLabel}
-                      </p>
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-    </>
+      ) : null}
+
+      <div
+        className={`ws-composer-box flex items-end gap-2 rounded-[16px] border border-[var(--ws-border)] bg-[var(--ws-surface)] py-2 pl-4 pr-2 shadow-[0_2px_12px_rgba(17,18,17,0.05)] ${
+          isNewChat ? "lg:p-2.5 lg:pl-4" : ""
+        }`}
+      >
+        <label htmlFor="assistant-question-input" className="sr-only">
+          Tanya tentang pasal ini
+        </label>
+        <textarea
+          ref={textareaRef}
+          id="assistant-question-input"
+          rows={1}
+          maxLength={2000}
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={handleTextareaKeyDown}
+          disabled={sending}
+          placeholder="Tanya tentang pasal ini"
+          className={`max-h-28 min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-[1.45] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] focus-visible:outline-none lg:text-[14px] ${
+            isNewChat ? "lg:min-h-[54px]" : ""
+          }`}
+        />
+        <button
+          type="submit"
+          disabled={sending || !question.trim()}
+          aria-label="Kirim pertanyaan"
+          className="ws-interactive flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-ink)] text-white hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <Send className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <p className="mt-1.5 text-center text-[11.5px] leading-[1.35] text-[var(--ws-ink-muted)]">
+        Jawaban dapat keliru, periksa sumbernya.
+      </p>
+    </form>
+  );
+
+  const exampleQuestionsList = (
+    <div
+      aria-label="Contoh pertanyaan hukum"
+      className="ws-assistant-examples w-full max-w-[760px] shrink-0 px-4 pb-2 lg:mt-6 lg:px-0 lg:pb-0"
+    >
+      <ul className="space-y-1">
+        {ASSISTANT_STARTER_PROMPTS.map((prompt) => (
+          <li key={prompt.id}>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => void runMockTurn(prompt.label, 1, true)}
+              className="ws-interactive flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-[13.5px] leading-[1.4] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-ink)]"
+            >
+              <CornerDownRight
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-faint)]"
+                aria-hidden="true"
+              />
+              <span>{prompt.label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 lg:gap-4">
-      {/* Page title row with single Pratinjau indicator (opens discreet dev simulation option) */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="relative flex min-w-0 items-center gap-2.5">
-          <h1 className="ws-serif truncate text-[26px] leading-[1.18] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[38px]">
-            Asisten hukum
-          </h1>
+    <div
+      className="ws-root flex h-dvh w-full overflow-hidden bg-[var(--ws-surface)]"
+      style={
+        mobileViewportHeight ? { height: `${mobileViewportHeight}px` } : undefined
+      }
+    >
+      {/* Desktop narrow icon rail (Lexpand / Muse style) */}
+      <aside
+        aria-label="Navigasi ruang kerja"
+        className="hidden w-[58px] shrink-0 flex-col items-center justify-between border-r border-[var(--ws-border)] bg-[var(--ws-sidebar)] py-3 lg:flex"
+      >
+        <div className="flex flex-col items-center gap-2">
+          <Link
+            href="/ruang-kerja"
+            aria-label="Juriscope — Ringkasan ruang kerja"
+            title="Juriscope"
+            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--ws-ink)] hover:bg-black/[0.05]"
+          >
+            <JuriscopeMark size={22} />
+          </Link>
+
+          <button
+            type="button"
+            onClick={toggleHistoryCollapsed}
+            aria-label={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
+            aria-expanded={!historyCollapsed}
+            title={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
+            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+          >
+            <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <div
+            role="separator"
+            className="my-1 h-px w-6 bg-[var(--ws-border-subtle)]"
+          />
+
+          <nav aria-label="Menu utama" className="flex flex-col items-center gap-1.5">
+            {RAIL_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.key === "assistant";
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  aria-label={item.label}
+                  title={item.label}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] ${
+                    isActive
+                      ? "border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_1px_3px_rgba(17,18,17,0.06)]"
+                      : "border border-transparent text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Account trigger at bottom of rail */}
+        <div className="relative">
+          {user ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((prev) => !prev)}
+                aria-label={`Akun ${user.name}`}
+                aria-expanded={accountMenuOpen}
+                title={user.name}
+                className="ws-interactive flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[13px] font-bold text-white hover:opacity-90"
+              >
+                {userInitial(user.name)}
+              </button>
+
+              {accountMenuOpen ? (
+                <div
+                  role="dialog"
+                  aria-label="Menu akun"
+                  className="absolute bottom-0 left-[calc(100%+8px)] z-40 w-56 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3 shadow-[0_10px_28px_rgba(17,18,17,0.14)]"
+                >
+                  <p
+                    className="truncate text-[13px] font-semibold text-[var(--ws-ink)]"
+                    title={user.name}
+                  >
+                    {user.name}
+                  </p>
+                  <p className="truncate text-[11.5px] text-[var(--ws-ink-muted)]">
+                    {user.accountLabel}
+                  </p>
+                  <div className="my-2.5 h-px w-full bg-[var(--ws-border)]" />
+                  <div className="space-y-1">
+                    <Link
+                      href="/"
+                      className="ws-interactive flex min-h-[34px] items-center rounded-[8px] px-2 text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+                    >
+                      Beranda publik
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      disabled={signingOut}
+                      className="ws-interactive flex min-h-[34px] w-full items-center gap-2 rounded-[8px] px-2 text-left text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)] disabled:opacity-50"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{signingOut ? "Keluar..." : "Keluar"}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <Link
+              href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
+              aria-label="Masuk"
+              title="Masuk"
+              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:bg-black/[0.04]"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+      </aside>
+
+      {/* Desktop collapsible history panel */}
+      <aside
+        aria-label="Riwayat percakapan"
+        aria-hidden={historyCollapsed}
+        className={`hidden shrink-0 flex-col bg-[var(--ws-surface)] transition-[width,opacity] duration-200 lg:flex ${
+          historyCollapsed
+            ? "invisible pointer-events-none w-0 overflow-hidden border-r-0 opacity-0"
+            : "visible w-[252px] border-r border-[var(--ws-border)] opacity-100"
+        }`}
+      >
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] px-3.5">
+          <span className="ws-serif text-[20px] leading-none tracking-[-0.02em] text-[var(--ws-ink)]">
+            Juriscope
+          </span>
+        </div>
+        {historyPanelBody}
+      </aside>
+
+      {/* Full-screen borderless main chat area */}
+      <main
+        aria-label="Percakapan Asisten Juriscope"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--ws-surface)]"
+      >
+        {/* Mobile top-left history drawer trigger */}
+        <div className="absolute left-3 top-3 z-20 lg:hidden">
+          <button
+            ref={historyTriggerRef}
+            type="button"
+            onClick={() => setMobileHistoryOpen(true)}
+            aria-label="Buka riwayat percakapan"
+            aria-expanded={mobileHistoryOpen}
+            aria-controls="mobile-assistant-history"
+            className="ws-interactive flex h-10 w-10 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)]"
+          >
+            <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Single discreet Pratinjau pill in top-right corner */}
+        <div className="absolute right-3 top-3.5 z-20 sm:right-5">
           <button
             type="button"
             onClick={() => setDevPopoverOpen((prev) => !prev)}
             aria-expanded={devPopoverOpen}
             title="Pratinjau antarmuka dengan respons contoh lokal"
-            className="ws-interactive inline-flex shrink-0 items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
+            className="ws-interactive inline-flex items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
           >
             Pratinjau
           </button>
@@ -728,7 +1161,7 @@ export function AssistantWorkspace({
             <div
               role="dialog"
               aria-label="Opsi simulasi pratinjau"
-              className="absolute left-0 top-full z-30 mt-2 w-64 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3 shadow-[0_10px_24px_rgba(17,18,17,0.12)]"
+              className="absolute right-0 top-full z-30 mt-2 w-64 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3 shadow-[0_10px_24px_rgba(17,18,17,0.12)]"
             >
               <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] font-medium text-[var(--ws-ink)]">
                 <input
@@ -744,103 +1177,48 @@ export function AssistantWorkspace({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
-          <button
-            ref={historyTriggerRef}
-            type="button"
-            onClick={() => setMobileHistoryOpen(true)}
-            aria-expanded={mobileHistoryOpen}
-            aria-controls="mobile-assistant-history"
-            className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12.5px] font-semibold text-[var(--ws-ink)]"
-          >
-            <History className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Riwayat</span>
-          </button>
-        </div>
-      </div>
+        {isNewChat ? (
+          <div className="flex min-h-0 flex-1 flex-col justify-between lg:items-center lg:justify-center lg:overflow-y-auto lg:px-8 lg:py-8">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-3 pt-16 lg:flex-none lg:items-center lg:overflow-visible lg:px-0 lg:py-0">
+              <div className="my-auto flex flex-col items-center">
+                <JuriscopeAvatar size="lg" />
+                <h1 className="ws-serif mt-3.5 text-center text-[28px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[32px]">
+                  Asisten Juriscope
+                </h1>
+              </div>
 
-      {/* Desktop 2-column layout (Frame 16) + mobile single column */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section
-          aria-label="Percakapan Asisten Juriscope"
-          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] ${
-            isNewChat ? "lg:items-center lg:justify-center" : ""
-          }`}
-        >
-          {/* Compact header shown once conversation starts */}
-          {!isNewChat ? (
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--ws-border)] px-4 py-2.5 sm:px-5">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <JuriscopeAvatar size="sm" />
-                <div className="min-w-0 flex-1">
-                  <p
-                    className="truncate text-[14px] font-bold text-[var(--ws-ink)]"
-                    title={compactChatTitle}
-                  >
-                    {compactChatTitle}
-                  </p>
-                  {contextChip && contextChip.label !== compactChatTitle ? (
-                    contextChip.href ? (
-                      <Link
-                        href={contextChip.href}
-                        className="inline-flex max-w-full items-center gap-1 truncate text-[12px] font-medium text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)] hover:underline"
-                      >
-                        <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{contextChip.label}</span>
-                      </Link>
-                    ) : (
-                      <p className="inline-flex max-w-full items-center gap-1 truncate text-[12px] text-[var(--ws-ink-muted)]">
-                        <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{contextChip.label}</span>
-                      </p>
-                    )
-                  ) : null}
+              <div className="mt-4 lg:hidden">{exampleQuestionsList}</div>
+            </div>
+
+            <div className="w-full shrink-0 lg:mt-6 lg:flex lg:max-w-[760px] lg:flex-col lg:items-center">
+              {composerElement}
+              <div className="hidden w-full lg:block">{exampleQuestionsList}</div>
+            </div>
+          </div>
+        ) : (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              ref={scrollContainerRef}
+              onScroll={syncScrollBottomState}
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+            >
+              {/* Sticky centered Muse-style character identity */}
+              <div className="pointer-events-none sticky top-0 z-10 flex justify-center bg-gradient-to-b from-[var(--ws-surface)] via-[var(--ws-surface)]/92 to-transparent pb-3 pt-3">
+                <div className="flex flex-col items-center">
+                  <JuriscopeAvatar size="sm" />
+                  <span className="-mt-1.5 rounded-full bg-[var(--ws-ink)] px-3 py-0.5 text-[11px] font-semibold leading-[1.3] text-white shadow-[0_2px_8px_rgba(17,18,17,0.18)]">
+                    Asisten Juriscope
+                  </span>
                 </div>
               </div>
 
-              {activeSession ? (
-                <Link
-                  href="/asisten"
-                  className="ws-interactive inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Percakapan baru</span>
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleStartFresh}
-                  className="ws-interactive inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Percakapan baru</span>
-                </button>
-              )}
-            </div>
-          ) : null}
-
-          {/* Scrollable upper/message region */}
-          {isNewChat ? (
-            <div className="order-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-3 lg:flex-none lg:overflow-visible lg:px-8 lg:py-0">
-              <div className="my-auto flex flex-col items-center">
-                <JuriscopeAvatar size="lg" />
-                <h2 className="ws-serif mt-3 text-center text-[24px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[28px]">
-                  Asisten Juriscope
-                </h2>
-              </div>
-            </div>
-          ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <div
-                ref={scrollContainerRef}
-                onScroll={syncScrollBottomState}
-                className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
-              >
+              {/* Centered reading column */}
+              <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 pb-6 pt-2 sm:px-6">
                 {messages.map((msg, msgIndex) => {
                   if (msg.role === "user") {
                     return (
                       <div key={msg.id} className="flex justify-end">
-                        <div className="max-w-[85%] rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-4 py-2.5 text-[14px] leading-[1.55] text-[var(--ws-ink)]">
+                        <div className="max-w-[85%] rounded-[14px] bg-[var(--ws-surface-muted)] px-4 py-2.5 text-[14px] leading-[1.55] text-[var(--ws-ink)]">
                           <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                         </div>
                       </div>
@@ -863,16 +1241,13 @@ export function AssistantWorkspace({
                     >
                       <JuriscopeAvatar size="sm" className="mt-0.5" />
                       <div className="min-w-0 flex-1 space-y-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[13px] font-bold text-[var(--ws-ink)]">
-                            Asisten Juriscope
-                          </span>
-                          {msg.mode === "fallback" ? (
+                        {msg.mode === "fallback" ? (
+                          <div>
                             <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[#111211]">
                               Ringkasan sumber
                             </span>
-                          ) : null}
-                        </div>
+                          </div>
+                        ) : null}
 
                         <AssistantStructuredBody
                           blocks={msg.blocks}
@@ -934,23 +1309,18 @@ export function AssistantWorkspace({
                     className="flex items-start gap-3"
                   >
                     <JuriscopeAvatar size="sm" className="mt-0.5" />
-                    <div className="space-y-1">
-                      <span className="text-[13px] font-bold text-[var(--ws-ink)]">
-                        Asisten Juriscope
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <div
-                          aria-hidden="true"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5"
-                        >
-                          <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
-                          <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
-                          <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
-                        </div>
-                        <span className="sr-only">
-                          Asisten Juriscope sedang menyusun jawaban
-                        </span>
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <div
+                        aria-hidden="true"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5"
+                      >
+                        <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
+                        <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
+                        <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
                       </div>
+                      <span className="sr-only">
+                        Asisten Juriscope sedang menyusun jawaban
+                      </span>
                     </div>
                   </div>
                 ) : null}
@@ -980,170 +1350,125 @@ export function AssistantWorkspace({
 
                 <div ref={listEndRef} />
               </div>
-
-              {showScrollBottom ? (
-                <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={scrollToBottom}
-                    aria-label="Gulir ke bagian bawah percakapan"
-                    className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
-                  >
-                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
             </div>
-          )}
 
-          {/* Starter legal example questions (only in new-chat state) */}
-          {isNewChat ? (
-            <div
-              aria-label="Contoh pertanyaan hukum"
-              className="ws-assistant-examples order-2 max-h-[36%] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pb-2 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:shrink-0 lg:overflow-visible lg:px-8 lg:pb-0"
-            >
-              <div className="flex flex-wrap justify-start gap-2 lg:justify-center">
-                {ASSISTANT_STARTER_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt.id}
-                    type="button"
-                    disabled={sending}
-                    onClick={() => void runMockTurn(prompt.label, 1, true)}
-                    className="ws-interactive inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5 py-2 text-left text-[12.5px] font-medium leading-[1.35] text-[var(--ws-ink)] hover:border-[var(--ws-ink)] hover:bg-[var(--ws-surface)] lg:rounded-full lg:py-1.5"
-                  >
-                    <MessageSquare
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
-                      aria-hidden="true"
-                    />
-                    <span className="whitespace-normal">{prompt.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Single composer: pinned bottom on mobile & active chat; centered large input on desktop new-chat */}
-          <form
-            onSubmit={handleSubmit}
-            className={
-              isNewChat
-                ? "order-3 shrink-0 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 lg:order-2 lg:mt-6 lg:w-full lg:max-w-[640px] lg:border-t-0 lg:bg-transparent lg:px-8 lg:py-0"
-                : "shrink-0 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 sm:py-3"
-            }
-          >
-            {/* Context chip above input when opened from Tanya Asisten */}
-            {contextChip && messages.length === 0 ? (
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[var(--ws-ink)]">
-                  {activeSession?.context.kind === "comparison" ? (
-                    <FileDiff
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <FileText
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="truncate">{contextChip.label}</span>
-                  <button
-                    type="button"
-                    onClick={() => setContextChip(null)}
-                    aria-label={`Lepas konteks ${contextChip.label}`}
-                    className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-black/[0.08] hover:text-[var(--ws-ink)]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </span>
+            {showScrollBottom ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-[86px] z-20 flex justify-center">
+                <button
+                  type="button"
+                  onClick={scrollToBottom}
+                  aria-label="Gulir ke bagian bawah percakapan"
+                  className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
+                >
+                  <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
             ) : null}
 
-            <div
-              className={`ws-composer-box flex items-end gap-2 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] py-1.5 pl-3.5 pr-1.5 ${
-                isNewChat ? "lg:p-2 lg:pl-4" : ""
-              }`}
-            >
-              <label htmlFor="assistant-question-input" className="sr-only">
-                Tanya tentang pasal ini
-              </label>
-              <textarea
-                ref={textareaRef}
-                id="assistant-question-input"
-                rows={1}
-                maxLength={2000}
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                disabled={sending}
-                placeholder="Tanya tentang pasal ini"
-                className={`max-h-28 min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-[1.45] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] focus-visible:outline-none lg:text-[14px] ${
-                  isNewChat ? "lg:min-h-[58px]" : ""
-                }`}
-              />
-              <button
-                type="submit"
-                disabled={sending || !question.trim()}
-                aria-label="Kirim pertanyaan"
-                className="ws-interactive flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[8px] bg-[var(--ws-ink)] text-white hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <p className="mt-1.5 text-center text-[11.5px] leading-[1.35] text-[var(--ws-ink-muted)]">
-              Jawaban dapat keliru, periksa sumbernya.
-            </p>
-          </form>
-        </section>
-
-        {/* Right sidebar: Riwayat percakapan (Frame 16) */}
-        <aside
-          aria-label="Riwayat percakapan"
-          className="hidden min-h-0 flex-col overflow-y-auto rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4 lg:flex"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[15px] font-bold text-[var(--ws-ink)]">
-              <History
-                className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]"
-                aria-hidden="true"
-              />
-              <h2>Riwayat percakapan</h2>
-            </div>
+            {composerElement}
           </div>
-          {historyListContent}
-        </aside>
-      </div>
+        )}
+      </main>
 
-      {/* Mobile history sheet (< 1024px) */}
+      {/* Mobile history + navigation drawer (< 1024px) */}
       {mobileHistoryOpen ? (
         <div
           id="mobile-assistant-history"
           role="dialog"
           aria-modal="true"
           aria-label="Riwayat percakapan"
-          className="fixed inset-0 z-50 flex flex-col bg-[var(--ws-bg)] lg:hidden"
+          className="fixed inset-0 z-50 flex lg:hidden"
         >
-          <div className="flex h-[64px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] bg-[var(--ws-surface)] px-4">
-            <div className="flex items-center gap-2 text-[16px] font-bold text-[var(--ws-ink)]">
-              <History className="h-4 w-4" aria-hidden="true" />
-              <span>Riwayat percakapan</span>
+          <div className="flex h-full w-[min(308px,86vw)] flex-col border-r border-[var(--ws-border)] bg-[var(--ws-surface)] shadow-[0_12px_32px_rgba(17,18,17,0.18)]">
+            <div className="flex h-[56px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] px-4">
+              <span className="inline-flex items-center gap-2 text-[var(--ws-ink)]">
+                <JuriscopeMark size={20} />
+                <span className="ws-serif text-[20px] leading-none tracking-[-0.02em]">
+                  Juriscope
+                </span>
+              </span>
+              <button
+                ref={historyCloseRef}
+                type="button"
+                onClick={() => setMobileHistoryOpen(false)}
+                aria-label="Tutup riwayat percakapan"
+                className="ws-interactive flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              ref={historyCloseRef}
-              type="button"
-              onClick={() => setMobileHistoryOpen(false)}
-              aria-label="Tutup riwayat percakapan"
-              className="ws-interactive flex h-[44px] w-[44px] items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto overscroll-contain p-4">
-            <div className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4">
-              {historyListContent}
+
+            {historyPanelBody}
+
+            <div className="border-t border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-3">
+              <nav aria-label="Menu ruang kerja" className="grid grid-cols-2 gap-1.5">
+                {RAIL_NAV_ITEMS.filter((i) => i.key !== "assistant").map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.key}
+                      href={item.href}
+                      onClick={() => setMobileHistoryOpen(false)}
+                      className="ws-interactive flex min-h-[34px] items-center gap-2 rounded-[8px] px-2 text-[12px] font-medium text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface)] hover:text-[var(--ws-ink)]"
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-2.5">
+                {user ? (
+                  <>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[12px] font-bold text-white"
+                      >
+                        {userInitial(user.name)}
+                      </span>
+                      <div className="min-w-0">
+                        <p
+                          className="truncate text-[12.5px] font-semibold text-[var(--ws-ink)]"
+                          title={user.name}
+                        >
+                          {user.name}
+                        </p>
+                        <p className="truncate text-[11px] text-[var(--ws-ink-muted)]">
+                          {user.accountLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      disabled={signingOut}
+                      aria-label="Keluar dari akun"
+                      className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </>
+                ) : (
+                  <Link
+                    href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
+                    onClick={() => setMobileHistoryOpen(false)}
+                    className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-white"
+                  >
+                    <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Masuk</span>
+                  </Link>
+                )}
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            aria-label="Tutup panel latar"
+            onClick={() => setMobileHistoryOpen(false)}
+            className="flex-1 bg-black/25"
+          />
         </div>
       ) : null}
     </div>
@@ -1161,6 +1486,8 @@ export function AssistantSessionListView({
 }) {
   return (
     <AssistantWorkspace
+      user={data.user}
+      loginCallbackURL="/asisten"
       sessionsState={data.sessions}
       initialContext={initialContext}
       initialSimulation={initialSimulation}
@@ -1171,6 +1498,8 @@ export function AssistantSessionListView({
 export function AssistantChatView({ data }: { data: AssistantDetailPageData }) {
   return (
     <AssistantWorkspace
+      user={data.user}
+      loginCallbackURL={`/asisten/${data.detail.session.id}`}
       sessionsState={{ status: "ready", data: data.sessions }}
       activeSession={data.detail.session}
       initialMessages={data.detail.messages}

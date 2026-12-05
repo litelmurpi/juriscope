@@ -30,6 +30,7 @@ export interface AssistantMockThread {
   id: string;
   title: string;
   regulationLabel: string;
+  group: "Hari ini" | "7 hari terakhir";
   context: AssistantMockContext;
   messages: AssistantMessageWithBlocks[];
 }
@@ -315,8 +316,9 @@ const UMKM_TARIF_KIOS_BLOCKS: AssistantContentBlock[] = [
 export const ASSISTANT_MOCK_THREADS: AssistantMockThread[] = [
   {
     id: "mock-dampak-pasal-4",
-    title: "Dampak Pasal 4",
+    title: "Dampak Pasal 4 untuk pedagang kecil",
     regulationLabel: "Penataan UMKM",
+    group: "Hari ini",
     context: {
       label: "Penataan UMKM, Pasal 4",
       href: "/pasal/umkm-4",
@@ -345,8 +347,9 @@ export const ASSISTANT_MOCK_THREADS: AssistantMockThread[] = [
   },
   {
     id: "mock-tarif-kios",
-    title: "Perubahan tarif kios",
+    title: "Perubahan tarif kios pada Pasal 7",
     regulationLabel: "Penataan UMKM",
+    group: "7 hari terakhir",
     context: {
       label: "Penataan UMKM, Pasal 7",
       href: "/pasal/umkm-7",

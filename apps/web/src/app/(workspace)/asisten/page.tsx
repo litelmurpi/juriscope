@@ -5,7 +5,6 @@ import {
   type AssistantSimulationMode,
 } from "@/components/workspace/assistant-view";
 import type { AssistantMockContext } from "@/components/workspace/assistant-mock";
-import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { idSchema, localHrefSchema } from "@/lib/workspace/contract";
 import { getAssistantListPageData } from "../_data";
 
@@ -55,18 +54,10 @@ export default async function AssistantListPage({
   const initialSimulation = parseSimulationMode(firstString(params.simulasi));
 
   return (
-    <WorkspaceShell
-      activeNav="assistant"
-      headerLabel="Asisten hukum"
-      user={data.user}
-      loginCallbackURL="/asisten"
-      fillViewport
-    >
-      <AssistantSessionListView
-        data={data}
-        initialContext={initialContext}
-        initialSimulation={initialSimulation}
-      />
-    </WorkspaceShell>
+    <AssistantSessionListView
+      data={data}
+      initialContext={initialContext}
+      initialSimulation={initialSimulation}
+    />
   );
 }

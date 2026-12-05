@@ -51,50 +51,20 @@ export function WorkspaceShell({
   headerLabel,
   user,
   loginCallbackURL = "/ruang-kerja",
-  fillViewport = false,
   children,
 }: {
   activeNav: WorkspaceNavKey;
   headerLabel: string;
   user: WorkspaceUser | null;
   loginCallbackURL?: string;
-  fillViewport?: boolean;
   children: React.ReactNode;
 }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const [mobileViewportHeight, setMobileViewportHeight] = useState<number | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
-
-  useEffect(() => {
-    if (!fillViewport || typeof window === "undefined") {
-      setMobileViewportHeight(null);
-      return;
-    }
-
-    const updateHeight = () => {
-      if (window.innerWidth >= 1024) {
-        setMobileViewportHeight(null);
-        return;
-      }
-      const nextHeight = window.visualViewport?.height ?? window.innerHeight;
-      setMobileViewportHeight(Math.round(nextHeight));
-    };
-
-    updateHeight();
-    const vv = window.visualViewport;
-    window.addEventListener("resize", updateHeight);
-    vv?.addEventListener("resize", updateHeight);
-    vv?.addEventListener("scroll", updateHeight);
-    return () => {
-      window.removeEventListener("resize", updateHeight);
-      vv?.removeEventListener("resize", updateHeight);
-      vv?.removeEventListener("scroll", updateHeight);
-    };
-  }, [fillViewport]);
 
   useEffect(() => {
     if (menuOpen) {
@@ -127,18 +97,7 @@ export function WorkspaceShell({
   }
 
   return (
-    <div
-      className={
-        fillViewport
-          ? "ws-root flex h-dvh flex-col overflow-hidden lg:grid lg:h-auto lg:min-h-dvh lg:grid-cols-[225px_minmax(0,1fr)] lg:overflow-visible"
-          : "ws-root min-h-dvh lg:grid lg:grid-cols-[225px_minmax(0,1fr)]"
-      }
-      style={
-        fillViewport && mobileViewportHeight
-          ? { height: `${mobileViewportHeight}px` }
-          : undefined
-      }
-    >
+    <div className="ws-root min-h-dvh lg:grid lg:grid-cols-[225px_minmax(0,1fr)]">
       {/* Desktop sidebar (>= 1024px) matching Frame 00 */}
       <aside
         aria-label="Navigasi ruang kerja"
@@ -246,15 +205,9 @@ export function WorkspaceShell({
       </aside>
 
       {/* Main area */}
-      <div
-        className={
-          fillViewport
-            ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:h-dvh"
-            : "flex min-w-0 flex-col"
-        }
-      >
+      <div className="flex min-w-0 flex-col">
         {/* Desktop top bar */}
-        <header className="hidden h-[65px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] px-6 lg:flex xl:px-11">
+        <header className="hidden h-[65px] items-center justify-between border-b border-[var(--ws-border)] px-6 lg:flex xl:px-11">
           <p className="text-[14px] font-semibold text-[var(--ws-ink)]">
             {headerLabel}
           </p>
@@ -267,7 +220,7 @@ export function WorkspaceShell({
         </header>
 
         {/* Mobile header (< 1024px) matching Frame 00 HP & Frame 22 */}
-        <header className="sticky top-0 z-30 flex h-[64px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 lg:hidden">
+        <header className="sticky top-0 z-30 flex h-[64px] items-center justify-between border-b border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 lg:hidden">
           <Link
             href="/ruang-kerja"
             className="inline-flex items-center gap-2 rounded-[8px] py-1 pr-2 text-[var(--ws-ink)]"
@@ -400,13 +353,7 @@ export function WorkspaceShell({
           </div>
         ) : null}
 
-        <main
-          className={
-            fillViewport
-              ? "mx-auto flex min-h-0 w-full max-w-[1215px] flex-1 flex-col overflow-hidden px-3 pb-3 pt-3 lg:px-11 lg:pb-6 lg:pt-6"
-              : "mx-auto w-full max-w-[1215px] flex-1 px-4 pb-12 pt-6 lg:px-11 lg:pt-10"
-          }
-        >
+        <main className="mx-auto w-full max-w-[1215px] flex-1 px-4 pb-12 pt-6 lg:px-11 lg:pt-10">
           {children}
         </main>
       </div>

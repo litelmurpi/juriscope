@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-06 00:35 WIB] — `docs/figcraft-frame-map.md` (v1.5 → v1.6)
+- **Pelaku:** AI Agent (T10b Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk tata letak penuh `100dvh` khusus `/asisten` dan `/asisten/[id]` dengan rail ikon kiri, panel riwayat dapat dilipat (`Hari ini` / `7 hari terakhir`), identitas sticky tengah-atas bergaya Muse saat percakapan berjalan, serta laci riwayat HP.
+- **Alasan:** Menyelaraskan peta frame dengan koreksi struktur T10b tanpa mengubah `WorkspaceShell` halaman ruang kerja lain.
+
 ### [2026-12-05 23:45 WIB] — `docs/figcraft-frame-map.md` (v1.4 → v1.5)
 - **Pelaku:** AI Agent (T10 Frontend Assistant Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk mencatat komponen `AssistantWorkspace` bersama `JuriscopeAvatar` monokrom, chip konteks lepas-pasang, serta mode **Pratinjau** 4 keadaan (`assistant-mock.ts`) di `/asisten` dan `/asisten/[id]` sembari mempertahankan daftar sesi akun dan pemeriksaan kepemilikan 404.
