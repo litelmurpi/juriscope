@@ -2,6 +2,7 @@ import "server-only";
 
 import { readOfficialRegulation } from "@/lib/official-regulation";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
+import type { GroundingSource } from "@/lib/ai";
 import { workspaceError } from "./http";
 
 export function articleRefParts(ref: string) {
@@ -40,4 +41,18 @@ export async function resolveOfficialArticle(ref: string) {
     title: result.work.title, status: result.work.status_uncertain ? null : result.work.status ?? null,
     sourceUrl: document.pdfUrl, page: article.page,
   };
+}
+
+export async function resolveArticlePair(ref: string, beforeRef?: string) {
+  const [after, previous] = await Promise.all([
+    resolveOfficialArticle(ref),
+    beforeRef && beforeRef !== ref ? resolveOfficialArticle(beforeRef) : undefined,
+  ]);
+  if (after instanceof Response) return after;
+  if (previous instanceof Response) return previous;
+  const before = beforeRef === ref ? after : previous;
+  const source = (article: typeof after, side: GroundingSource["side"]): GroundingSource => ({
+    unitId: article.ref, label: article.label, href: article.href, side, text: article.text,
+  });
+  return { after, before, sources: [...(before ? [source(before, "before")] : []), source(after, "after")] };
 }
