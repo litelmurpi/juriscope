@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AnalysisUnit, ChatSession, SandboxAnalyzeResponse } from "@/lib/workspace/contract";
+import { RdpuPdfButton } from "@/components/export/download-buttons";
 import { clearPendingIntent, readPendingIntent, savePendingIntent } from "./pending-intent";
 
 type RiskFlag = AnalysisUnit["risks"][number];
@@ -428,6 +429,9 @@ export function ComparisonDiffView({
               <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{saving ? "Menyimpan..." : "Simpan hasil"}</span>
             </button>
+          ) : null}
+          {mode === "saved" && comparisonId ? (
+            <RdpuPdfButton comparisonId={comparisonId} />
           ) : null}
           {mode === "saved" && comparisonId && activeUnit ? (
             <button

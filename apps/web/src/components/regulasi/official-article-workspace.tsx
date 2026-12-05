@@ -17,6 +17,7 @@ import {
   User,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FactCardPngButton, RdpuPdfButton } from "@/components/export/download-buttons";
 import {
   clearPendingIntent,
   readPendingIntent,
@@ -524,6 +525,12 @@ export function OfficialArticleWorkspace({
       {/* Article text */}
       <div className="max-w-[68ch] whitespace-pre-line break-words text-[15px] leading-[1.75] text-[var(--ws-ink)]">
         {activeArticle.text}
+      </div>
+
+      {/* Export actions per pasal (public, zero-login) */}
+      <div className="flex flex-wrap items-start gap-2.5">
+        <RdpuPdfButton targets={[activeArticleRef]} />
+        <FactCardPngButton articleRef={activeArticleRef} />
       </div>
 
       {/* Deterministic Perlu Diwaspadai section */}
