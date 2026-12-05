@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { type getDb } from "@/db";
 import { chatMessages, chatSessions, collectionItems, comments, comparisons, uploads } from "@/db/schema";
 import { analyzeComparison } from "./analysis";
@@ -10,7 +10,7 @@ import type {
   ComparisonDetailResponse, Upload, WorkspaceSummaryResponse,
 } from "./contract";
 
-type WorkspaceDb = NonNullable<ReturnType<typeof getDb>>;
+export type WorkspaceDb = NonNullable<ReturnType<typeof getDb>>;
 
 export const ownedComparison = (id: string, ownerId: string) =>
   and(eq(comparisons.id, id), eq(comparisons.ownerId, ownerId));
@@ -52,7 +52,7 @@ export function serializeUpload(row: typeof uploads.$inferSelect): Upload {
 }
 
 export function serializeComment(row: typeof comments.$inferSelect): Comment {
-  const { ownerId: _owner, proposedText, publishedAt, createdAt, updatedAt, ...comment } = row;
+  const { ownerId: _owner, deletedAt: _deleted, proposedText, publishedAt, createdAt, updatedAt, ...comment } = row;
   return {
     ...comment, proposedText: proposedText ?? undefined, publishedAt: publishedAt?.toISOString() ?? null,
     createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString(),
@@ -108,7 +108,7 @@ export async function getWorkspaceCollection(db: WorkspaceDb, ownerId: string, {
 }
 
 function activityQuery(db: WorkspaceDb, ownerId: string) {
-  return db.select().from(comments).where(eq(comments.ownerId, ownerId))
+  return db.select().from(comments).where(and(eq(comments.ownerId, ownerId), isNull(comments.deletedAt)))
     .orderBy(desc(comments.updatedAt), desc(comments.id));
 }
 

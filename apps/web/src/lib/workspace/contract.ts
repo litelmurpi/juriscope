@@ -18,6 +18,7 @@ export const sandboxErrorCodeSchema = z.enum([
 export const workspaceErrorCodeSchema = z.enum([
   ...sandboxErrorCodeSchema.options,
   "invalid_request", "auth_required", "not_found", "storage_unavailable", "internal_error",
+  "prohibited_content", "rate_limited", "source_unavailable",
 ]);
 export const workspaceErrorSchema = z.object({
   code: workspaceErrorCodeSchema,
@@ -146,6 +147,38 @@ export const commentSchema = z.object({
 });
 export const commentVoteSchema = z.object({ id: idSchema, commentId: idSchema, userId: idSchema, createdAt: timestampSchema });
 export const activityResponseSchema = z.object({ items: z.array(commentSchema) });
+
+// Canonical ref, e.g. akn/id/act/uu/2014/28#pasal-42 or #pasal-27a-ayat-1-huruf-b.
+export const articleRefSchema = z.string().trim().max(240)
+  .regex(/^\/?akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+#pasal-(?:\d{1,4}[a-z]?|[ivxlcdm]{1,12})(?:-ayat-\d{1,4}[a-z]?)?(?:-huruf-[a-z])?$/i)
+  .transform((ref) => ref.replace(/^\//, "").toLowerCase());
+const submittedStanceSchema = z.union([commentStanceSchema, z.enum(["Dukung", "Usul Revisi", "Tolak"])])
+  .transform((stance) => {
+    if (stance === "Dukung") return "support";
+    if (stance === "Usul Revisi") return "suggestion";
+    if (stance === "Tolak") return "oppose";
+    return stance;
+  });
+const commentFields = z.object({
+  stance: submittedStanceSchema,
+  body: commentSchema.shape.body.trim(),
+  proposed_text: z.string().trim().max(1500).nullable().optional(),
+}).strict();
+export const commentCreateRequestSchema = commentFields.extend({ target: articleRefSchema });
+export const commentUpdateRequestSchema = commentFields.partial().refine((input) => Object.keys(input).length > 0);
+export const commentPublishRequestSchema = z.object({ confirm: z.literal(true) }).strict();
+export const commentQuerySchema = z.object({ target: articleRefSchema });
+export const commentClusterSchema = z.object({
+  keywords: z.array(z.string()),
+  commentIds: z.array(idSchema),
+  excerpt: z.string().max(240),
+});
+export const commentThreadResponseSchema = z.object({
+  items: z.array(commentSchema.extend({ status: z.literal("published") })),
+  clusters: z.array(commentClusterSchema),
+  hasMore: z.boolean(),
+});
+export const commentToggleVoteResponseSchema = z.object({ voted: z.boolean(), upvotes: z.number().int().nonnegative() });
 
 export const chatContextSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("article"), href: localHrefSchema, articleId: z.string().min(1).max(512) }).strict(),

@@ -88,10 +88,13 @@ export const comments = pgTable("comments", {
   createdAt: created(),
   updatedAt: updated(),
   publishedAt: timestamp("published_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (t) => [
   index("comments_owner_updated_idx").on(t.ownerId, t.updatedAt.desc()),
+  index("comments_owner_created_idx").on(t.ownerId, t.createdAt.desc()),
   index("comments_article_status_idx").on(t.articleId, t.status),
   check("comments_published_at_check", sql`(${t.status} = 'published') = (${t.publishedAt} is not null)`),
+  check("comments_deleted_draft_check", sql`${t.deletedAt} is null or (${t.status} = 'draft' and ${t.body} = '' and ${t.proposedText} is null and ${t.authorName} = '')`),
 ]);
 
 export const commentVotes = pgTable("comment_votes", {
