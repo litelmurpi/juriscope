@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 20:46 WIB] — `PRD.md` (v1.6, Bagian 6–7)
+- **Pelaku:** Codex (T6 Backend)
+- **Perubahan:** Mencatat identitas pasal resmi, transisi draf dan penerbitan, batas pembuatan draf, klaster TF-IDF, penyimpanan sitasi asisten, cache persona, dan kontrak data Surat Masukan.
+- **Alasan:** Menyelaraskan integrasi frontend dengan API dan migrasi PostgreSQL yang digunakan.
+
 ### [2026-12-05 19:56 WIB] — `docs/figcraft-frame-map.md` (v1.0 → v1.1)
 - **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Menyelaraskan route usulan pada matriks [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dengan kontrak inventaris T1 (`/regulasi`, `/bandingkan/tinjau`, `/bandingkan/[id]`, `/bandingkan?mode=tempel`, `/regulasi/[...frbr]/pasal/[nomor]`, `?tampilan=graf`, `/diskusi`, `/masukan/baru`, `/surat`, `/koleksi/[id]`) sambil menandai shell placeholder T3 (`/bandingkan`, `/asisten`).
