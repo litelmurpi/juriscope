@@ -325,7 +325,7 @@ erDiagram
 | `/api/comments/[id]` | `PATCH` / `DELETE` | Sunting atau hapus draf milik akun. |
 | `/api/comments/[id]/publish` | `POST` | Terbitkan draf milik akun dengan `{ "confirm": true }`. |
 | `/api/comments/[id]/upvote` | `POST` | Tambah atau batalkan satu suara akun pada komentar terbit. |
-| `/api/og/fact-card` | `GET` | Merender gambar **PNG Shareable Fact-Card** per pasal secara dinamis via `next/og` (`ImageResponse`). |
+| `/api/og/fact-card` | `GET` | Unduh kartu fakta PNG untuk satu pasal resmi tanpa login. |
 | `/api/sandbox/analyze` | `POST` | Publik. Menganalisis teks atau PDF (`oldFile`, `newFile`) dengan batas 4 MiB per berkas dan 50.000 karakter per sisi. Mengembalikan teks, unit diff, dan risiko. |
 | `/api/comparisons` | `GET` / `POST` | Daftar perbandingan akun. Penyimpanan menambahkan item koleksi secara atomik. |
 | `/api/comparisons/[id]` | `GET` / `PATCH` / `DELETE` | Buka analisis tersimpan, ubah judul atau label versi, atau hapus perbandingan. |
@@ -339,6 +339,7 @@ erDiagram
 | `/api/chat/sessions/[id]` | `GET` | Buka sesi dan pesan milik akun. |
 | `/api/chat/sessions/[id]/messages` | `POST` | Simpan pertanyaan dan jawaban berdasarkan satu unit sumber sesi milik akun. |
 | `/api/export/rdpu` | `GET` | Ambil data surat masukan untuk dirender ke PDF di aplikasi. |
+| `/api/export/rdpu/pdf` | `GET` | Unduh Surat Masukan RDPU dalam format PDF dengan parameter yang sama seperti endpoint data. |
 
 Kontrak Zod ada di [contract.ts](apps/web/src/lib/workspace/contract.ts). Endpoint ruang kerja mengembalikan `401 auth_required` jika sesi tidak ada, `404 not_found` jika ID tidak tersedia untuk akun, dan `503 storage_unavailable` jika penyimpanan belum dikonfigurasi. Ringkasan akun baru memakai `lastComparison: null`, `lastChat: null`, daftar kosong, dan jumlah koleksi nol.
 
@@ -363,6 +364,9 @@ Sandbox memproses masukan tanpa penyimpanan. JSON memakai `oldText` dan `newText
 
 - `GET /api/export/rdpu?target=…` bersifat publik. Ulangi `target` untuk maksimal sepuluh unit pada satu regulasi. Untuk satu unit, `before` dapat menunjuk versi lama secara eksplisit. Tanpa sumber versi lama, `before` bernilai `null`.
 - `GET /api/export/rdpu?comparisonId=…` memerlukan pemilik perbandingan. Respons memuat judul, label versi, ringkasan jumlah unit dan risiko, teks sebelum/sesudah, serta unit prioritas berdasarkan risiko. Untuk sumber resmi, klaster dan usulan redaksi diambil dari komentar terbit. Respons dapat dirender menggunakan `@react-pdf/renderer` tanpa proses pengiriman dokumen.
+- `GET /api/export/rdpu/pdf` menggunakan kueri data RDPU dan mengembalikan lampiran `application/pdf`. Untuk `comparisonId`, pengguna tanpa sesi menerima `401` dan akun lain menerima `404`. Dokumen pribadi tidak disimpan dalam cache. Aksi ini hanya mengunduh file.
+- `GET /api/og/fact-card?ref=…` menerima satu referensi pasal resmi, dengan `before=…` opsional untuk versi yang dipilih secara eksplisit. Kartu monokrom 1200 × 630 piksel berisi cuplikan dan alamat naskah resmi. Jika versi sebelumnya belum dipilih, kartu hanya memuat cuplikan versi yang ditinjau. Respons berupa lampiran `image/png` dan hanya memakai sumber resmi.
+- Kedua rute unduhan mengembalikan `400` untuk parameter yang tidak valid, `404` untuk sumber yang tidak ditemukan, dan `503` jika sumber data yang dibutuhkan tidak tersedia.
 
 ---
 

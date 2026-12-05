@@ -17,6 +17,10 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 21:33 WIB] — `PRD.md` (v1.6, Bagian 7)
+- **Pelaku:** Codex (T7c Ekspor)
+- **Perubahan:** Mendokumentasikan unduhan PDF RDPU dan kartu fakta PNG, parameter versi sebelumnya, serta respons akses dan validasi untuk integrasi workspace.
+
 ### [2026-12-05 21:15 WIB] — `CHANGELOG_DOCS.md` dan `PRD.md` (v1.6, integrasi T5–T6)
 - **Pelaku:** Codex (T7a Integrasi)
 - **Perubahan dan alasan:** Menggabungkan catatan T5 dan T6 menurut waktu agar riwayat alur perbandingan dan kontrak partisipasi tetap tercatat di branch integrasi.
