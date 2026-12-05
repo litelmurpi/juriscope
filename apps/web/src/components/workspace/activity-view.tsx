@@ -34,6 +34,12 @@ function activityPresentation(kind: ActivityKind) {
   }
 }
 
+const STANCE_LABELS = {
+  support: "Dukung",
+  suggestion: "Usul Revisi",
+  oppose: "Tolak",
+} as const;
+
 export function ActivityView({ data }: { data: ActivityPageData }) {
   const [activeFilter, setActiveFilter] = useState<FilterKind>(data.initialKind);
 
@@ -152,9 +158,22 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
                       </p>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 py-1 text-[12px] font-semibold text-[var(--ws-ink)]">
-                    {presentation.badge}
-                  </span>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {item.stance ? (
+                      <span className="rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ws-ink-muted)]">
+                        {STANCE_LABELS[item.stance]}
+                      </span>
+                    ) : null}
+                    {typeof item.upvotes === "number" && item.upvotes > 0 ? (
+                      <span className="ws-tabular inline-flex items-center gap-1 rounded-full bg-[var(--ws-surface-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ws-ink)]">
+                        <ThumbsUp className="h-3 w-3" aria-hidden="true" />
+                        <span>{item.upvotes}</span>
+                      </span>
+                    ) : null}
+                    <span className="rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 py-1 text-[12px] font-semibold text-[var(--ws-ink)]">
+                      {presentation.badge}
+                    </span>
+                  </div>
                 </Link>
               </li>
             );

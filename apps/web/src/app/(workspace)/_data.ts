@@ -6,6 +6,8 @@ import { safeCallbackURL } from "@/components/auth/callback-url";
 import type {
   ActivityItem,
   ActivityPageData,
+  AssistantDetailPageData,
+  AssistantListPageData,
   CollectionItem,
   CollectionPageData,
   WorkspaceOverviewData,
@@ -24,6 +26,8 @@ import {
 import {
   comparisonHref,
   getWorkspaceActivity,
+  getWorkspaceChatDetail,
+  getWorkspaceChatSessions,
   getWorkspaceCollection,
   getWorkspaceComparison,
   getWorkspaceSummary,
@@ -84,14 +88,40 @@ function collectionItem({ id, kind, title, subtitle, href }: StoredCollectionIte
   return { id, kind, title, meta: subtitle || collectionLabels[kind], href };
 }
 
-function activityItem({ id, body, articleId, status, href }: Comment): ActivityItem {
+function formatArticleRefLabel(articleId: string): string {
+  const [frbr = "", anchor = ""] = articleId.split("#");
+  const segments = frbr.replace(/^\/?akn\/id\/(?:act\/)?/i, "").split("/").filter(Boolean);
+  const type = segments[0]?.toUpperCase();
+  const year = segments[1];
+  const number = segments[2]?.toUpperCase();
+  const regLabel = type && year && number ? `${type} No. ${number} Tahun ${year}` : frbr || articleId;
+
+  const unitMatch = /^pasal-([a-z0-9]+)(?:-ayat-([a-z0-9]+))?(?:-huruf-([a-z]))?$/i.exec(anchor);
+  if (!unitMatch) return regLabel;
+  const [, pasal, ayat, huruf] = unitMatch;
+  const unitLabel = `Pasal ${pasal.toUpperCase()}` +
+    (ayat ? ` ayat (${ayat})` : "") +
+    (huruf ? ` huruf ${huruf}` : "");
+  return `${regLabel} · ${unitLabel}`;
+}
+
+function activityHref(href: string, id: string, status: Comment["status"]): string {
+  const [base, hash] = href.split("#");
+  const params = new URLSearchParams({ tab: "diskusi" });
+  if (status === "draft") params.set("draft", id);
+  return `${base}?${params}${hash ? `#${hash}` : ""}`;
+}
+
+function activityItem({ id, body, articleId, status, stance, upvotes, href }: Comment): ActivityItem {
   return {
     id,
     kind: status,
+    stance,
+    upvotes,
     title: body,
-    regulationTitle: articleId,
-    actionLabel: status === "draft" ? "Draf masukan" : "Masukan terbit",
-    href,
+    regulationTitle: formatArticleRefLabel(articleId),
+    actionLabel: status === "draft" ? "Draf masukan · Lanjutkan sunting" : "Masukan terbit · Buka diskusi",
+    href: activityHref(href, id, status),
   };
 }
 
@@ -166,4 +196,24 @@ export async function getSavedComparisonPageData(id: string) {
   const result = await getWorkspaceComparison(storage(), user.id, id);
   if (!result) notFound();
   return { user, result };
+}
+
+export async function getAssistantListPageData(): Promise<AssistantListPageData> {
+  const user = await requireWorkspaceUser("/asisten");
+  return {
+    user,
+    sessions: await loadSection(() => getWorkspaceChatSessions(storage(), user.id)),
+  };
+}
+
+export async function getAssistantDetailPageData(id: string): Promise<AssistantDetailPageData> {
+  if (!idSchema.safeParse(id).success) notFound();
+  const user = await requireWorkspaceUser(`/asisten/${id}`);
+  const db = storage();
+  const [detail, sessions] = await Promise.all([
+    getWorkspaceChatDetail(db, user.id, id),
+    getWorkspaceChatSessions(db, user.id),
+  ]);
+  if (!detail) notFound();
+  return { user, detail, sessions };
 }

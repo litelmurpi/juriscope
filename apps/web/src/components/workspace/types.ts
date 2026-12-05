@@ -1,4 +1,4 @@
-import type { WorkspaceSummaryResponse } from "@/lib/workspace/contract";
+import type { ChatDetailResponse, ChatSession, WorkspaceSummaryResponse } from "@/lib/workspace/contract";
 
 export type WorkspaceNavKey =
   | "overview"
@@ -42,10 +42,13 @@ export type CollectionItem = {
 };
 
 export type ActivityKind = "draft" | "published" | "support";
+export type ActivityStance = "support" | "suggestion" | "oppose";
 
 export type ActivityItem = {
   id: string;
   kind: ActivityKind;
+  stance?: ActivityStance;
+  upvotes?: number;
   title: string;
   regulationTitle: string;
   actionLabel: string;
@@ -77,4 +80,15 @@ export type ActivityPageData = {
   user: WorkspaceUser;
   initialKind: ActivityKind | "all";
   items: WorkspaceSectionState<ActivityItem[]>;
+};
+
+export type AssistantListPageData = {
+  user: WorkspaceUser;
+  sessions: WorkspaceSectionState<ChatSession[]>;
+};
+
+export type AssistantDetailPageData = {
+  user: WorkspaceUser;
+  detail: ChatDetailResponse;
+  sessions: ChatSession[];
 };

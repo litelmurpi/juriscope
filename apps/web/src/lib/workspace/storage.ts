@@ -1,12 +1,12 @@
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { type getDb } from "@/db";
 import { chatMessages, chatSessions, collectionItems, comments, comparisons, uploads } from "@/db/schema";
 import { analyzeComparison } from "./analysis";
 import type {
-  ChatMessage, ChatSession, CollectionItem, CollectionQuery, Comment, Comparison,
+  ChatDetailResponse, ChatMessage, ChatSession, CollectionItem, CollectionQuery, Comment, Comparison,
   ComparisonDetailResponse, Upload, WorkspaceSummaryResponse,
 } from "./contract";
 
@@ -123,5 +123,22 @@ export async function getWorkspaceComparison(db: WorkspaceDb, ownerId: string, i
   return {
     comparison: serializeComparison(row),
     analysis: analyzeComparison(row.oldText, row.newText),
+  };
+}
+
+export async function getWorkspaceChatSessions(db: WorkspaceDb, ownerId: string): Promise<ChatSession[]> {
+  const rows = await db.select().from(chatSessions).where(eq(chatSessions.ownerId, ownerId))
+    .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id));
+  return rows.map(serializeChatSession);
+}
+
+export async function getWorkspaceChatDetail(db: WorkspaceDb, ownerId: string, id: string): Promise<ChatDetailResponse | null> {
+  const [session] = await db.select().from(chatSessions).where(and(eq(chatSessions.id, id), eq(chatSessions.ownerId, ownerId)));
+  if (!session) return null;
+  const messages = await db.select().from(chatMessages).where(and(eq(chatMessages.sessionId, session.id), eq(chatMessages.ownerId, ownerId)))
+    .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+  return {
+    session: serializeChatSession(session),
+    messages: messages.map(serializeChatMessage),
   };
 }

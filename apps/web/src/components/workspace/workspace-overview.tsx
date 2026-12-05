@@ -214,15 +214,16 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
 
                 {data.overview.data.lastAssistantSession ? (
                   <div className="mt-3.5 space-y-2.5">
-                    <span
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-[14px] bg-[var(--ws-surface-muted)] px-2.5 py-1 text-[12px] font-semibold text-[var(--ws-ink)]"
+                    <Link
+                      href={`/asisten/${data.overview.data.lastAssistantSession.id}`}
+                      className="ws-interactive inline-flex max-w-full items-center gap-1.5 rounded-[14px] bg-[var(--ws-surface-muted)] px-2.5 py-1 text-[12px] font-semibold text-[var(--ws-ink)] hover:bg-[#e5e5e3]"
                       title={data.overview.data.lastAssistantSession.contextLabel}
                     >
                       <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="truncate">
                         {data.overview.data.lastAssistantSession.contextLabel}
                       </span>
-                    </span>
+                    </Link>
                   </div>
                 ) : (
                   <div className="mt-4 space-y-1.5">
@@ -238,12 +239,16 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
 
               <div className="mt-5">
                 <Link
-                  href="/asisten"
+                  href={
+                    data.overview.data.lastAssistantSession
+                      ? `/asisten/${data.overview.data.lastAssistantSession.id}`
+                      : "/asisten"
+                  }
                   className="ws-interactive flex h-[40px] items-center justify-between rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-bg)] pl-3 pr-1.5 text-[13px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                 >
                   <span className="truncate">
                     {data.overview.data.lastAssistantSession
-                      ? "Buka asisten hukum"
+                      ? "Lanjutkan sesi terakhir"
                       : "Mulai sesi asisten hukum"}
                   </span>
                   <span className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--ws-ink)] text-white">
