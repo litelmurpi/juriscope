@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import {
+  ArrowDown,
+  Check,
+  Copy,
+  Download,
   FileDiff,
   FileText,
   History,
@@ -11,9 +15,12 @@ import {
   Plus,
   RotateCw,
   Send,
+  ThumbsDown,
+  ThumbsUp,
   X,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -31,7 +38,11 @@ import type {
 import {
   ASSISTANT_MOCK_THREADS,
   ASSISTANT_STARTER_PROMPTS,
+  blocksToPlainText,
   generateMockAssistantReply,
+  type AssistantContentBlock,
+  type AssistantInlineSegment,
+  type AssistantMessageWithBlocks,
   type AssistantMockContext,
 } from "./assistant-mock";
 import { clearPendingIntent, readPendingIntent } from "./pending-intent";
@@ -39,6 +50,7 @@ import type { AssistantDetailPageData, AssistantListPageData } from "./types";
 import { WorkspaceErrorCard } from "./workspace-error-card";
 
 export type AssistantSimulationMode = "loading" | "gagal" | "rujukan" | null;
+type FeedbackVote = "up" | "down" | null;
 
 function formatContextFromChat(title: string, ctx: ChatContext): AssistantMockContext {
   const cleanTitle = title.replace(/\s*[—–-]\s*(Pasal\b)/i, ", $1");
@@ -58,6 +70,83 @@ function formatContextFromChat(title: string, ctx: ChatContext): AssistantMockCo
   };
 }
 
+function InlineSegments({ segments }: { segments: AssistantInlineSegment[] }) {
+  return (
+    <>
+      {segments.map((seg, idx) => {
+        if (seg.type === "bold") {
+          return (
+            <strong key={idx} className="font-semibold text-[var(--ws-ink)]">
+              {seg.text}
+            </strong>
+          );
+        }
+        if (seg.type === "citation") {
+          return (
+            <Link
+              key={idx}
+              href={seg.href}
+              className="font-medium text-[var(--ws-ink)] underline decoration-[var(--ws-ink-muted)] underline-offset-4 hover:decoration-[var(--ws-ink)]"
+            >
+              {seg.label}
+            </Link>
+          );
+        }
+        return <span key={idx}>{seg.text}</span>;
+      })}
+    </>
+  );
+}
+
+function AssistantStructuredBody({
+  blocks,
+  fallbackContent,
+}: {
+  blocks?: AssistantContentBlock[];
+  fallbackContent: string;
+}) {
+  if (!blocks || blocks.length === 0) {
+    return (
+      <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.65] text-[var(--ws-ink)]">
+        {fallbackContent}
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3 text-[14px] leading-[1.65] text-[var(--ws-ink)]">
+      {blocks.map((block, idx) => {
+        if (block.type === "heading") {
+          return (
+            <h3
+              key={idx}
+              className="pt-1 text-[15.5px] font-bold leading-[1.35] text-[var(--ws-ink)] sm:text-[16px]"
+            >
+              {block.text}
+            </h3>
+          );
+        }
+        if (block.type === "ordered-list") {
+          return (
+            <ol key={idx} className="list-decimal space-y-2.5 pl-5">
+              {block.items.map((itemSegments, itemIdx) => (
+                <li key={itemIdx} className="pl-1">
+                  <InlineSegments segments={itemSegments} />
+                </li>
+              ))}
+            </ol>
+          );
+        }
+        return (
+          <p key={idx} className="break-words">
+            <InlineSegments segments={block.segments} />
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 function ExpandableCitationCard({
   citation,
   defaultExpanded = false,
@@ -74,7 +163,10 @@ function ExpandableCitationCard({
           href={citation.href}
           className="ws-interactive inline-flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:underline hover:underline-offset-2"
         >
-          <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+          <Link2
+            className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
+            aria-hidden="true"
+          />
           <span className="truncate">{citation.label}</span>
           <span className="shrink-0 rounded-full bg-[var(--ws-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ws-ink-muted)]">
             {citation.side === "before" ? "Versi lama" : "Versi baru"}
@@ -118,6 +210,135 @@ function ExpandableCitationCard({
   );
 }
 
+function formatDownloadMarkdown(
+  message: AssistantMessageWithBlocks,
+  questionText?: string,
+): string {
+  const lines: string[] = ["# Jawaban Asisten Juriscope", ""];
+  if (questionText) {
+    lines.push(`**Pertanyaan:** ${questionText}`, "");
+  }
+  lines.push(blocksToPlainText(message.blocks, message.content), "");
+  if (message.citations && message.citations.length > 0) {
+    lines.push("## Sumber", "");
+    for (const c of message.citations) {
+      lines.push(`- **${c.label}** (${c.href})`);
+      lines.push(`  > ${c.quote}`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+function AssistantMessageActions({
+  message,
+  questionText,
+  vote,
+  onVote,
+}: {
+  message: AssistantMessageWithBlocks;
+  questionText?: string;
+  vote: FeedbackVote;
+  onVote: (next: "up" | "down") => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    const body = blocksToPlainText(message.blocks, message.content);
+    const sources =
+      message.citations && message.citations.length > 0
+        ? "\n\nSumber:\n" +
+          message.citations.map((c) => `- ${c.label}: ${c.href}`).join("\n")
+        : "";
+    try {
+      await navigator.clipboard?.writeText(`${body}${sources}`);
+    } catch {
+      // Clipboard may be restricted in headless contexts; still provide local confirmation.
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  }
+
+  function handleDownload() {
+    const markdown = formatDownloadMarkdown(message, questionText);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = "jawaban-asisten-juriscope.md";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  const baseActionClass =
+    "ws-interactive inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border px-2.5 py-1 text-[12px] font-medium";
+
+  return (
+    <div
+      role="group"
+      aria-label="Tindakan jawaban"
+      className="flex flex-wrap items-center gap-1.5 border-t border-[var(--ws-border)] pt-2.5"
+    >
+      <button
+        type="button"
+        aria-pressed={vote === "up"}
+        onClick={() => onVote("up")}
+        className={`${baseActionClass} ${
+          vote === "up"
+            ? "border-[var(--ws-ink)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+            : "border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
+        }`}
+      >
+        <ThumbsUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Puas</span>
+      </button>
+
+      <button
+        type="button"
+        aria-pressed={vote === "down"}
+        onClick={() => onVote("down")}
+        className={`${baseActionClass} ${
+          vote === "down"
+            ? "border-[var(--ws-ink)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+            : "border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
+        }`}
+      >
+        <ThumbsDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Tidak Puas</span>
+      </button>
+
+      <span
+        aria-hidden="true"
+        className="mx-1 hidden h-4 w-px bg-[var(--ws-border)] sm:inline-block"
+      />
+
+      <button
+        type="button"
+        onClick={() => void handleCopy()}
+        className={`${baseActionClass} border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]`}
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink)]" aria-hidden="true" />
+        ) : (
+          <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        )}
+        <span>{copied ? "Tersalin" : "Salin"}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleDownload}
+        className={`${baseActionClass} border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]`}
+      >
+        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Unduh</span>
+      </button>
+    </div>
+  );
+}
+
 interface AssistantWorkspaceProps {
   sessionsState: AssistantListPageData["sessions"];
   activeSession?: ChatSession;
@@ -137,11 +358,14 @@ export function AssistantWorkspace({
     initialSimulation === "rujukan" ? ASSISTANT_MOCK_THREADS[0] : null;
 
   const derivedSessionContext = useMemo(
-    () => (activeSession ? formatContextFromChat(activeSession.title, activeSession.context) : null),
+    () =>
+      activeSession
+        ? formatContextFromChat(activeSession.title, activeSession.context)
+        : null,
     [activeSession],
   );
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+  const [messages, setMessages] = useState<AssistantMessageWithBlocks[]>(() => {
     if (initialMessages.length > 0) return initialMessages;
     if (initialThreadFromSim) return initialThreadFromSim.messages;
     if (initialSimulation === "loading" || initialSimulation === "gagal") {
@@ -187,8 +411,20 @@ export function AssistantWorkspace({
   const [activeMockThreadId, setActiveMockThreadId] = useState<string | null>(
     initialThreadFromSim?.id ?? null,
   );
+  const [feedbackByMessage, setFeedbackByMessage] = useState<
+    Record<string, FeedbackVote>
+  >({});
+  const [sourcesOpenByMessage, setSourcesOpenByMessage] = useState<
+    Record<string, boolean>
+  >(() =>
+    initialSimulation === "rujukan" && initialThreadFromSim?.messages[1]
+      ? { [initialThreadFromSim.messages[1].id]: true }
+      : {},
+  );
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
 
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const historyTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -222,6 +458,20 @@ export function AssistantWorkspace({
 
   const isNewChat = messages.length === 0 && !sending && !sendError;
 
+  const syncScrollBottomState = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) {
+      setShowScrollBottom(false);
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 72);
+  }, []);
+
+  useEffect(() => {
+    syncScrollBottomState();
+  }, [messages, sending, sendError, sourcesOpenByMessage, syncScrollBottomState]);
+
   function scrollToBottom() {
     requestAnimationFrame(() => {
       const reduced =
@@ -247,7 +497,7 @@ export function AssistantWorkspace({
     }
 
     if (appendUserMessage) {
-      const userMessage: ChatMessage = {
+      const userMessage: AssistantMessageWithBlocks = {
         id: `local-user-${Date.now()}`,
         sessionId: activeSession?.id ?? "local-preview",
         ownerId: activeSession?.ownerId ?? "local-user",
@@ -278,18 +528,21 @@ export function AssistantWorkspace({
       return;
     }
 
-    const assistantMessage: ChatMessage = {
-      id: `local-assistant-${Date.now()}`,
+    const msgId = `local-assistant-${Date.now()}`;
+    const assistantMessage: AssistantMessageWithBlocks = {
+      id: msgId,
       sessionId: activeSession?.id ?? "local-preview",
       ownerId: activeSession?.ownerId ?? "local-user",
       role: "assistant",
       content: reply.content,
+      blocks: reply.blocks,
       mode: "ai",
       citations: reply.citations,
       createdAt: new Date().toISOString(),
     };
 
     setMessages((prev) => [...prev, assistantMessage]);
+    setSourcesOpenByMessage((prev) => ({ ...prev, [msgId]: false }));
     setSending(false);
     scrollToBottom();
   }
@@ -335,6 +588,20 @@ export function AssistantWorkspace({
     setFailedRetryState(null);
     setMobileHistoryOpen(false);
   }
+
+  function handleVote(messageId: string, vote: "up" | "down") {
+    setFeedbackByMessage((prev) => ({
+      ...prev,
+      [messageId]: prev[messageId] === vote ? null : vote,
+    }));
+  }
+
+  const firstUserQuestion = messages.find((m) => m.role === "user")?.content;
+  const compactChatTitle =
+    activeSession?.title ??
+    firstUserQuestion ??
+    contextChip?.label ??
+    "Asisten Juriscope";
 
   const realSessions =
     sessionsState.status === "ready" ? sessionsState.data : [];
@@ -472,14 +739,17 @@ export function AssistantWorkspace({
         >
           {/* Compact header shown once conversation starts */}
           {!isNewChat ? (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-border)] px-4 py-3 sm:px-5">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--ws-border)] px-4 py-2.5 sm:px-5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <JuriscopeAvatar size="sm" />
-                <div className="min-w-0">
-                  <p className="truncate text-[14px] font-bold text-[var(--ws-ink)]">
-                    Asisten Juriscope
+                <div className="min-w-0 flex-1">
+                  <p
+                    className="truncate text-[14px] font-bold text-[var(--ws-ink)]"
+                    title={compactChatTitle}
+                  >
+                    {compactChatTitle}
                   </p>
-                  {contextChip ? (
+                  {contextChip && contextChip.label !== compactChatTitle ? (
                     contextChip.href ? (
                       <Link
                         href={contextChip.href}
@@ -530,103 +800,169 @@ export function AssistantWorkspace({
               </div>
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-              {messages.map((msg) =>
-                msg.role === "user" ? (
-                  <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-4 py-2.5 text-[14px] leading-[1.55] text-[var(--ws-ink)]">
-                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-                    </div>
-                  </div>
-                ) : (
-                  <article
-                    key={msg.id}
-                    aria-label="Jawaban Asisten Juriscope"
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div
+                ref={scrollContainerRef}
+                onScroll={syncScrollBottomState}
+                className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+              >
+                {messages.map((msg, msgIndex) => {
+                  if (msg.role === "user") {
+                    return (
+                      <div key={msg.id} className="flex justify-end">
+                        <div className="max-w-[85%] rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-4 py-2.5 text-[14px] leading-[1.55] text-[var(--ws-ink)]">
+                          <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const prevUserMsg = [...messages.slice(0, msgIndex)]
+                    .reverse()
+                    .find((m) => m.role === "user")?.content;
+                  const citations = msg.citations ?? [];
+                  const isSourcesOpen =
+                    sourcesOpenByMessage[msg.id] ??
+                    (initialSimulation === "rujukan" && citations.length > 0);
+
+                  return (
+                    <article
+                      key={msg.id}
+                      aria-label="Jawaban Asisten Juriscope"
+                      className="flex items-start gap-3"
+                    >
+                      <JuriscopeAvatar size="sm" className="mt-0.5" />
+                      <div className="min-w-0 flex-1 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-bold text-[var(--ws-ink)]">
+                            Asisten Juriscope
+                          </span>
+                          {msg.mode === "fallback" ? (
+                            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[#111211]">
+                              Ringkasan sumber
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <AssistantStructuredBody
+                          blocks={msg.blocks}
+                          fallbackContent={msg.content}
+                        />
+
+                        {citations.length > 0 ? (
+                          <div className="space-y-2 pt-0.5">
+                            <button
+                              type="button"
+                              aria-expanded={isSourcesOpen}
+                              onClick={() =>
+                                setSourcesOpenByMessage((prev) => ({
+                                  ...prev,
+                                  [msg.id]: !isSourcesOpen,
+                                }))
+                              }
+                              className="ws-interactive inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                            >
+                              {isSourcesOpen ? (
+                                <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span>Sumber ({citations.length})</span>
+                            </button>
+
+                            {isSourcesOpen ? (
+                              <div className="space-y-2">
+                                {citations.map((citation, index) => (
+                                  <ExpandableCitationCard
+                                    key={`${citation.unitId}-${citation.side}-${index}`}
+                                    citation={citation}
+                                    defaultExpanded={
+                                      initialSimulation === "rujukan" && index === 0
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        <AssistantMessageActions
+                          message={msg}
+                          questionText={prevUserMsg}
+                          vote={feedbackByMessage[msg.id] ?? null}
+                          onVote={(next) => handleVote(msg.id, next)}
+                        />
+                      </div>
+                    </article>
+                  );
+                })}
+
+                {sending ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
                     className="flex items-start gap-3"
                   >
                     <JuriscopeAvatar size="sm" className="mt-0.5" />
-                    <div className="min-w-0 flex-1 space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-bold text-[var(--ws-ink)]">
-                          Asisten Juriscope
-                        </span>
-                        {msg.mode === "fallback" ? (
-                          <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[#111211]">
-                            Ringkasan sumber
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.65] text-[var(--ws-ink)]">
-                        {msg.content}
-                      </p>
-
-                      {msg.citations && msg.citations.length > 0 ? (
-                        <div className="space-y-2 pt-1">
-                          {msg.citations.map((citation, index) => (
-                            <ExpandableCitationCard
-                              key={`${citation.unitId}-${citation.side}-${index}`}
-                              citation={citation}
-                              defaultExpanded={
-                                initialSimulation === "rujukan" && index === 0
-                              }
-                            />
-                          ))}
+                    <div className="space-y-1">
+                      <span className="text-[13px] font-bold text-[var(--ws-ink)]">
+                        Asisten Juriscope
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <div
+                          aria-hidden="true"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5"
+                        >
+                          <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
+                          <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
+                          <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
                         </div>
+                        <span className="sr-only">
+                          Asisten Juriscope sedang menyusun jawaban
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
+                {sendError ? (
+                  <div role="alert" className="flex items-start gap-3">
+                    <JuriscopeAvatar
+                      size="sm"
+                      blinking={false}
+                      className="mt-0.5 opacity-80"
+                    />
+                    <div className="min-w-0 flex-1 rounded-[12px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)] px-4 py-3 text-[13px] text-[var(--diff-del-ink)]">
+                      <p>{sendError}</p>
+                      {failedRetryState ? (
+                        <button
+                          type="button"
+                          onClick={handleRetry}
+                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[#2a2a2a]"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Coba lagi</span>
+                        </button>
                       ) : null}
                     </div>
-                  </article>
-                ),
-              )}
-
-              {sending ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="flex items-start gap-3"
-                >
-                  <JuriscopeAvatar size="sm" className="mt-0.5" />
-                  <div className="space-y-1">
-                    <span className="text-[13px] font-bold text-[var(--ws-ink)]">
-                      Asisten Juriscope
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <div
-                        aria-hidden="true"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5"
-                      >
-                        <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
-                        <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
-                        <span className="juriscope-typing-dot size-1.5 rounded-full bg-[var(--ws-ink-muted)]" />
-                      </div>
-                      <span className="sr-only">
-                        Asisten Juriscope sedang menyusun jawaban
-                      </span>
-                    </div>
                   </div>
+                ) : null}
+
+                <div ref={listEndRef} />
+              </div>
+
+              {showScrollBottom ? (
+                <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={scrollToBottom}
+                    aria-label="Gulir ke bagian bawah percakapan"
+                    className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
+                  >
+                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
               ) : null}
-
-              {sendError ? (
-                <div role="alert" className="flex items-start gap-3">
-                  <JuriscopeAvatar size="sm" blinking={false} className="mt-0.5 opacity-80" />
-                  <div className="min-w-0 flex-1 rounded-[12px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)] px-4 py-3 text-[13px] text-[var(--diff-del-ink)]">
-                    <p>{sendError}</p>
-                    {failedRetryState ? (
-                      <button
-                        type="button"
-                        onClick={handleRetry}
-                        className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[#2a2a2a]"
-                      >
-                        <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Coba lagi</span>
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-
-              <div ref={listEndRef} />
             </div>
           )}
 
@@ -662,7 +998,7 @@ export function AssistantWorkspace({
             className={
               isNewChat
                 ? "order-3 shrink-0 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 lg:order-2 lg:mt-6 lg:w-full lg:max-w-[640px] lg:border-t-0 lg:bg-transparent lg:px-8 lg:py-0"
-                : "shrink-0 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 sm:py-3.5"
+                : "shrink-0 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 sm:py-3"
             }
           >
             {/* Context chip above input when opened from Tanya Asisten */}
@@ -670,9 +1006,15 @@ export function AssistantWorkspace({
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[var(--ws-ink)]">
                   {activeSession?.context.kind === "comparison" ? (
-                    <FileDiff className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+                    <FileDiff
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+                    <FileText
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
+                      aria-hidden="true"
+                    />
                   )}
                   <span className="truncate">{contextChip.label}</span>
                   <button
@@ -716,6 +1058,10 @@ export function AssistantWorkspace({
                 <Send className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+
+            <p className="mt-1.5 text-center text-[11.5px] leading-[1.35] text-[var(--ws-ink-muted)]">
+              Jawaban dapat keliru, periksa sumbernya.
+            </p>
           </form>
         </section>
 
