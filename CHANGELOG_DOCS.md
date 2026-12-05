@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 20:48 WIB] — `docs/figcraft-frame-map.md` (v1.1 → v1.2)
+- **Pelaku:** AI Agent (T5 UI Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui status Frame `02`, `03`, `04`, `05`, `19`, `23`, `24`, `25`, dan `26` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) menjadi **Dibangun (T5)** (`CompareWorkspace` di `/bandingkan` dan `ComparisonDiffView` di `/bandingkan` + `/bandingkan/[id]`), serta mencatat bahwa `/regulasi/[...frbr]` tidak menyimpulkan pasangan versi dari hasil pencarian Pasal.id.
+- **Alasan:** Menyelaraskan peta frame dengan implementasi alur penuh Bandingkan versi (input, tinjau teks, diff berdampingan/terpadu, pemulihan error per sisi, dan simpan pasca-login).
+
 ### [2026-12-05 19:56 WIB] — `docs/figcraft-frame-map.md` (v1.0 → v1.1)
 - **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Menyelaraskan route usulan pada matriks [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dengan kontrak inventaris T1 (`/regulasi`, `/bandingkan/tinjau`, `/bandingkan/[id]`, `/bandingkan?mode=tempel`, `/regulasi/[...frbr]/pasal/[nomor]`, `?tampilan=graf`, `/diskusi`, `/masukan/baru`, `/surat`, `/koleksi/[id]`) sambil menandai shell placeholder T3 (`/bandingkan`, `/asisten`).
