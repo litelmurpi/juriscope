@@ -335,6 +335,7 @@ export function OfficialArticleWorkspace({
               key={tab.key}
               type="button"
               role="tab"
+              aria-label={tab.label}
               aria-selected={selected}
               onClick={() => setRightTab(tab.key)}
               className={`ws-interactive flex min-h-[38px] items-center justify-center gap-1.5 rounded-[8px] px-2 text-center text-[12px] font-semibold ${

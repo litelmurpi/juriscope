@@ -170,12 +170,12 @@ const CNL_CSS = `
 .cnl-root{--cnl-bg:var(--cnl-day,#f7f7f7);--cnl-ink:#121212;--cnl-mute:#5e5e5e;--cnl-faint:#898989;--cnl-line:rgba(18,18,18,.1);--cnl-soft:#ebebeb;--cnl-card:#fff;--cnl-card-ink:#161616;--cnl-card-mute:#6a6a6a;--cnl-card-line:rgba(0,0,0,.08);--cnl-card-soft:#f1f1f1;--cnl-dark:#0b0b0b;--cnl-serif:var(--font-serif),Georgia,serif;--cnl-sans:var(--font-sans),system-ui,sans-serif;--cnl-mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;--cnl-in:24px;--cnl-r:14px;--cnl-sp:1;--cnl-ease:cubic-bezier(.22,1,.36,1);position:relative;background:var(--cnl-bg);color:var(--cnl-ink);font-family:var(--cnl-sans);font-size:15px;line-height:1.5;overflow-x:clip;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;isolation:isolate}
 .cnl-root[data-scheme=dark],:where(.dark) .cnl-root[data-scheme=auto]{--cnl-bg:var(--cnl-night-bg,#0d0d0d);--cnl-ink:#eeeeee;--cnl-mute:#a6a6a6;--cnl-faint:#7f7f7f;--cnl-line:rgba(255,255,255,.1);--cnl-soft:#1f1f1f;--cnl-card:#171717;--cnl-card-ink:#efefef;--cnl-card-mute:#a4a4a4;--cnl-card-line:rgba(255,255,255,.08);--cnl-card-soft:#222222;color-scheme:dark}
 .cnl-root :where(*,*::before,*::after){box-sizing:border-box}
-.cnl-root :where(h1,h2,h3,p,ol,ul,figure,blockquote){margin:0;padding:0}
-.cnl-root :where(ol,ul){list-style:none}
-.cnl-root :where(a){color:inherit;text-decoration:none}
-.cnl-root :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
-.cnl-root :where(input,select,textarea){font:inherit;color:inherit}
-.cnl-root :where(a,button,input,textarea,label,[tabindex]):focus-visible{outline:2px solid var(--cnl-agent);outline-offset:3px;border-radius:8px}
+.cnl-root :where(h1,h2,h3,p,ol,ul,figure,blockquote):not(.ws-embedded *){margin:0;padding:0}
+.cnl-root :where(ol,ul):not(.ws-embedded *){list-style:none}
+.cnl-root :where(a):not(.ws-embedded *){color:inherit;text-decoration:none}
+.cnl-root :where(button):not(.ws-embedded *){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
+.cnl-root :where(input,select,textarea):not(.ws-embedded *){font:inherit;color:inherit}
+.cnl-root :where(a,button,input,textarea,label,[tabindex]):not(.ws-embedded *):focus-visible{outline:2px solid var(--cnl-agent);outline-offset:3px;border-radius:8px}
 .cnl-root [data-sec]{scroll-margin-top:68px}
 .cnl-svg{display:block;max-width:none;flex:none}
 .cnl-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

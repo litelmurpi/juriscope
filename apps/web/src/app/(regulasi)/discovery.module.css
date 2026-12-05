@@ -15,8 +15,8 @@
   overflow-wrap: anywhere;
 }
 
-.page h2 { margin: 0 0 14px; font: 400 clamp(24px, 4vw, 36px)/1.14 var(--cnl-serif); }
-.page p, .details dt { color: var(--cnl-mute); }
+.page h2:not(.ws-embedded *) { margin: 0 0 14px; font: 400 clamp(24px, 4vw, 36px)/1.14 var(--cnl-serif); }
+.page p:not(.ws-embedded *), .details dt { color: var(--cnl-mute); }
 
 .result:hover { background: var(--cnl-soft); }
 
