@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { GlassInputWrapper, SignInPage, type Testimonial } from "@/components/ui/sign-in";
 import { signIn, signInDemo, signUp } from "@/lib/auth-client";
+import { DEFAULT_CALLBACK_URL } from "./callback-url";
 
 type Action = "email" | "google" | "demo";
 type AuthError = { code?: string; message?: string; status?: number };
@@ -79,7 +80,9 @@ export function AuthForm({ mode, callbackURL }: {
   const submitting = useRef(false);
 
   const otherPage = register ? "/masuk" : "/daftar";
-  const otherHref = callbackURL === "/" ? otherPage : `${otherPage}?${new URLSearchParams({ callbackURL })}`;
+  const otherHref = callbackURL === DEFAULT_CALLBACK_URL
+    ? otherPage
+    : `${otherPage}?${new URLSearchParams({ callbackURL })}`;
 
   async function run(action: Action, request: () => Promise<AuthResult>) {
     if (submitting.current) return;
