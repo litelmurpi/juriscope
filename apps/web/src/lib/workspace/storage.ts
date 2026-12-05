@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { chatMessages, chatSessions, collectionItems, comments, comparisons, uploads } from "@/db/schema";
 import { type ChatMessage, type ChatSession, type CollectionItem, type Comment, type Comparison, type Upload } from "./contract";
@@ -8,6 +9,14 @@ export const ownedComparison = (id: string, ownerId: string) =>
   and(eq(comparisons.id, id), eq(comparisons.ownerId, ownerId));
 export const ownedUpload = (id: string, ownerId: string) =>
   and(eq(uploads.id, id), eq(uploads.ownerId, ownerId));
+
+export function workspaceRecordId(ownerId: string, kind: "comparison" | "upload", requestId?: string) {
+  if (!requestId) return randomUUID();
+
+  // Scope client retry keys to an account so they cannot probe IDs from another account.
+  const hex = createHash("sha256").update(ownerId + ":" + kind + ":" + requestId.toLowerCase()).digest("hex");
+  return [hex.slice(0, 8), hex.slice(8, 12), "8" + hex.slice(13, 16), "8" + hex.slice(17, 20), hex.slice(20, 32)].join("-");
+}
 
 export const comparisonHref = (id: string) => "/bandingkan/" + id;
 export const uploadHref = (id: string) => "/bandingkan?upload=" + id;

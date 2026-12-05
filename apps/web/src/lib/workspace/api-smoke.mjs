@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Document, Page, Text, renderToBuffer } from "@react-pdf/renderer";
 import { createElement } from "react";
@@ -20,6 +20,7 @@ async function call(path, status, { method = "GET", cookie, json, form } = {}) {
 
 const oldText = "Pasal 4\nPenyedia wajib melapor.";
 const newText = "Pasal 4\nPenyedia dapat melapor.";
+const multipartText = (text) => text.replaceAll("\n", "\r\n");
 const analyze = "/api/sandbox/analyze";
 const { body: analysis } = await call(analyze, 200, { method: "POST", json: { oldText, newText } });
 assert.equal(analysis.noChanges, false);
@@ -32,7 +33,7 @@ const oversized = new FormData();
 oversized.set("oldText", oldText);
 oversized.set("newFile", new Blob([new Uint8Array(4 * 1024 * 1024 + 1)], { type: "application/pdf" }), "too-large.pdf");
 assert.deepEqual((await call(analyze, 413, { method: "POST", form: oversized })).body, {
-  code: "file_too_large", side: "new", oldText,
+  code: "file_too_large", side: "new", oldText: multipartText(oldText),
 });
 
 const pdf = await renderToBuffer(createElement(Document, null,
@@ -43,7 +44,7 @@ extracted.set("oldFile", new Blob([pdf], { type: "application/pdf" }), "version.
 extracted.set("newText", newText);
 const { body: pdfResult } = await call(analyze, 200, { method: "POST", form: extracted });
 assert.match(pdfResult.oldText, /Penyedia wajib melapor/);
-assert.equal(pdfResult.newText, newText);
+assert.equal(pdfResult.newText, multipartText(newText));
 
 for (const [form, code, status] of [
   [new FormData(), "unsupported_format", 415],
@@ -53,7 +54,7 @@ for (const [form, code, status] of [
     await renderToBuffer(createElement(Document, null, createElement(Page, null)));
   form.set("newFile", new Blob([bytes], { type: "application/pdf" }), "version.pdf");
   form.set("oldText", oldText);
-  assert.deepEqual((await call(analyze, status, { method: "POST", form })).body, { code, side: "new", oldText });
+  assert.deepEqual((await call(analyze, status, { method: "POST", form })).body, { code, side: "new", oldText: multipartText(oldText) });
 }
 assert.equal((await call(analyze, 422, { method: "POST", json: { oldText: "a".repeat(50_001), newText } })).body.code, "text_too_long");
 assert.equal((await call(analyze, 422, { method: "POST", json: { oldText: "", newText } })).body.code, "empty_input");
@@ -89,11 +90,12 @@ if (noStorage) {
   assert.deepEqual((await call(summaryPath, 200, { cookie: cookieA })).body, emptySummary);
   assert.deepEqual((await call("/api/activity", 200, { cookie: cookieA })).body, { items: [] });
 
-  const id = randomUUID();
-  const input = { id, title: "Perbandingan Pasal 4", source: "paste", oldLabel: "Lama", newLabel: "Baru", oldText, newText };
+  const requestId = randomUUID();
+  const input = { id: requestId, title: "Perbandingan Pasal 4", source: "paste", oldLabel: "Lama", newLabel: "Baru", oldText, newText };
   const save = () => call("/api/comparisons", 201, { method: "POST", cookie: cookieA, json: input });
   const [first, second] = await Promise.all([save(), save()]);
-  assert.equal(first.body.comparison.id, id);
+  const id = first.body.comparison.id;
+  assert.notEqual(id, requestId);
   assert.deepEqual(first.body, second.body);
   assert.equal(first.body.comparison.stats.riskCount, 1);
   const comparisonPath = "/api/comparisons/" + id;
@@ -133,7 +135,6 @@ if (noStorage) {
 
   for (const [path, method, json] of [
     [comparisonPath, "GET"], [comparisonPath, "PATCH", renamed], [comparisonPath, "DELETE"],
-    ["/api/comparisons", "POST", input],
     ["/api/collection/" + saved.id, "DELETE"], ["/api/collection", "POST", collectionInput],
     [uploadPath, "GET"], [chatPath, "GET"], ["/api/chat/sessions", "POST", chatInput],
   ]) {
@@ -141,6 +142,8 @@ if (noStorage) {
     assert.deepEqual((await call(path, 401, { method, json })).body, { code: "auth_required" });
   }
   assert.deepEqual((await call("/api/collection", 200, { cookie: cookieB })).body, { items: [] });
+  const savedByB = await call("/api/comparisons", 201, { method: "POST", cookie: cookieB, json: input });
+  assert.notEqual(savedByB.body.comparison.id, id);
   for (const path of [summaryPath, "/api/activity"]) {
     assert.deepEqual((await call(path, 401)).body, { code: "auth_required" });
   }

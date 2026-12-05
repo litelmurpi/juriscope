@@ -1,10 +1,9 @@
-﻿import { randomUUID } from "node:crypto";
 import { desc, eq, sql } from "drizzle-orm";
 import { collectionItems, comparisons } from "@/db/schema";
 import { analyzeComparison } from "@/lib/workspace/analysis";
 import { comparisonCreateRequestSchema, type ComparisonDetailResponse, type ComparisonListResponse } from "@/lib/workspace/contract";
 import { parseJson, withUser, workspaceError, workspaceJson } from "@/lib/workspace/http";
-import { comparisonHref, ownedComparison, serializeComparison } from "@/lib/workspace/storage";
+import { comparisonHref, ownedComparison, serializeComparison, workspaceRecordId } from "@/lib/workspace/storage";
 
 export function GET(request: Request) {
   return withUser(request, async (db, ownerId) => {
@@ -19,7 +18,7 @@ export function POST(request: Request) {
     const input = await parseJson(request, comparisonCreateRequestSchema);
     if (input instanceof Response) return input;
 
-    const id = input.id ?? randomUUID();
+    const id = workspaceRecordId(ownerId, "comparison", input.id);
     const { title, source, oldLabel, newLabel, oldText, newText, regulationRef } = input;
     const analysis = analyzeComparison(oldText, newText);
 

@@ -76,7 +76,7 @@ const comparisonInputSchema = z.object({
   regulationRef: regulationRefSchema.optional(),
 }).strict();
 export const comparisonCreateRequestSchema = comparisonInputSchema.extend({
-  // Client IDs let a retried save return the same comparison.
+  // Optional client retry key. Use the response ID to open the saved comparison.
   id: idSchema.optional(),
   stats: comparisonStatsSchema.optional(),
 }).refine(({ source, regulationRef }) => (source === "regulation") === Boolean(regulationRef));
@@ -120,6 +120,7 @@ export const collectionListResponseSchema = z.object({ items: z.array(collection
 export const deleteResponseSchema = z.object({ success: z.literal(true) });
 
 export const uploadCreateRequestSchema = z.object({
+  // Optional client retry key. Use the response ID to open the saved upload.
   id: idSchema.optional(),
   filename: z.string().trim().min(1).max(255).regex(/^[^/\\\u0000-\u001f\u007f]+$/),
   sizeBytes: z.number().int().positive().max(MAX_PDF_BYTES),
