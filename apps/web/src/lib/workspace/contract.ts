@@ -1,0 +1,207 @@
+﻿import { z } from "zod";
+
+export const MAX_PDF_BYTES = 4 * 1024 * 1024;
+export const MAX_TEXT_LENGTH = 50_000;
+
+export const idSchema = z.string().uuid();
+const timestampSchema = z.string().datetime();
+const titleSchema = z.string().trim().min(1).max(200);
+const labelSchema = z.string().trim().min(1).max(200);
+export const documentTextSchema = z.string().max(MAX_TEXT_LENGTH).refine((text) => text.trim().length > 0);
+export const localHrefSchema = z.string().max(2048).regex(/^\/(?!\/)[^\\\u0000-\u0020\u007f]*$/);
+export const frbrSchema = z.string().max(512).regex(/^\/[\p{L}\p{N}._~-]+(?:\/[\p{L}\p{N}._~-]+)+$/u)
+  .refine((value) => !value.split("/").some((part) => part === "." || part === ".."));
+const regulationRefSchema = z.union([frbrSchema, z.string().max(512).regex(/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/u)]);
+
+export const sandboxErrorCodeSchema = z.enum([
+  "file_too_large", "unsupported_format", "scanned_or_empty_pdf", "text_too_long", "empty_input",
+]);
+export const workspaceErrorCodeSchema = z.enum([
+  ...sandboxErrorCodeSchema.options,
+  "invalid_request", "auth_required", "not_found", "storage_unavailable", "internal_error",
+]);
+export const workspaceErrorSchema = z.object({
+  code: workspaceErrorCodeSchema,
+  side: z.enum(["old", "new"]).optional(),
+  oldText: documentTextSchema.optional(),
+  newText: documentTextSchema.optional(),
+});
+
+export const diffSegmentSchema = z.object({ type: z.enum(["equal", "add", "del"]), value: z.string() });
+export const riskFlagSchema = z.object({
+  code: z.enum(["MODAL_SHIFT", "AMBIGUOUS_PHRASE", "SANCTION_CHANGE"]),
+  severity: z.enum(["low", "medium", "high"]),
+  message: z.string(),
+});
+export const comparisonStatsSchema = z.object({
+  changedUnits: z.number().int().nonnegative(),
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  riskCount: z.number().int().nonnegative(),
+});
+export const analysisUnitSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  chapterLabel: z.string().nullable(),
+  changeType: z.enum(["unchanged", "modified", "added", "removed"]),
+  oldText: z.string(),
+  newText: z.string(),
+  segments: z.array(diffSegmentSchema),
+  risks: z.array(riskFlagSchema),
+});
+export const sandboxAnalyzeRequestSchema = z.object({ oldText: z.string(), newText: z.string() }).strict();
+const pdfFileSchema = z.custom<File>((value) => typeof File !== "undefined" && value instanceof File);
+export const sandboxMultipartRequestSchema = z.object({
+  oldText: z.string().optional(),
+  newText: z.string().optional(),
+  oldFile: pdfFileSchema.optional(),
+  newFile: pdfFileSchema.optional(),
+}).strict().refine(({ oldText, newText, oldFile, newFile }) =>
+  !(oldFile && oldText !== undefined) && !(newFile && newText !== undefined));
+export const sandboxAnalyzeResponseSchema = z.object({
+  oldText: documentTextSchema,
+  newText: documentTextSchema,
+  noChanges: z.boolean(),
+  stats: comparisonStatsSchema,
+  units: z.array(analysisUnitSchema),
+});
+
+export const comparisonSourceSchema = z.enum(["paste", "pdf", "regulation"]);
+const comparisonInputSchema = z.object({
+  title: titleSchema,
+  source: comparisonSourceSchema,
+  oldLabel: labelSchema,
+  newLabel: labelSchema,
+  oldText: documentTextSchema,
+  newText: documentTextSchema,
+  regulationRef: regulationRefSchema.optional(),
+}).strict().refine(({ source, regulationRef }) => (source === "regulation") === Boolean(regulationRef));
+export const comparisonCreateRequestSchema = comparisonInputSchema.innerType().extend({
+  // Client IDs let a retried save return the same comparison.
+  id: idSchema.optional(),
+}).refine(({ source, regulationRef }) => (source === "regulation") === Boolean(regulationRef));
+export const comparisonUpdateRequestSchema = z.object({
+  title: titleSchema.optional(),
+  oldLabel: labelSchema.optional(),
+  newLabel: labelSchema.optional(),
+}).strict().refine((input) => Object.keys(input).length > 0);
+export const comparisonSchema = comparisonInputSchema.innerType().extend({
+  id: idSchema,
+  stats: comparisonStatsSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export const comparisonListResponseSchema = z.object({ items: z.array(comparisonSchema) });
+export const comparisonDetailResponseSchema = z.object({ comparison: comparisonSchema, analysis: sandboxAnalyzeResponseSchema });
+
+export const collectionKindSchema = z.enum(["regulation", "document", "comparison", "saved_result"]);
+const collectionLabels = { title: titleSchema, subtitle: z.string().trim().max(300).optional() };
+export const collectionTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("regulation"), frbr: frbrSchema, ...collectionLabels }).strict(),
+  z.object({ kind: z.literal("document"), refId: idSchema, ...collectionLabels }).strict(),
+  z.object({ kind: z.literal("comparison"), refId: idSchema, ...collectionLabels }).strict(),
+  z.object({ kind: z.literal("saved_result"), refId: idSchema, ...collectionLabels }).strict(),
+]);
+export const collectionCreateRequestSchema = collectionTargetSchema;
+export const collectionItemSchema = z.object({
+  id: idSchema,
+  kind: collectionKindSchema,
+  refId: idSchema.optional(),
+  frbr: frbrSchema.optional(),
+  ...collectionLabels,
+  href: localHrefSchema,
+  createdAt: timestampSchema,
+}).refine(({ kind, refId, frbr }) => kind === "regulation" ? !!frbr && !refId : !!refId && !frbr);
+export const collectionQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  kind: collectionKindSchema.optional(),
+});
+export const collectionListResponseSchema = z.object({ items: z.array(collectionItemSchema) });
+export const deleteResponseSchema = z.object({ success: z.literal(true) });
+
+export const uploadCreateRequestSchema = z.object({
+  id: idSchema.optional(),
+  filename: z.string().trim().min(1).max(255).regex(/^[^/\\\u0000-\u001f\u007f]+$/),
+  sizeBytes: z.number().int().positive().max(MAX_PDF_BYTES),
+  extractedText: documentTextSchema,
+}).strict();
+export const uploadSchema = uploadCreateRequestSchema.extend({ id: idSchema, createdAt: timestampSchema });
+
+export const commentStatusSchema = z.enum(["draft", "published"]);
+export const commentStanceSchema = z.enum(["support", "oppose", "suggestion"]);
+export const commentSchema = z.object({
+  id: idSchema,
+  articleId: z.string().min(1).max(512),
+  href: localHrefSchema,
+  authorName: z.string(),
+  stance: commentStanceSchema,
+  body: z.string().min(10).max(1500),
+  proposedText: z.string().max(1500).optional(),
+  upvotes: z.number().int().nonnegative(),
+  status: commentStatusSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+  publishedAt: timestampSchema.nullable(),
+});
+export const commentVoteSchema = z.object({ id: idSchema, commentId: idSchema, userId: idSchema, createdAt: timestampSchema });
+export const activityResponseSchema = z.object({ items: z.array(commentSchema) });
+
+export const chatContextSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("article"), href: localHrefSchema, articleId: z.string().min(1).max(512) }).strict(),
+  z.object({ kind: z.literal("comparison"), comparisonId: idSchema, unitId: z.string().min(1).max(512).optional() }).strict(),
+]);
+export const chatCreateRequestSchema = z.object({ title: titleSchema, context: chatContextSchema }).strict();
+export const chatSessionSchema = chatCreateRequestSchema.extend({
+  id: idSchema,
+  ownerId: idSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export const chatMessageSchema = z.object({
+  id: idSchema,
+  sessionId: idSchema,
+  ownerId: idSchema,
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+  createdAt: timestampSchema,
+});
+export const chatDetailResponseSchema = z.object({ session: chatSessionSchema, messages: z.array(chatMessageSchema) });
+export const workspaceSummaryResponseSchema = z.object({
+  lastComparison: z.object({
+    ...comparisonSchema.omit({ oldText: true, newText: true }).shape,
+    preview: z.array(diffSegmentSchema),
+  }).nullable(),
+  collectionCount: z.number().int().nonnegative(),
+  recentCollection: z.array(collectionItemSchema),
+  recentActivity: z.array(commentSchema),
+  lastChat: chatSessionSchema.pick({ id: true, title: true }).nullable(),
+});
+
+export type WorkspaceErrorCode = z.infer<typeof workspaceErrorCodeSchema>;
+export type WorkspaceError = z.infer<typeof workspaceErrorSchema>;
+export type SandboxAnalyzeRequest = z.infer<typeof sandboxAnalyzeRequestSchema>;
+export type SandboxAnalyzeResponse = z.infer<typeof sandboxAnalyzeResponseSchema>;
+export type AnalysisUnit = z.infer<typeof analysisUnitSchema>;
+export type ComparisonStats = z.infer<typeof comparisonStatsSchema>;
+export type ComparisonSource = z.infer<typeof comparisonSourceSchema>;
+export type ComparisonCreateRequest = z.infer<typeof comparisonCreateRequestSchema>;
+export type ComparisonUpdateRequest = z.infer<typeof comparisonUpdateRequestSchema>;
+export type Comparison = z.infer<typeof comparisonSchema>;
+export type ComparisonListResponse = z.infer<typeof comparisonListResponseSchema>;
+export type ComparisonDetailResponse = z.infer<typeof comparisonDetailResponseSchema>;
+export type CollectionKind = z.infer<typeof collectionKindSchema>;
+export type CollectionCreateRequest = z.infer<typeof collectionCreateRequestSchema>;
+export type CollectionItem = z.infer<typeof collectionItemSchema>;
+export type CollectionQuery = z.infer<typeof collectionQuerySchema>;
+export type CollectionListResponse = z.infer<typeof collectionListResponseSchema>;
+export type UploadCreateRequest = z.infer<typeof uploadCreateRequestSchema>;
+export type Upload = z.infer<typeof uploadSchema>;
+export type Comment = z.infer<typeof commentSchema>;
+export type CommentVote = z.infer<typeof commentVoteSchema>;
+export type ActivityResponse = z.infer<typeof activityResponseSchema>;
+export type ChatContext = z.infer<typeof chatContextSchema>;
+export type ChatCreateRequest = z.infer<typeof chatCreateRequestSchema>;
+export type ChatSession = z.infer<typeof chatSessionSchema>;
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+export type ChatDetailResponse = z.infer<typeof chatDetailResponseSchema>;
+export type WorkspaceSummaryResponse = z.infer<typeof workspaceSummaryResponseSchema>;
