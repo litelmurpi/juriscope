@@ -790,6 +790,15 @@
   outline: none;
 }
 
+.ws-composer-box:focus-within {
+  border-color: var(--ws-ink);
+  box-shadow: 0 0 0 1px var(--ws-ink);
+}
+
+.ws-composer-box textarea:focus-visible {
+  outline: none;
+}
+
 .ws-serif {
   font-family: var(--font-serif), Georgia, serif;
 }

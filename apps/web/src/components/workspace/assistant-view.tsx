@@ -521,11 +521,13 @@ export function AssistantWorkspace({
 
           {/* Scrollable upper/message region */}
           {isNewChat ? (
-            <div className="order-1 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain px-4 py-5 lg:flex-none lg:overflow-visible lg:px-8 lg:py-0">
-              <JuriscopeAvatar size="lg" />
-              <h2 className="ws-serif mt-3.5 text-center text-[24px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[28px]">
-                Asisten Juriscope
-              </h2>
+            <div className="order-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-4 lg:flex-none lg:overflow-visible lg:px-8 lg:py-0">
+              <div className="my-auto flex flex-col items-center">
+                <JuriscopeAvatar size="lg" />
+                <h2 className="ws-serif mt-3.5 text-center text-[24px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[28px]">
+                  Asisten Juriscope
+                </h2>
+              </div>
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
@@ -632,7 +634,7 @@ export function AssistantWorkspace({
           {isNewChat ? (
             <div
               aria-label="Contoh pertanyaan hukum"
-              className="order-2 max-h-[132px] shrink-0 overflow-y-auto px-4 pb-2.5 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:overflow-visible lg:px-8 lg:pb-0"
+              className="order-2 max-h-[144px] shrink-0 overflow-y-auto px-3 pb-2.5 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:overflow-visible lg:px-8 lg:pb-0"
             >
               <div className="flex flex-wrap justify-start gap-2 lg:justify-center">
                 {ASSISTANT_STARTER_PROMPTS.map((prompt) => (
@@ -641,13 +643,13 @@ export function AssistantWorkspace({
                     type="button"
                     disabled={sending}
                     onClick={() => void runMockTurn(prompt.label, 1, true)}
-                    className="ws-interactive inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5 py-1.5 text-left text-[12.5px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)] hover:bg-[var(--ws-surface)]"
+                    className="ws-interactive inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3.5 py-2 text-left text-[12.5px] font-medium leading-[1.35] text-[var(--ws-ink)] hover:border-[var(--ws-ink)] hover:bg-[var(--ws-surface)] lg:rounded-full lg:py-1.5"
                   >
                     <MessageSquare
                       className="h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]"
                       aria-hidden="true"
                     />
-                    <span className="truncate">{prompt.label}</span>
+                    <span className="whitespace-normal">{prompt.label}</span>
                   </button>
                 ))}
               </div>
@@ -686,7 +688,7 @@ export function AssistantWorkspace({
             ) : null}
 
             <div
-              className={`flex items-end gap-2 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] pl-3.5 pr-1.5 py-1.5 focus-within:border-[var(--ws-ink)] focus-within:ring-1 focus-within:ring-[var(--ws-ink)] ${
+              className={`ws-composer-box flex items-end gap-2 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] py-1.5 pl-3.5 pr-1.5 ${
                 isNewChat ? "lg:p-2 lg:pl-4" : ""
               }`}
             >
