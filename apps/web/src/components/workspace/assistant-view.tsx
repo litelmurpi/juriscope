@@ -734,11 +734,9 @@ export function AssistantWorkspace({
                 <input
                   type="checkbox"
                   checked={simulateNextError}
-                  onChange={(event) => {
-                    setSimulateNextError(event.target.checked);
-                    setDevPopoverOpen(false);
-                  }}
-                  className="custom-checkbox"
+                  onChange={(event) => setSimulateNextError(event.target.checked)}
+                  className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--ws-ink)]"
+                  style={{ appearance: "auto" }}
                 />
                 <span>Simulasi gagal pada kirim berikutnya</span>
               </label>
