@@ -38,8 +38,8 @@ const PASSWORD_RULE = "Kata sandi harus terdiri dari 8 sampai 128 karakter.";
 
 function formatAuthError(error: AuthError, action: Action, register: boolean): string {
   if (error.status === 429) return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
-  if (error.status === 503) return "Layanan autentikasi belum tersedia saat ini. Coba lagi nanti.";
   if (action === "demo") return "Akses cepat Juri belum bisa dibuka saat ini. Coba lagi nanti.";
+  if (error.status === 503) return "Layanan autentikasi belum tersedia saat ini. Coba lagi nanti.";
   if (action === "google") {
     const msg = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
     if (error.status === 400 || error.status === 404 || msg.includes("provider")) {

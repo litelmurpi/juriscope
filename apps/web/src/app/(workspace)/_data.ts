@@ -53,7 +53,7 @@ async function readWorkspaceUser(): Promise<WorkspaceUser | null> {
   const isDemo = Boolean(session.user.isDemo);
   return {
     id: session.user.id,
-    name: session.user.name || "Pengguna Juriscope",
+    name: isDemo ? session.user.email : session.user.name || "Pengguna Juriscope",
     accountLabel: isDemo ? "Sesi penguji" : "Akun pribadi",
     isDemo,
   };

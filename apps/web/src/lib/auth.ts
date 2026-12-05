@@ -1,14 +1,12 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthEndpoint, createAuthMiddleware, formCsrfMiddleware, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthEndpoint, createAuthMiddleware, formCsrfMiddleware } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db";
 
-// ponytail: custom /sign-in/demo plugin writes directly to users.is_demo so we avoid an extra is_anonymous column and client plugin.
 const demoLogin = {
   id: "demo-login",
   endpoints: {
@@ -16,28 +14,20 @@ const demoLogin = {
       method: "POST",
       use: [formCsrfMiddleware],
     }, async (ctx) => {
-      const currentSession = await getSessionFromCtx(ctx, { disableRefresh: true });
-      if (currentSession?.user.isDemo) return ctx.json({ success: true });
-
+      const email = process.env.DEMO_LOGIN_EMAIL?.trim();
       const { internalAdapter } = ctx.context;
-      const user = await internalAdapter.createUser({
-        email: `${randomUUID()}@demo.juriscope.invalid`,
-        name: "Penguji Demo",
-        emailVerified: false,
-        isDemo: true,
-      }, { method: "anonymous" });
-
-      try {
-        const session = await internalAdapter.createSession(user.id);
-        if (!session) throw APIError.fromStatus("INTERNAL_SERVER_ERROR", {
-          message: "Sesi demo tidak dapat dibuat.",
-        });
-        await setSessionCookie(ctx, { session, user });
-        return ctx.json({ success: true });
-      } catch (error) {
-        await internalAdapter.deleteUser(user.id).catch(() => {});
-        throw error;
+      const account = email ? await internalAdapter.findUserByEmail(email) : null;
+      const user = account?.user;
+      if (!user || !("isDemo" in user) || user.isDemo !== true || !("role" in user) || user.role !== "citizen") {
+        throw APIError.fromStatus("SERVICE_UNAVAILABLE", { code: "demo_unavailable" });
       }
+
+      const session = await internalAdapter.createSession(user.id);
+      if (!session) throw APIError.fromStatus("INTERNAL_SERVER_ERROR", {
+        message: "Sesi demo tidak dapat dibuat.",
+      });
+      await setSessionCookie(ctx, { session, user });
+      return ctx.json({ success: true });
     }),
   },
 } satisfies BetterAuthPlugin;

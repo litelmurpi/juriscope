@@ -17,6 +17,10 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 22:47 WIB] — `PRD.md` (v1.6 → v1.7)
+- **Pelaku** Codex (T8)
+- **Perubahan dan alasan** FR-06.2 menetapkan satu akun penguji bersama yang sudah tersedia untuk akses satu klik, beserta konfigurasi server dan respons ketika akses tidak tersedia. Perubahan ini menyelaraskan PRD dengan alur penjurian yang memakai akun hasil seed lokal.
+
 ### [2026-12-05 22:02 WIB] — `docs/figcraft-frame-map.md` (v1.3 → v1.4)
 - **Pelaku:** AI Agent (T7b UI Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui status Frame `01`, `12`, `13`, dan `15` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) agar mencerminkan implementasi aktual: Frame `12` & `13` menggunakan tombol unduh langsung (`RdpuPdfButton` -> `/api/export/rdpu/pdf`, `FactCardPngButton` -> `/api/og/fact-card`) tanpa modal/halaman `/surat`; Frame `15` membuka langsung `/bandingkan/[id]` atau sumber item koleksi tanpa membuat route `/koleksi/[id]`; serta Frame `01` mencatat `/cari` aktif sementara indeks `/regulasi` belum dibangun.

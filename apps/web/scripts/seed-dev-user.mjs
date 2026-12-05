@@ -1,3 +1,5 @@
+import postgres from "postgres";
+
 async function seedDevUser() {
   const { NODE_ENV, DATABASE_URL, BETTER_AUTH_URL, DEV_SEED_EMAIL, DEV_SEED_PASSWORD } = process.env;
   if (NODE_ENV === "production") throw new Error("Seed is disabled in production.");
@@ -24,17 +26,25 @@ async function seedDevUser() {
     throw new Error("Failed to reach the local Better Auth server.");
   });
 
-  if (response.ok) {
-    console.log("Local login account created.");
-    return;
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    if (response.status !== 422 || !["USER_ALREADY_EXISTS", "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"].includes(data?.code)) {
+      throw new Error(`Better Auth sign-up failed (HTTP ${response.status}).`);
+    }
   }
 
-  const data = await response.json().catch(() => null);
-  if (response.status === 422 && ["USER_ALREADY_EXISTS", "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"].includes(data?.code)) {
-    console.log("Local login account already exists.");
-    return;
+  const sql = postgres(DATABASE_URL);
+  try {
+    const [user] = await sql`
+      UPDATE users SET is_demo = true
+      WHERE email = ${DEV_SEED_EMAIL.trim().toLowerCase()} AND role = 'citizen'
+      RETURNING id
+    `;
+    if (!user) throw new Error("Local tester account must have the citizen role.");
+  } finally {
+    await sql.end();
   }
-  throw new Error(`Better Auth sign-up failed (HTTP ${response.status}).`);
+  console.log("Local tester account is ready.");
 }
 
 seedDevUser().catch((error) => {

@@ -7,8 +7,8 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.6 (Final — Locked Sub-Stack, Drizzle + Better Auth & Schema Alignment) |
-| **Tanggal Pembaruan** | 4 Desember 2026 |
+| **Versi PRD** | v1.7 (Akun Penguji Bersama) |
+| **Tanggal Pembaruan** | 5 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(15 hari efektif)* |
 | **Tech Stack** | pnpm Monorepo + Next.js (App Router) + TypeScript + Tailwind CSS + Drizzle ORM + PostgreSQL (Neon) + Better Auth + Vercel |
 | **Tim** | 3 Orang |
@@ -98,7 +98,7 @@ Menyediakan ruang kerja web *Visual Legislative Diff* berbasis **Arsitektur Hybr
 
 ### FR-06: Partisipasi Publik *Inline* & Ekspor Dokumen Nyata
 - **FR-06.1:** Pengguna dapat membuka utas komentar pada setiap pasal, memilih sikap (`Dukung`, `Usul Revisi`, `Tolak`), mengisi komentar serta usulan redaksi alternatif, dan melakukan *upvote*.
-- **FR-06.2:** **Hybrid Auth untuk Partisipasi (`Better Auth`):** Membaca regulasi, melihat *diff*, simulasi persona AI, *Sandbox*, dan ekspor PDF/PNG tetap **100% tanpa login**. Aksi menulis komentar dan *upvote* memerlukan sesi login menggunakan **`Better Auth`** (tersedia pilihan **Login Nyata** via Google/Email serta tombol **"1-Klik Masuk sebagai Penguji (Demo)"** berpenanda `is_demo = true` agar dewan juri tidak terhambat saat evaluasi), disertai proteksi *1 akun = 1 vote* dan filter kata kasar/SARA/spam.
+- **FR-06.2:** **Hybrid Auth untuk Partisipasi (`Better Auth`):** Membaca regulasi, melihat *diff*, simulasi persona AI, *Sandbox*, dan ekspor PDF/PNG tetap **100% tanpa login**. Aksi menulis komentar dan *upvote* memerlukan sesi login melalui Google, email, atau tombol **Masuk cepat sebagai Juri**. Tombol tersebut membuka sesi pada satu akun penguji bersama yang sudah tersedia, ditandai `is_demo = true` dan dikonfigurasi lewat `DEMO_LOGIN_EMAIL` di server. Akun penguji memiliki hak akses warga. Jika akun belum tersedia atau konfigurasi kosong, endpoint mengembalikan HTTP 503 dengan kode `demo_unavailable`. Partisipasi memakai proteksi *1 akun = 1 vote* dan filter kata kasar/SARA/spam.
 - **FR-06.3:** **Klasterisasi Aspirasi Otomatis (`nlp-matcher`):** Mengelompokkan komentar warga yang memiliki kemiripan isu (berbasis TF-IDF + *Cosine Similarity*) menjadi ringkasan klaster topik pada tiap pasal tanpa membebani kuota Generative AI API.
 - **FR-06.4:** **Export Kertas Posisi RDPU (PDF):** Mengunduh dokumen PDF terformat rapi berisi ringkasan regulasi, daftar pasal prioritas, perbandingan teks *Before/After*, klaster masukan publik, dan usulan redaksi menggunakan **`@react-pdf/renderer`** (tanpa *headless browser*).
 - **FR-06.5:** **Shareable Fact-Card (PNG):** Mengunduh kartu gambar ringkas untuk 1 pasal tertentu yang menampilkan perbandingan singkat, tipografi resmi (`Newsreader` & `Instrument Sans`), dan tautan sumber resmi menggunakan **`next/og` (`ImageResponse`)**.

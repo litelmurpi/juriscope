@@ -62,7 +62,13 @@ assert.equal((await call(analyze, 422, { method: "POST", json: { oldText: "", ne
 console.log("Sandbox: 200 text/PDF/identical, 413 oversize, 415 unsupported, 422 scanned/empty/long");
 
 const summaryPath = "/api/workspace/summary";
-if (noStorage) {
+const demoPath = "/api/auth/sign-in/demo";
+if (process.argv.includes("--demo-unavailable")) {
+  const { body, response } = await call(demoPath, 503, { method: "POST", json: {} });
+  assert.equal(body.code, "demo_unavailable");
+  assert.equal(response.headers.get("set-cookie"), null);
+  console.log("Demo login unavailable: 503 and no session cookie");
+} else if (noStorage) {
   for (const path of [summaryPath, "/api/comparisons", "/api/collection", "/api/activity"]) {
     assert.deepEqual((await call(path, 503)).body, { code: "storage_unavailable" });
   }
@@ -83,9 +89,18 @@ if (noStorage) {
 
   const cookieA = await signUp("Pemilik Test");
   const cookieB = await signUp("Pengguna Lain");
-  const { response: demoResponse } = await call("/api/auth/sign-in/demo", 200, { method: "POST", json: {} });
-  const { body: demoSession } = await call("/api/auth/get-session", 200, { cookie: cookiesFrom(demoResponse) });
-  assert.equal(demoSession.user.isDemo, true);
+  const demoEmail = process.env.DEMO_LOGIN_EMAIL?.trim().toLowerCase();
+  assert(demoEmail, "Set DEMO_LOGIN_EMAIL to the seeded tester email");
+  const demoUsers = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { response } = await call(demoPath, 200, { method: "POST", json: {} });
+    const { body } = await call("/api/auth/get-session", 200, { cookie: cookiesFrom(response) });
+    assert.equal(body.user.email, demoEmail);
+    assert.equal(body.user.isDemo, true);
+    assert.equal(body.user.role, "citizen");
+    demoUsers.push(body.user.id);
+  }
+  assert.equal(demoUsers[0], demoUsers[1]);
 
   const emptySummary = { lastComparison: null, lastChat: null, collectionCount: 0, recentCollection: [], recentActivity: [] };
   assert.deepEqual((await call(summaryPath, 200, { cookie: cookieA })).body, emptySummary);
