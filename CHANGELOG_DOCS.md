@@ -17,10 +17,19 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 21:15 WIB] — `CHANGELOG_DOCS.md` dan `PRD.md` (v1.6, integrasi T5–T6)
+- **Pelaku:** Codex (T7a Integrasi)
+- **Perubahan dan alasan:** Menggabungkan catatan T5 dan T6 menurut waktu agar riwayat alur perbandingan dan kontrak partisipasi tetap tercatat di branch integrasi.
+
 ### [2026-12-05 20:48 WIB] — `docs/figcraft-frame-map.md` (v1.1 → v1.2)
 - **Pelaku:** AI Agent (T5 UI Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui status Frame `02`, `03`, `04`, `05`, `19`, `23`, `24`, `25`, dan `26` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) menjadi **Dibangun (T5)** (`CompareWorkspace` di `/bandingkan` dan `ComparisonDiffView` di `/bandingkan` + `/bandingkan/[id]`), serta mencatat bahwa `/regulasi/[...frbr]` tidak menyimpulkan pasangan versi dari hasil pencarian Pasal.id.
 - **Alasan:** Menyelaraskan peta frame dengan implementasi alur penuh Bandingkan versi (input, tinjau teks, diff berdampingan/terpadu, pemulihan error per sisi, dan simpan pasca-login).
+
+### [2026-12-05 20:46 WIB] — `PRD.md` (v1.6, Bagian 6–7)
+- **Pelaku:** Codex (T6 Backend)
+- **Perubahan:** Mencatat identitas pasal resmi, transisi draf dan penerbitan, batas pembuatan draf, klaster TF-IDF, penyimpanan sitasi asisten, cache persona, dan kontrak data Surat Masukan.
+- **Alasan:** Menyelaraskan integrasi frontend dengan API dan migrasi PostgreSQL yang digunakan.
 
 ### [2026-12-05 19:56 WIB] — `docs/figcraft-frame-map.md` (v1.0 → v1.1)
 - **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)

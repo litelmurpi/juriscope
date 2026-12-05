@@ -2,7 +2,7 @@
 
 import { getDb } from "@/db";
 import { getAuth } from "@/lib/auth";
-import { type ZodType } from "zod";
+import { type ZodType, type ZodTypeDef } from "zod";
 import { type WorkspaceError, type WorkspaceErrorCode } from "./contract";
 
 export function workspaceJson<T>(body: T, status = 200) {
@@ -37,7 +37,7 @@ export async function withUser(
   }
 }
 
-export async function parseJson<T>(request: Request, schema: ZodType<T>) {
+export async function parseJson<T>(request: Request, schema: ZodType<T, ZodTypeDef, unknown>) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return workspaceError("invalid_request", 400);
   }

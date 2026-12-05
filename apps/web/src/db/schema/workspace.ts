@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import type { ChatContext, ComparisonStats } from "@/lib/workspace/contract";
+import type { CachedAiExplanation, ChatAnswerMetadata, ChatContext, ComparisonStats } from "@/lib/workspace/contract";
 import { users } from "./auth";
 
 export const comparisonSource = pgEnum("comparison_source", ["paste", "pdf", "regulation"]);
@@ -88,10 +88,13 @@ export const comments = pgTable("comments", {
   createdAt: created(),
   updatedAt: updated(),
   publishedAt: timestamp("published_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (t) => [
   index("comments_owner_updated_idx").on(t.ownerId, t.updatedAt.desc()),
+  index("comments_owner_created_idx").on(t.ownerId, t.createdAt.desc()),
   index("comments_article_status_idx").on(t.articleId, t.status),
   check("comments_published_at_check", sql`(${t.status} = 'published') = (${t.publishedAt} is not null)`),
+  check("comments_deleted_draft_check", sql`${t.deletedAt} is null or (${t.status} = 'draft' and ${t.body} = '' and ${t.proposedText} is null and ${t.authorName} = '')`),
 ]);
 
 export const commentVotes = pgTable("comment_votes", {
@@ -122,6 +125,7 @@ export const chatMessages = pgTable("chat_messages", {
   sessionId: uuid("session_id").notNull(),
   role: chatMessageRole("role").notNull(),
   content: text("content").notNull(),
+  answer: jsonb("answer").$type<ChatAnswerMetadata>(),
   createdAt: created(),
 }, (t) => [
   index("chat_messages_owner_session_created_idx").on(t.ownerId, t.sessionId, t.createdAt),
@@ -131,3 +135,11 @@ export const chatMessages = pgTable("chat_messages", {
     foreignColumns: [chatSessions.ownerId, chatSessions.id],
   }).onDelete("cascade"),
 ]);
+
+export const aiAnalyses = pgTable("ai_analyses", {
+  articleId: text("article_id").notNull(),
+  persona: text("persona").notNull(),
+  contextHash: text("context_hash").notNull(),
+  structuredExplanation: jsonb("structured_explanation").$type<CachedAiExplanation>().notNull(),
+  cachedAt: timestamp("cached_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique("ai_analyses_article_persona_unique").on(t.articleId, t.persona)]);

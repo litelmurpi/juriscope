@@ -18,6 +18,7 @@ export const sandboxErrorCodeSchema = z.enum([
 export const workspaceErrorCodeSchema = z.enum([
   ...sandboxErrorCodeSchema.options,
   "invalid_request", "auth_required", "not_found", "storage_unavailable", "internal_error",
+  "prohibited_content", "rate_limited", "source_unavailable",
 ]);
 export const workspaceErrorSchema = z.object({
   code: workspaceErrorCodeSchema,
@@ -147,16 +148,72 @@ export const commentSchema = z.object({
 export const commentVoteSchema = z.object({ id: idSchema, commentId: idSchema, userId: idSchema, createdAt: timestampSchema });
 export const activityResponseSchema = z.object({ items: z.array(commentSchema) });
 
-export const chatContextSchema = z.discriminatedUnion("kind", [
+// Canonical ref, e.g. akn/id/act/uu/2014/28#pasal-42 or #pasal-27a-ayat-1-huruf-b.
+export const articleRefSchema = z.string().trim().max(240)
+  .regex(/^\/?akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+#pasal-(?:\d{1,4}[a-z]?|[ivxlcdm]{1,12})(?:-ayat-\d{1,4}[a-z]?)?(?:-huruf-[a-z])?$/i)
+  .transform((ref) => ref.replace(/^\//, "").toLowerCase());
+const submittedStanceSchema = z.union([commentStanceSchema, z.enum(["Dukung", "Usul Revisi", "Tolak"])])
+  .transform((stance) => {
+    if (stance === "Dukung") return "support";
+    if (stance === "Usul Revisi") return "suggestion";
+    if (stance === "Tolak") return "oppose";
+    return stance;
+  });
+const commentFields = z.object({
+  stance: submittedStanceSchema,
+  body: commentSchema.shape.body.trim(),
+  proposed_text: z.string().trim().max(1500).nullable().optional(),
+}).strict();
+export const commentCreateRequestSchema = commentFields.extend({ target: articleRefSchema });
+export const commentUpdateRequestSchema = commentFields.partial().refine((input) => Object.keys(input).length > 0);
+export const commentPublishRequestSchema = z.object({ confirm: z.literal(true) }).strict();
+export const commentQuerySchema = z.object({ target: articleRefSchema });
+export const commentClusterSchema = z.object({
+  keywords: z.array(z.string()),
+  commentIds: z.array(idSchema),
+  excerpt: z.string().max(240),
+});
+export const commentThreadResponseSchema = z.object({
+  items: z.array(commentSchema.extend({ status: z.literal("published") })),
+  clusters: z.array(commentClusterSchema),
+  hasMore: z.boolean(),
+});
+export const commentToggleVoteResponseSchema = z.object({ voted: z.boolean(), upvotes: z.number().int().nonnegative() });
+
+const legacyChatContextSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("article"), href: localHrefSchema, articleId: z.string().min(1).max(512) }).strict(),
   z.object({ kind: z.literal("comparison"), comparisonId: idSchema, unitId: z.string().min(1).max(512).optional() }).strict(),
 ]);
-export const chatCreateRequestSchema = z.object({ title: titleSchema, context: chatContextSchema }).strict();
-export const chatSessionSchema = chatCreateRequestSchema.extend({
+const selectionSchema = z.string().trim().min(1).max(MAX_TEXT_LENGTH);
+export const chatReferenceContextSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("article"), ref: articleRefSchema, selectedText: selectionSchema }).strict(),
+  z.object({ kind: z.literal("comparison"), ref: idSchema, selectedText: selectionSchema, unitId: z.string().min(1).max(512).optional() }).strict(),
+]);
+export const chatContextSchema = z.union([legacyChatContextSchema, chatReferenceContextSchema]);
+export const chatCreateRequestSchema = z.object({ title: titleSchema, context: legacyChatContextSchema }).strict();
+export const chatStartRequestSchema = z.union([
+  chatCreateRequestSchema,
+  z.object({ title: titleSchema.optional(), context: chatReferenceContextSchema }).strict(),
+]);
+export const chatSessionSchema = z.object({
+  title: titleSchema,
+  context: chatContextSchema,
   id: idSchema,
   ownerId: idSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
+});
+export const sourceCitationSchema = z.object({
+  unitId: z.string().min(1),
+  label: z.string().min(1),
+  href: localHrefSchema,
+  side: z.enum(["before", "after"]),
+  quote: z.string().min(1).max(600),
+});
+export const answerModeSchema = z.enum(["ai", "fallback"]);
+const chatAnswerMetadataSchema = z.object({
+  mode: answerModeSchema,
+  citations: z.array(sourceCitationSchema),
 });
 export const chatMessageSchema = z.object({
   id: idSchema,
@@ -165,8 +222,78 @@ export const chatMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string(),
   createdAt: timestampSchema,
-});
+}).merge(chatAnswerMetadataSchema.partial());
+export const chatMessageRequestSchema = z.object({
+  content: z.string().trim().min(1).max(2000).refine((text) => !text.includes("\0")),
+}).strict();
+export const chatMessageResponseSchema = chatAnswerMetadataSchema.extend({ message: chatMessageSchema });
 export const chatDetailResponseSchema = z.object({ session: chatSessionSchema, messages: z.array(chatMessageSchema) });
+
+export const personaSchema = z.enum(["warga", "mahasiswa", "pekerja", "umkm"]);
+export const aiExplainRequestSchema = z.object({
+  articleRef: z.union([articleRefSchema, z.string().regex(/^(?:ite|umkm|kerja)-\d+$/)]),
+  beforeArticleRef: articleRefSchema.optional(),
+  persona: personaSchema,
+}).strict().refine(({ articleRef, beforeArticleRef }) => !beforeArticleRef || articleRef.includes("#"));
+export const aiExplanationSchema = z.object({
+  summary: z.string(),
+  impact: z.string(),
+  watchOut: z.array(z.string()),
+  citations: z.array(sourceCitationSchema),
+});
+export const aiExplainResponseSchema = aiExplanationSchema.extend({
+  mode: z.enum(["ai", "cache", "fallback"]),
+  sourceKind: z.enum(["official", "example"]),
+  changes: z.array(diffSegmentSchema),
+  risks: z.array(riskFlagSchema),
+  notice: z.string(),
+});
+export const aiPolishRequestSchema = z.object({
+  articleRef: articleRefSchema,
+  draft: commentSchema.shape.body.trim(),
+}).strict();
+export const aiPolishResponseSchema = z.object({
+  mode: answerModeSchema,
+  polishedText: z.string().max(1500),
+  notice: z.string(),
+});
+
+// Repeat target for up to 10 units of one official regulation, or pass a saved comparisonId.
+export const rdpuExportQuerySchema = z.union([
+  z.object({ targets: z.array(articleRefSchema).min(1).max(10), before: articleRefSchema.optional() }).strict()
+    .refine(({ targets, before }) => (!before || targets.length === 1)
+      && new Set(targets).size === targets.length
+      && new Set(targets.map((target) => target.split("#")[0])).size === 1),
+  z.object({ comparisonId: idSchema }).strict(),
+]);
+const rdpuArticleSchema = z.object({
+  unitId: z.string(),
+  label: z.string(),
+  articleRef: articleRefSchema.nullable(),
+  href: localHrefSchema,
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  risks: z.array(riskFlagSchema),
+  clusters: z.array(commentClusterSchema),
+  proposals: z.array(z.object({ commentId: idSchema, text: z.string() })),
+  hasMoreComments: z.boolean(),
+  citations: z.array(sourceCitationSchema),
+});
+export const rdpuExportResponseSchema = z.object({
+  regulation: z.object({
+    title: z.string(),
+    ref: frbrSchema.nullable(),
+    status: z.string().nullable(),
+    sourceUrl: z.string().url().nullable(),
+    beforeLabel: z.string().nullable(),
+    afterLabel: z.string(),
+  }),
+  summary: z.object({
+    articleCount: z.number().int().nonnegative(),
+    riskCount: z.number().int().nonnegative(),
+  }),
+  articles: z.array(rdpuArticleSchema),
+});
 export const workspaceSummaryResponseSchema = z.object({
   lastComparison: z.object({
     ...comparisonSchema.omit({ oldText: true, newText: true }).shape,
@@ -205,4 +332,8 @@ export type ChatCreateRequest = z.infer<typeof chatCreateRequestSchema>;
 export type ChatSession = z.infer<typeof chatSessionSchema>;
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 export type ChatDetailResponse = z.infer<typeof chatDetailResponseSchema>;
+export type ChatAnswerMetadata = z.infer<typeof chatAnswerMetadataSchema>;
+export type SourceCitation = z.infer<typeof sourceCitationSchema>;
+export type AiExplanation = z.infer<typeof aiExplanationSchema>;
+export type CachedAiExplanation = AiExplanation & { mode?: "ai" | "fallback" };
 export type WorkspaceSummaryResponse = z.infer<typeof workspaceSummaryResponseSchema>;

@@ -164,7 +164,6 @@ Sesuai UU No. 28 Tahun 2014 tentang Hak Cipta Pasal 42 huruf b, teks peraturan p
 ```mermaid
 erDiagram
     REGULATIONS ||--o{ ARTICLES : contains
-    ARTICLES ||--o{ AI_ANALYSES : caches
     ARTICLES ||--o{ ARTICLE_REFERENCES : links
     USERS ||--o{ COMPARISONS : owns
     USERS ||--o{ UPLOADS : owns
@@ -220,9 +219,9 @@ erDiagram
         float similarity_score
     }
     AI_ANALYSES {
-        uuid id PK
-        uuid article_id FK
+        string article_id
         string persona
+        string context_hash
         jsonb structured_explanation
         timestamp cached_at
     }
@@ -274,6 +273,7 @@ erDiagram
         uuid session_id FK
         string role
         text content
+        jsonb answer
         timestamp created_at
     }
     COMMENTS {
@@ -288,6 +288,7 @@ erDiagram
         int upvotes
         string status
         timestamp published_at
+        timestamp deleted_at
         timestamp updated_at
         timestamp created_at
     }
@@ -300,13 +301,13 @@ erDiagram
 ```
 
 **Aturan Integritas Skema & Tabel Pendukung `Better Auth`:**
-- **`AI_ANALYSES`:** Wajib memiliki constraint `UNIQUE (article_id, persona)` agar penyimpanan *cache* analisis dampak berjalan idempoten (`UPSERT`).
+- **`AI_ANALYSES`:** `UNIQUE (article_id, persona)` digunakan untuk `UPSERT`. `article_id` memuat referensi unit sumber, dan `context_hash` mencegah pemakaian ulang hasil dari versi teks yang berbeda. Cache menyimpan penjelasan AI dengan kutipan terverifikasi dalam sumber, serta ringkasan deterministik dari tiga pratinjau simulasi saat kunci Gemini belum tersedia.
 - **`COMMENT_VOTES`:** Wajib memiliki constraint `UNIQUE (comment_id, user_id)` untuk menegakkan aturan *1 akun = 1 vote* langsung di tingkat PostgreSQL.
 - **`ARTICLE_REFERENCES.relation_type`:** Bernilai `'explicit'` (rujukan pasal tertulis → garis solid) atau `'similarity'` (kemiripan topik TF-IDF → garis putus-putus beserta `similarity_score`).
 - **Tabel Sesi `Better Auth`:** Skema Drizzle turut menyertakan tabel inti `Better Auth` (`sessions`, `accounts`, `verifications`) yang berelasi langsung ke `USERS`.
 - **Ruang kerja:** Perbandingan menyimpan teks kedua versi dan ringkasan deterministik. Unggahan menyimpan teks hasil ekstraksi. Koleksi menyimpan tautan internal, dengan FRBR untuk regulasi dan referensi ke unggahan atau perbandingan yang dimiliki akun yang sama.
-- **Komentar:** `article_id` menyimpan pengenal stabil pasal publik dan `href` mengarah ke pasal tersebut. Komentar berstatus `draft` sampai pengguna mengonfirmasi terbit. `published_at` wajib terisi untuk status `published`. Vote tetap menggunakan `user_id` sebagai pemilik suara.
-- **Asisten:** Sesi menyimpan referensi pasal atau unit diff yang dipilih dalam `context`. Pesan dan sesi wajib dimiliki akun yang sama.
+- **Komentar:** `article_id` menyimpan FRBR regulasi resmi dan penanda unit. Server memeriksa keberadaan unit pada naskah resmi saat draf dibuat. `href` mengarah ke bagian Pasal pada pembaca resmi. Status `published` memerlukan `published_at` dan konfirmasi pemilik. Penghapusan draf mengosongkan isi, usulan, dan nama penulis. Baris penanda diabaikan oleh Aktivitas saya dan tetap dihitung selama jendela pembatasan. Operasi suara menggunakan kunci baris komentar dan penghitung diperbarui oleh trigger.
+- **Asisten:** Sesi menyimpan referensi pasal atau unit diff yang dipilih dalam `context`. Pesan dan sesi wajib dimiliki akun yang sama. `answer` menyimpan mode jawaban asisten dan `citations`. Penyimpanan pertanyaan, jawaban, dan pembaruan sesi terakhir berlangsung dalam satu pernyataan SQL.
 - **Koneksi:** Produksi menggunakan Neon HTTP. Pengembangan dengan `DATABASE_URL` di alamat loopback menggunakan PostgreSQL melalui TCP.
 
 ---
@@ -318,10 +319,12 @@ erDiagram
 | `/api/auth/[...all]` | `GET` / `POST` | Handler `Better Auth` untuk login Google/Email serta *1-Click Demo Login* penguji. |
 | `/api/regulations` | `GET` | Mengambil daftar regulasi beserta ringkasan jumlah perubahan & risiko. |
 | `/api/regulations/[slug]` | `GET` | Mengambil detail struktur pasal, hasil *diff*, *risk flags*, dan data graf rujukan/kemiripan. |
-| `/api/ai/explain` | `POST` | Menghasilkan/mengambil *cache* analisis dampak (`Vercel AI SDK` + `Zod`) berdasarkan `articleId` & `persona`. |
-| `/api/ai/polish` | `POST` | Mengubah keluhan bahasa awam menjadi draf masukan formal RDPU. |
-| `/api/comments` | `GET` / `POST` | Mengambil (`public`) dan menambahkan (`auth required`) komentar *inline* per pasal, disertai *rate limit* DB & filter konten. |
-| `/api/comments/[id]/upvote` | `POST` | Menambah/membatalkan dukungan (*1-user-1-vote*, `auth required`). |
+| `/api/ai/explain` | `POST` | Publik. Menjelaskan `articleRef` bagi `persona` dengan kutipan sumber dan cache. |
+| `/api/ai/polish` | `POST` | Sesi diperlukan. Menyunting draf yang dikirim pengguna untuk ditinjau ulang. |
+| `/api/comments` | `GET` / `POST` | Baca komentar terbit secara publik, atau buat draf dengan sesi akun. |
+| `/api/comments/[id]` | `PATCH` / `DELETE` | Sunting atau hapus draf milik akun. |
+| `/api/comments/[id]/publish` | `POST` | Terbitkan draf milik akun dengan `{ "confirm": true }`. |
+| `/api/comments/[id]/upvote` | `POST` | Tambah atau batalkan satu suara akun pada komentar terbit. |
 | `/api/og/fact-card` | `GET` | Merender gambar **PNG Shareable Fact-Card** per pasal secara dinamis via `next/og` (`ImageResponse`). |
 | `/api/sandbox/analyze` | `POST` | Publik. Menganalisis teks atau PDF (`oldFile`, `newFile`) dengan batas 4 MiB per berkas dan 50.000 karakter per sisi. Mengembalikan teks, unit diff, dan risiko. |
 | `/api/comparisons` | `GET` / `POST` | Daftar perbandingan akun. Penyimpanan menambahkan item koleksi secara atomik. |
@@ -334,10 +337,32 @@ erDiagram
 | `/api/workspace/summary` | `GET` | Perbandingan terakhir dan cuplikannya, jumlah dan item koleksi terkini, aktivitas terkini, serta sesi chat terakhir jika ada. |
 | `/api/chat/sessions` | `POST` | Buat sesi asisten milik akun dengan konteks pasal atau perbandingan. |
 | `/api/chat/sessions/[id]` | `GET` | Buka sesi dan pesan milik akun. |
+| `/api/chat/sessions/[id]/messages` | `POST` | Simpan pertanyaan dan jawaban berdasarkan satu unit sumber sesi milik akun. |
+| `/api/export/rdpu` | `GET` | Ambil data surat masukan untuk dirender ke PDF di aplikasi. |
 
 Kontrak Zod ada di [contract.ts](apps/web/src/lib/workspace/contract.ts). Endpoint ruang kerja mengembalikan `401 auth_required` jika sesi tidak ada, `404 not_found` jika ID tidak tersedia untuk akun, dan `503 storage_unavailable` jika penyimpanan belum dikonfigurasi. Ringkasan akun baru memakai `lastComparison: null`, `lastChat: null`, daftar kosong, dan jumlah koleksi nol.
 
 Sandbox memproses masukan tanpa penyimpanan. JSON memakai `oldText` dan `newText`. Multipart memakai teks atau PDF untuk masing-masing versi. Jika salah satu sisi gagal, respons menyertakan sisi yang gagal dan teks valid yang sudah tersedia. Perbandingan identik mengembalikan `200` dengan `noChanges: true`. Pada deployment dengan batas payload Vercel 4,5 MB, ambil teks dari tiap PDF melalui permintaan terpisah dan bandingkan kedua teks.
+
+### 7.1 Partisipasi
+
+- `target` menggabungkan FRBR dan penanda unit, seperti `akn/id/act/uu/2008/11#pasal-27`. Penanda mendukung akhiran `-ayat-1` dan `-huruf-a` bila unit dapat dipisahkan dari naskah. Gunakan parameter query yang di-*encode* untuk menyertakan `#`. Perbandingan tersimpan bersifat privat.
+- `GET /api/comments?target=…` mengembalikan maksimal 200 komentar terbit terbaru sebagai `items`, klaster TF-IDF sebagai `clusters`, dan `hasMore`. Setiap klaster memuat kata kunci, ID komentar, dan kutipan perwakilan. Daftar draf pemilik tersedia melalui `GET /api/activity`.
+- `POST /api/comments` menerima `target`, `stance` (`Dukung`, `Usul Revisi`, `Tolak` atau `support`, `suggestion`, `oppose`), `body` 10–1500 karakter, dan opsional `proposed_text` maksimal 1500 karakter. Respons `201` memakai kode sikap internal dan `proposedText` dalam bentuk teks biasa. `PATCH` menerima bagian dari tiga bidang masukan tersebut dan menerima `proposed_text: null` untuk menghapus usulan.
+- Pembuatan draf dibatasi lima kali per akun dalam jendela bergeser sepuluh menit berdasarkan `created_at`. Konten terlarang mengembalikan `400 prohibited_content` dan kuota akun yang penuh mengembalikan `429 rate_limited`. Penyuntingan, penghapusan, dan penerbitan memeriksa pemilik. Penerbitan ulang dengan konfirmasi mengembalikan hasil yang sama.
+- `POST /api/comments/[id]/upvote` mengembalikan `{ voted, upvotes }`. Setiap panggilan membalik status suara akun. Kirim satu permintaan per tindakan pengguna.
+
+### 7.2 Asisten dan penjelasan
+
+- Sesi baru menerima `{ title?, context: { kind, ref, selectedText, unitId? } }`. Untuk konteks `article`, `ref` sama dengan format `target` dan kutipan harus ada di unit resmi. Untuk `comparison`, `ref` adalah ID perbandingan milik akun. Server mencocokkan kutipan ke satu unit yang dipilih dan menggunakan kedua versi unit itu. `unitId` dapat memperjelas pilihan saat potongan yang sama muncul di beberapa unit. Bentuk konteks lama tetap diterima.
+- `POST /api/chat/sessions/[id]/messages` menerima `{ content }` sampai 2.000 karakter dan mengembalikan `{ mode, message, citations }`. Setiap sitasi memuat pengenal unit, label, tautan, sisi versi, dan kutipan. Mode `fallback` mengembalikan `200` dengan perubahan kata, peringatan deterministik, dan konteks ketersediaan AI. Riwayat pesan dan ringkasan sesi memakai data akun aktif.
+- `POST /api/ai/explain` menerima `{ articleRef, beforeArticleRef?, persona }` dengan persona `warga`, `mahasiswa`, `pekerja`, atau `umkm`. Permintaan dengan satu sumber menjelaskan teks yang tersedia. Pasangan versi dipasok secara eksplisit. Pengenal pratinjau yang sudah ada seperti `ite-3`, `umkm-4`, dan `kerja-5` juga didukung dengan `sourceKind: "example"` dan label simulasi pada respons. Respons memuat ringkasan, dampak, peringatan, kutipan, perubahan kata, risiko, dan mode `ai`, `cache`, atau `fallback`.
+- `POST /api/ai/polish` menerima `{ articleRef, draft }` dan mengembalikan `{ mode, polishedText, notice }`. Hasilnya hanya pratinjau. Publikasi memakai endpoint komentar setelah pengguna mengonfirmasi. Jika pembacaan naskah resmi gagal, endpoint yang membutuhkan naskah mengembalikan `503 source_unavailable`; sesi yang sudah ada dan perapi draf tetap dapat memberi jawaban fallback.
+
+### 7.3 Data PDF Surat Masukan
+
+- `GET /api/export/rdpu?target=…` bersifat publik. Ulangi `target` untuk maksimal sepuluh unit pada satu regulasi. Untuk satu unit, `before` dapat menunjuk versi lama secara eksplisit. Tanpa sumber versi lama, `before` bernilai `null`.
+- `GET /api/export/rdpu?comparisonId=…` memerlukan pemilik perbandingan. Respons memuat judul, label versi, ringkasan jumlah unit dan risiko, teks sebelum/sesudah, serta unit prioritas berdasarkan risiko. Untuk sumber resmi, klaster dan usulan redaksi diambil dari komentar terbit. Respons dapat dirender menggunakan `@react-pdf/renderer` tanpa proses pengiriman dokumen.
 
 ---
 
