@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 22:02 WIB] — `docs/figcraft-frame-map.md` (v1.3 → v1.4)
+- **Pelaku:** AI Agent (T7b UI Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui status Frame `01`, `12`, `13`, dan `15` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) agar mencerminkan implementasi aktual: Frame `12` & `13` menggunakan tombol unduh langsung (`RdpuPdfButton` -> `/api/export/rdpu/pdf`, `FactCardPngButton` -> `/api/og/fact-card`) tanpa modal/halaman `/surat`; Frame `15` membuka langsung `/bandingkan/[id]` atau sumber item koleksi tanpa membuat route `/koleksi/[id]`; serta Frame `01` mencatat `/cari` aktif sementara indeks `/regulasi` belum dibangun.
+- **Alasan:** Menjaga keselarasan matriks frame dengan hasil integrasi T7b dan T7c.
+
 ### [2026-12-05 21:42 WIB] — `docs/figcraft-frame-map.md` (v1.2 → v1.3)
 - **Pelaku:** AI Agent (T7b UI Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui status Frame `06`, `07`, `08`, `09`, `10`, `11`, `16`, `21`, dan `27` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) menjadi **Dibangun (T7b)** (`OfficialArticleWorkspace`, `ArticleImpactPanel`, `CitationGraphPanel` dengan `@xyflow/react`, `ArticleDiscussionPanel`, `AssistantSessionListView`, dan `AssistantChatView` di `/asisten` + `/asisten/[id]`).
