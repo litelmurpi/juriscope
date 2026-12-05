@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ComparePlaceholderShell } from "@/components/workspace/placeholder-shells";
+import { CompareWorkspace } from "@/components/workspace/compare-workspace";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { getOptionalWorkspaceUser } from "../_data";
 
@@ -9,8 +9,18 @@ export const metadata: Metadata = {
   title: "Bandingkan versi | Juriscope",
 };
 
-export default async function ComparePlaceholderPage() {
-  const user = await getOptionalWorkspaceUser();
+export default async function ComparePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ simpan?: string | string[]; mode?: string | string[] }>;
+}) {
+  const [user, params] = await Promise.all([
+    getOptionalWorkspaceUser(),
+    searchParams,
+  ]);
+
+  const autoSaveOnMount = params.simpan === "1";
+  const initialMode = params.mode === "tempel" ? "paste" : "pdf";
 
   return (
     <WorkspaceShell
@@ -19,7 +29,11 @@ export default async function ComparePlaceholderPage() {
       user={user}
       loginCallbackURL="/bandingkan"
     >
-      <ComparePlaceholderShell />
+      <CompareWorkspace
+        user={user}
+        autoSaveOnMount={autoSaveOnMount}
+        initialMode={initialMode}
+      />
     </WorkspaceShell>
   );
 }
