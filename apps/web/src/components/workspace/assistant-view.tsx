@@ -492,6 +492,26 @@ export function AssistantWorkspace({
   const historyCloseRef = useRef<HTMLButtonElement | null>(null);
   const wasHistoryOpenRef = useRef(false);
 
+  const syncTextareaHeight = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el || typeof window === "undefined") return;
+    el.style.height = "auto";
+    const isDesktop = window.innerWidth >= 1024;
+    const linePx = isDesktop ? 21 : 24;
+    const maxLines = isDesktop ? 8 : 5;
+    const maxByLines = linePx * maxLines + 12;
+    const viewportH = window.visualViewport?.height ?? window.innerHeight;
+    const maxByViewport = Math.floor(viewportH * 0.4);
+    const maxPx = Math.max(40, Math.min(maxByLines, maxByViewport));
+    const nextHeight = Math.min(el.scrollHeight, maxPx);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxPx ? "auto" : "hidden";
+  }, []);
+
+  useEffect(() => {
+    syncTextareaHeight();
+  }, [question, isNewChat, syncTextareaHeight]);
+
   // Sync collapsible history state from localStorage without SSR mismatch.
   useEffect(() => {
     try {
@@ -917,11 +937,7 @@ export function AssistantWorkspace({
         </div>
       ) : null}
 
-      <div
-        className={`ws-composer-box flex items-end gap-2 rounded-[16px] border border-[var(--ws-border)] bg-[var(--ws-surface)] py-2 pl-4 pr-2 shadow-[0_2px_12px_rgba(17,18,17,0.05)] ${
-          isNewChat ? "lg:p-2.5 lg:pl-4" : ""
-        }`}
-      >
+      <div className="ws-composer-box flex items-end gap-2 rounded-[16px] border border-[var(--ws-border)] bg-[var(--ws-surface)] py-2 pl-4 pr-2 shadow-[0_2px_12px_rgba(17,18,17,0.05)]">
         <label htmlFor="assistant-question-input" className="sr-only">
           Tanya tentang pasal ini
         </label>
@@ -932,12 +948,11 @@ export function AssistantWorkspace({
           maxLength={2000}
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
+          onInput={syncTextareaHeight}
           onKeyDown={handleTextareaKeyDown}
           disabled={sending}
           placeholder="Tanya tentang pasal ini"
-          className={`max-h-28 min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-[1.45] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] focus-visible:outline-none lg:text-[14px] ${
-            isNewChat ? "lg:min-h-[54px]" : ""
-          }`}
+          className="ws-composer-textarea min-h-[38px] min-w-0 flex-1 overflow-y-hidden bg-transparent py-1.5 text-[16px] leading-[1.45] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] focus-visible:outline-none lg:text-[14px]"
         />
         <button
           type="submit"

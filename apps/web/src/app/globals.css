@@ -799,6 +799,18 @@
   outline: none;
 }
 
+.ws-composer-textarea {
+  resize: none;
+  field-sizing: content;
+  max-height: min(128px, 40dvh);
+}
+
+@media (min-width: 1024px) {
+  .ws-composer-textarea {
+    max-height: min(180px, 40dvh);
+  }
+}
+
 .ws-serif {
   font-family: var(--font-serif), Georgia, serif;
 }
