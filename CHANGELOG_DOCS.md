@@ -17,6 +17,21 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 19:56 WIB] — `docs/figcraft-frame-map.md` (v1.0 → v1.1)
+- **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menyelaraskan route usulan pada matriks [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dengan kontrak inventaris T1 (`/regulasi`, `/bandingkan/tinjau`, `/bandingkan/[id]`, `/bandingkan?mode=tempel`, `/regulasi/[...frbr]/pasal/[nomor]`, `?tampilan=graf`, `/diskusi`, `/masukan/baru`, `/surat`, `/koleksi/[id]`) sambil menandai shell placeholder T3 (`/bandingkan`, `/asisten`).
+- **Alasan:** Menjamin konsistensi route lintas worker sesuai arahan coordinator.
+
+### [2026-12-05 19:50 WIB] — `DESIGN.md` (v2.2 → v2.3)
+- **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menambahkan Section 7 (*Ruang kerja monokrom*) di [DESIGN.md](DESIGN.md) yang mendokumentasikan token `--ws-*` pada [globals.css](apps/web/src/app/globals.css), struktur sidebar `225px` / header HP `64px`, serta pemetaan tipografi `Newsreader` + `Instrument Sans` sesuai FigCraft Frame `00`, `14`, `17`, `20`, dan `22`.
+- **Alasan:** Menyelaraskan sistem desain dengan komponen shell ruang kerja, Koleksi saya, dan Aktivitas saya pada T3 tanpa mengganggu palet beranda maupun halaman publik yang sudah berjalan.
+
+### [2026-12-05 19:45 WIB] — `docs/figcraft-frame-map.md` (v1.0 — Dokumen Baru)
+- **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Membuat [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) berisi pemetaan lengkap 55 frame dari `Juriscope - Alur Fitur.figcraft` (beserta rujukan `Juriscope - Dashboard.figcraft`, `Alur Desktop`, dan `Alur Mobile`) ke route App Router, komponen, kontrak navigasi, dan status implementasi.
+- **Alasan:** Menjadi acuan tunggal pemetaan frame ruang kerja (T3) dan kontrak navigasi resmi bagi worker perbandingan serta worker integrasi.
+
 ### [2026-12-05 19:40 WIB] ? `PRD.md` (v1.6, Bagian 6?7)
 - **Pelaku** AI Agent (Codex).
 - **Perubahan dan alasan** Menetapkan skema ruang kerja dan kontrak Sandbox, perbandingan, koleksi, unggahan, aktivitas, ringkasan, dan sesi chat agar frontend dapat mengakses data akun dengan kepemilikan yang ditegakkan di server.
