@@ -764,7 +764,7 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-.ws-root :where(a, button, input, [tabindex]):focus-visible {
+.ws-root :where(a, button, input, textarea, select, [tabindex]):focus-visible {
   outline: 2px solid var(--ws-ink);
   outline-offset: 2px;
 }
