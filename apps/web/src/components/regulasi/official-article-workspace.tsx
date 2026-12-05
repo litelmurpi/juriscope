@@ -632,99 +632,81 @@ export function OfficialArticleWorkspace({
         </div>
       ) : null}
 
-      {/* Mobile (< 1024px) tab layout */}
-      <div className="space-y-4 lg:hidden">
-        <div
-          role="tablist"
-          aria-label="Bagian workspace pasal"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {(
-            [
-              { key: "outline", label: "Daftar pasal", icon: List },
-              { key: "article", label: "Isi pasal", icon: FileText },
-              { key: "analysis", label: "Analisis & Diskusi", icon: MessageSquare },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const selected = mobileTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setMobileTab(tab.key)}
-                className={`ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] font-semibold ${
-                  selected
-                    ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
-                    : "border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {mobileTab === "outline" ? (
-          <section className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4">
-            {outlinePanelContent}
-          </section>
-        ) : null}
-
-        {mobileTab === "article" ? (
-          <div className="space-y-3">
-            {centerArticleCard}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setRightTab("impact");
-                  setMobileTab("analysis");
-                }}
-                className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)]"
-              >
-                <User className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Dampaknya Buat Saya</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRightTab("discussion");
-                  setMobileTab("analysis");
-                }}
-                className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)]"
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Lihat diskusi</span>
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {mobileTab === "analysis" ? (
-          <section className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4">
-            {rightPanelContent}
-          </section>
-        ) : null}
+      {/* Mobile (< 1024px) tab switcher */}
+      <div
+        role="tablist"
+        aria-label="Bagian workspace pasal"
+        className="flex flex-wrap items-center gap-1.5 lg:hidden"
+      >
+        {(
+          [
+            { key: "outline", label: "Daftar pasal", icon: List },
+            { key: "article", label: "Isi pasal", icon: FileText },
+            { key: "analysis", label: "Analisis & Diskusi", icon: MessageSquare },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const selected = mobileTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setMobileTab(tab.key)}
+              className={`ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] font-semibold ${
+                selected
+                  ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
+                  : "border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)]"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Desktop (>= 1024px) 3-pane workspace */}
-      <div className="hidden items-start gap-4 lg:grid lg:grid-cols-[210px_minmax(0,1fr)_360px] xl:grid-cols-[230px_minmax(0,1fr)_400px]">
+      {/* Single responsive 3-pane grid: tabbed on mobile (<1024px), 3 columns on desktop (>=1024px) */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[210px_minmax(0,1fr)_360px] xl:grid-cols-[230px_minmax(0,1fr)_400px]">
         <aside
           aria-label="Daftar pasal"
-          className="sticky top-20 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3.5"
+          className={`${mobileTab === "outline" ? "block" : "hidden lg:block"} rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3.5 lg:sticky lg:top-20`}
         >
           {outlinePanelContent}
         </aside>
 
-        {centerArticleCard}
+        <div className={`${mobileTab === "article" ? "block" : "hidden lg:block"} min-w-0 space-y-3`}>
+          {centerArticleCard}
+          <div className="flex flex-wrap gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setRightTab("impact");
+                setMobileTab("analysis");
+              }}
+              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)]"
+            >
+              <User className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Dampaknya Buat Saya</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRightTab("discussion");
+                setMobileTab("analysis");
+              }}
+              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)]"
+            >
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Lihat diskusi</span>
+            </button>
+          </div>
+        </div>
 
         <aside
           aria-label="Panel analisis dan diskusi"
-          className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4"
+          className={`${mobileTab === "analysis" ? "block" : "hidden lg:block"} rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto`}
         >
           {rightPanelContent}
         </aside>
