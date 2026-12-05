@@ -258,6 +258,42 @@ export const aiPolishResponseSchema = z.object({
   notice: z.string(),
 });
 
+// Repeat target for up to 10 units of one official regulation, or pass a saved comparisonId.
+export const rdpuExportQuerySchema = z.union([
+  z.object({ targets: z.array(articleRefSchema).min(1).max(10), before: articleRefSchema.optional() }).strict()
+    .refine(({ targets, before }) => (!before || targets.length === 1)
+      && new Set(targets).size === targets.length
+      && new Set(targets.map((target) => target.split("#")[0])).size === 1),
+  z.object({ comparisonId: idSchema }).strict(),
+]);
+const rdpuArticleSchema = z.object({
+  unitId: z.string(),
+  label: z.string(),
+  articleRef: articleRefSchema.nullable(),
+  href: localHrefSchema,
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  risks: z.array(riskFlagSchema),
+  clusters: z.array(commentClusterSchema),
+  proposals: z.array(z.object({ commentId: idSchema, text: z.string() })),
+  hasMoreComments: z.boolean(),
+  citations: z.array(sourceCitationSchema),
+});
+export const rdpuExportResponseSchema = z.object({
+  regulation: z.object({
+    title: z.string(),
+    ref: frbrSchema.nullable(),
+    status: z.string().nullable(),
+    sourceUrl: z.string().url().nullable(),
+    beforeLabel: z.string().nullable(),
+    afterLabel: z.string(),
+  }),
+  summary: z.object({
+    articleCount: z.number().int().nonnegative(),
+    riskCount: z.number().int().nonnegative(),
+  }),
+  articles: z.array(rdpuArticleSchema),
+});
 export const workspaceSummaryResponseSchema = z.object({
   lastComparison: z.object({
     ...comparisonSchema.omit({ oldText: true, newText: true }).shape,
