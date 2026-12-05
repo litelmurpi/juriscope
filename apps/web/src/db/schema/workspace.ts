@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import type { ChatContext, ComparisonStats } from "@/lib/workspace/contract";
+import type { CachedAiExplanation, ChatAnswerMetadata, ChatContext, ComparisonStats } from "@/lib/workspace/contract";
 import { users } from "./auth";
 
 export const comparisonSource = pgEnum("comparison_source", ["paste", "pdf", "regulation"]);
@@ -125,6 +125,7 @@ export const chatMessages = pgTable("chat_messages", {
   sessionId: uuid("session_id").notNull(),
   role: chatMessageRole("role").notNull(),
   content: text("content").notNull(),
+  answer: jsonb("answer").$type<ChatAnswerMetadata>(),
   createdAt: created(),
 }, (t) => [
   index("chat_messages_owner_session_created_idx").on(t.ownerId, t.sessionId, t.createdAt),
@@ -134,3 +135,11 @@ export const chatMessages = pgTable("chat_messages", {
     foreignColumns: [chatSessions.ownerId, chatSessions.id],
   }).onDelete("cascade"),
 ]);
+
+export const aiAnalyses = pgTable("ai_analyses", {
+  articleId: text("article_id").notNull(),
+  persona: text("persona").notNull(),
+  contextHash: text("context_hash").notNull(),
+  structuredExplanation: jsonb("structured_explanation").$type<CachedAiExplanation>().notNull(),
+  cachedAt: timestamp("cached_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique("ai_analyses_article_persona_unique").on(t.articleId, t.persona)]);

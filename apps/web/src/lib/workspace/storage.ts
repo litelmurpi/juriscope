@@ -64,7 +64,8 @@ export function serializeChatSession(row: typeof chatSessions.$inferSelect): Cha
 }
 
 export function serializeChatMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
-  return { ...row, createdAt: row.createdAt.toISOString() };
+  const { answer, createdAt, ...message } = row;
+  return { ...message, ...answer, createdAt: createdAt.toISOString() };
 }
 
 export async function getWorkspaceSummary(db: WorkspaceDb, ownerId: string): Promise<WorkspaceSummaryResponse> {

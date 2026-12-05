@@ -180,16 +180,40 @@ export const commentThreadResponseSchema = z.object({
 });
 export const commentToggleVoteResponseSchema = z.object({ voted: z.boolean(), upvotes: z.number().int().nonnegative() });
 
-export const chatContextSchema = z.discriminatedUnion("kind", [
+const legacyChatContextSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("article"), href: localHrefSchema, articleId: z.string().min(1).max(512) }).strict(),
   z.object({ kind: z.literal("comparison"), comparisonId: idSchema, unitId: z.string().min(1).max(512).optional() }).strict(),
 ]);
-export const chatCreateRequestSchema = z.object({ title: titleSchema, context: chatContextSchema }).strict();
-export const chatSessionSchema = chatCreateRequestSchema.extend({
+const selectionSchema = z.string().trim().min(1).max(MAX_TEXT_LENGTH);
+export const chatReferenceContextSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("article"), ref: articleRefSchema, selectedText: selectionSchema }).strict(),
+  z.object({ kind: z.literal("comparison"), ref: idSchema, selectedText: selectionSchema, unitId: z.string().min(1).max(512).optional() }).strict(),
+]);
+export const chatContextSchema = z.union([legacyChatContextSchema, chatReferenceContextSchema]);
+export const chatCreateRequestSchema = z.object({ title: titleSchema, context: legacyChatContextSchema }).strict();
+export const chatStartRequestSchema = z.union([
+  chatCreateRequestSchema,
+  z.object({ title: titleSchema.optional(), context: chatReferenceContextSchema }).strict(),
+]);
+export const chatSessionSchema = z.object({
+  title: titleSchema,
+  context: chatContextSchema,
   id: idSchema,
   ownerId: idSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
+});
+export const sourceCitationSchema = z.object({
+  unitId: z.string().min(1),
+  label: z.string().min(1),
+  href: localHrefSchema,
+  side: z.enum(["before", "after"]),
+  quote: z.string().min(1).max(600),
+});
+export const answerModeSchema = z.enum(["ai", "fallback"]);
+const chatAnswerMetadataSchema = z.object({
+  mode: answerModeSchema,
+  citations: z.array(sourceCitationSchema),
 });
 export const chatMessageSchema = z.object({
   id: idSchema,
@@ -198,8 +222,42 @@ export const chatMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string(),
   createdAt: timestampSchema,
-});
+}).merge(chatAnswerMetadataSchema.partial());
+export const chatMessageRequestSchema = z.object({
+  content: z.string().trim().min(1).max(2000).refine((text) => !text.includes("\0")),
+}).strict();
+export const chatMessageResponseSchema = chatAnswerMetadataSchema.extend({ message: chatMessageSchema });
 export const chatDetailResponseSchema = z.object({ session: chatSessionSchema, messages: z.array(chatMessageSchema) });
+
+export const personaSchema = z.enum(["warga", "mahasiswa", "pekerja", "umkm"]);
+export const aiExplainRequestSchema = z.object({
+  articleRef: z.union([articleRefSchema, z.string().regex(/^(?:ite|umkm|kerja)-\d+$/)]),
+  beforeArticleRef: articleRefSchema.optional(),
+  persona: personaSchema,
+}).strict().refine(({ articleRef, beforeArticleRef }) => !beforeArticleRef || articleRef.includes("#"));
+export const aiExplanationSchema = z.object({
+  summary: z.string(),
+  impact: z.string(),
+  watchOut: z.array(z.string()),
+  citations: z.array(sourceCitationSchema),
+});
+export const aiExplainResponseSchema = aiExplanationSchema.extend({
+  mode: z.enum(["ai", "cache", "fallback"]),
+  sourceKind: z.enum(["official", "example"]),
+  changes: z.array(diffSegmentSchema),
+  risks: z.array(riskFlagSchema),
+  notice: z.string(),
+});
+export const aiPolishRequestSchema = z.object({
+  articleRef: articleRefSchema,
+  draft: commentSchema.shape.body.trim(),
+}).strict();
+export const aiPolishResponseSchema = z.object({
+  mode: answerModeSchema,
+  polishedText: z.string().max(1500),
+  notice: z.string(),
+});
+
 export const workspaceSummaryResponseSchema = z.object({
   lastComparison: z.object({
     ...comparisonSchema.omit({ oldText: true, newText: true }).shape,
@@ -238,4 +296,8 @@ export type ChatCreateRequest = z.infer<typeof chatCreateRequestSchema>;
 export type ChatSession = z.infer<typeof chatSessionSchema>;
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 export type ChatDetailResponse = z.infer<typeof chatDetailResponseSchema>;
+export type ChatAnswerMetadata = z.infer<typeof chatAnswerMetadataSchema>;
+export type SourceCitation = z.infer<typeof sourceCitationSchema>;
+export type AiExplanation = z.infer<typeof aiExplanationSchema>;
+export type CachedAiExplanation = AiExplanation & { mode?: "ai" | "fallback" };
 export type WorkspaceSummaryResponse = z.infer<typeof workspaceSummaryResponseSchema>;
