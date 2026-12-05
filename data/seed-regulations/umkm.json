@@ -1,0 +1,44 @@
+{
+  "slug": "umkm",
+  "title": "Penataan UMKM",
+  "kind": "perda",
+  "year": 2025,
+  "category": "Daerah",
+  "status": "Rancangan",
+  "sourceLabel": "JDIHN / Peraturan.go.id (Contoh Kurasi Perda Penataan UMKM)",
+  "sourceUrl": "https://jdihn.go.id/",
+  "topics": "Perda retribusi perizinan izin usaha mikro kecil penataan kios",
+  "summary": "Penyediaan tempat usaha dan perubahan tarif kios.",
+  "articles": [
+    {
+      "articleRef": "umkm-4",
+      "number": 4,
+      "severity": "Kritis",
+      "before": "Pemerintah daerah wajib menyediakan tempat usaha bagi pedagang kecil.",
+      "after": "Pemerintah daerah dapat menyediakan tempat usaha bagi pedagang kecil.",
+      "title": "Kewajiban menjadi pilihan",
+      "note": "Penyediaan tempat usaha tidak lagi diwajibkan dalam versi baru.",
+      "perspectives": {
+        "warga": "Warga bisa menanyakan kapan pemerintah daerah akan menyediakan tempat usaha.",
+        "umkm": "Pedagang kecil perlu mengecek apakah tempat usaha tetap disediakan di daerahnya.",
+        "pekerja": "Pekerja di kios bisa meninjau apakah tempat kerja mereka masuk rencana penataan.",
+        "mahasiswa": "Bandingkan pasal ini dengan ayat yang menjelaskan kriteria penyediaan tempat usaha."
+      }
+    },
+    {
+      "articleRef": "umkm-7",
+      "number": 7,
+      "severity": "Perlu Dicek",
+      "before": "Biaya penggunaan kios ditetapkan sebesar Rp25.000 per bulan untuk setiap pedagang.",
+      "after": "Biaya penggunaan kios ditetapkan sebesar Rp40.000 per bulan untuk setiap pedagang.",
+      "title": "Retribusi naik Rp15.000",
+      "note": "Tarif bulanan naik dari Rp25.000 menjadi Rp40.000.",
+      "perspectives": {
+        "warga": "Perubahan ini berlaku untuk penggunaan kios yang disebut dalam contoh.",
+        "umkm": "Pedagang perlu menambah Rp15.000 per bulan dalam anggaran biaya kios.",
+        "pekerja": "Tarif ditagihkan kepada pedagang yang menggunakan kios.",
+        "mahasiswa": "Periksa tarif bersama ketentuan tentang pengecualian tarif."
+      }
+    }
+  ]
+}

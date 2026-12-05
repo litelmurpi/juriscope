@@ -17,6 +17,13 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-06 04:10 WIB] — `README.md` (v1.2 → v1.3) & `data/seed-regulations/` (Dataset Baru)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menambahkan direktori `data/seed-regulations/` (`umkm.json`, `ite.json`, `kerja.json`, `README.md`) berisi dataset terkurasi 3 studi kasus utama beserta tautan sumber resmi.
+  - Memperbarui [README.md](README.md): menghapus catatan tahap inisialisasi awal, memperbarui pohon direktori `apps/web/`, serta menambahkan `db:prewarm` (`apps/web/scripts/prewarm-ai.mjs`) dan perintah *smoke tests*.
+- **Alasan:** Menyelesaikan cakupan `feat/data-qa` agar dokumentasi repo, dataset studi kasus, dan verifikasi QA sinkron dengan implementasi di `dev`.
+
 ### [2026-12-05 23:00 WIB] — `README.md` (panduan pengembangan lokal)
 - **Pelaku** Codex (T9)
 - **Perubahan dan alasan** Menambahkan panduan migrasi dan seed akun juri di Neon bersama dengan opt-in eksplisit serta memperbaiki lokasi konfigurasi lokal aplikasi.

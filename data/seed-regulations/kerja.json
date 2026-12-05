@@ -1,0 +1,44 @@
+{
+  "slug": "kerja",
+  "title": "Perlindungan pekerja digital",
+  "kind": "permen",
+  "year": 2026,
+  "category": "Nasional",
+  "status": "Rancangan",
+  "sourceLabel": "PartisipasiKu BPHN / JDIH Kemnaker (Contoh Kurasi Pekerja Platform)",
+  "sourceUrl": "https://partisipasiku.bphn.go.id/",
+  "topics": "Ketenagakerjaan pekerja platform gig mitra upah perlindungan",
+  "summary": "Rincian potongan pendapatan dan tenggat banding pekerja platform.",
+  "articles": [
+    {
+      "articleRef": "kerja-5",
+      "number": 5,
+      "severity": "Penting",
+      "before": "Platform menyampaikan rincian potongan pendapatan atas permintaan pekerja.",
+      "after": "Platform menyampaikan rincian potongan pendapatan pada setiap pembayaran.",
+      "title": "Rincian diberikan saat pembayaran",
+      "note": "Pekerja mendapat rincian potongan pada setiap pembayaran di versi baru.",
+      "perspectives": {
+        "warga": "Pasal ini mengatur informasi pembayaran yang disampaikan kepada pekerja.",
+        "umkm": "Periksa apakah aturan berlaku pada jenis kerja dan platform yang digunakan.",
+        "pekerja": "Cocokkan rincian potongan dengan nilai bersih yang diterima.",
+        "mahasiswa": "Perhatikan perubahan dari pemberitahuan atas permintaan menjadi pemberitahuan rutin."
+      }
+    },
+    {
+      "articleRef": "kerja-9",
+      "number": 9,
+      "severity": "Penting",
+      "before": "Pekerja dapat mengajukan banding dalam 7 hari sejak pemberitahuan.",
+      "after": "Pekerja dapat mengajukan banding dalam 14 hari sejak pemberitahuan.",
+      "title": "Waktu banding bertambah",
+      "note": "Pekerja memiliki waktu 14 hari untuk banding pada versi baru.",
+      "perspectives": {
+        "warga": "Tenggat dihitung sejak pemberitahuan, sesuai bunyi contoh pasal.",
+        "umkm": "Jika bekerja lewat platform, catat tanggal pemberitahuan untuk menghitung tenggat.",
+        "pekerja": "Siapkan dokumen pendukung dan kirim banding sebelum batas 14 hari.",
+        "mahasiswa": "Periksa apakah ketentuan lain mendefinisikan hari kalender atau hari kerja."
+      }
+    }
+  ]
+}

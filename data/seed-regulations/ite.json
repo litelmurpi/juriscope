@@ -1,0 +1,44 @@
+{
+  "slug": "ite",
+  "title": "Revisi UU ITE",
+  "kind": "uu",
+  "year": 2024,
+  "category": "Nasional",
+  "status": "Rancangan",
+  "sourceLabel": "JDIH BPK RI / JDIH DPR RI (Contoh Kurasi Revisi UU ITE)",
+  "sourceUrl": "https://peraturan.bpk.go.id/",
+  "topics": "Undang-Undang Informasi dan Transaksi Elektronik hak pengguna pengaduan",
+  "summary": "Alasan pembatasan akun dan tenggat jawaban pengaduan.",
+  "articles": [
+    {
+      "articleRef": "ite-3",
+      "number": 3,
+      "severity": "Penting",
+      "before": "Penyelenggara dapat memberitahukan alasan pembatasan akun kepada pengguna.",
+      "after": "Penyelenggara wajib memberitahukan alasan pembatasan akun kepada pengguna.",
+      "title": "Pemberitahuan menjadi wajib",
+      "note": "Penyelenggara harus menyampaikan alasan pembatasan akun pada versi baru.",
+      "perspectives": {
+        "warga": "Pengguna yang akunnya dibatasi berhak menerima alasannya dalam contoh ini.",
+        "umkm": "Alasan pembatasan dapat membantu pedagang menyiapkan pengaduan atas akun usahanya.",
+        "pekerja": "Pemberitahuan memberi pekerja konteks saat akses ke akun dibatasi.",
+        "mahasiswa": "Telusuri cara dan tenggat pemberitahuan pada ketentuan terkait."
+      }
+    },
+    {
+      "articleRef": "ite-6",
+      "number": 6,
+      "severity": "Penting",
+      "before": "Pengaduan pengguna dijawab dalam 14 hari kerja sejak diterima.",
+      "after": "Pengaduan pengguna dijawab dalam 7 hari kerja sejak diterima.",
+      "title": "Tenggat jawaban dipersingkat",
+      "note": "Waktu menjawab pengaduan berkurang dari 14 menjadi 7 hari kerja.",
+      "perspectives": {
+        "warga": "Simpan tanggal pengaduan diterima untuk menghitung tenggat jawabannya.",
+        "umkm": "Pedagang dapat memakai tenggat baru untuk menindaklanjuti pengaduannya.",
+        "pekerja": "Hitung tenggat berdasarkan hari kerja sejak pengaduan diterima.",
+        "mahasiswa": "Bedakan tenggat menjawab pengaduan dan tenggat menyelesaikan pengaduan."
+      }
+    }
+  ]
+}
