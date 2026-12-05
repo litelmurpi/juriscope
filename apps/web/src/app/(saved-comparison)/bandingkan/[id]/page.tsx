@@ -16,6 +16,8 @@ export default async function SavedComparisonPage({ params }: { params: Promise<
     <WorkspaceShell activeNav="compare" headerLabel="Perbandingan tersimpan" user={user}>
       <ComparisonDiffView
         mode="saved"
+        comparisonId={comparison.id}
+        isLoggedIn={Boolean(user)}
         title={comparison.title}
         subtitle={`${comparison.oldLabel} / ${comparison.newLabel}`}
         oldLabel={comparison.oldLabel}

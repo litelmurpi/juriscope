@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bookmark,
@@ -9,13 +10,16 @@ import {
   FileDiff,
   FileText,
   List,
+  Loader2,
+  MessageSquare,
   Minus,
   Plus,
   RotateCw,
   Rows3,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import type { AnalysisUnit, SandboxAnalyzeResponse } from "@/lib/workspace/contract";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AnalysisUnit, ChatSession, SandboxAnalyzeResponse } from "@/lib/workspace/contract";
+import { clearPendingIntent, readPendingIntent, savePendingIntent } from "./pending-intent";
 
 type RiskFlag = AnalysisUnit["risks"][number];
 
@@ -227,6 +231,8 @@ export function ComparisonDiffView({
   newLabel,
   analysis,
   mode,
+  comparisonId,
+  isLoggedIn = false,
   editableTitle,
   onTitleChange,
   saving = false,
@@ -240,6 +246,8 @@ export function ComparisonDiffView({
   newLabel: string;
   analysis: SandboxAnalyzeResponse;
   mode: "preview" | "saved";
+  comparisonId?: string;
+  isLoggedIn?: boolean;
   editableTitle?: string;
   onTitleChange?: (value: string) => void;
   saving?: boolean;
@@ -247,10 +255,14 @@ export function ComparisonDiffView({
   onSave?: () => void;
   onEditInput?: () => void;
 }) {
+  const router = useRouter();
   const [onlyChanged, setOnlyChanged] = useState(true);
   const [desktopView, setDesktopView] = useState<DesktopViewMode>("split");
   const [mobileTab, setMobileTab] = useState<MobileTab>("changes");
   const [showDetails, setShowDetails] = useState(false);
+  const [startingChat, setStartingChat] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const resumedIntentRef = useRef(false);
 
   const visibleUnits = useMemo(() => {
     if (!onlyChanged) return analysis.units;
@@ -270,6 +282,88 @@ export function ComparisonDiffView({
     () => visibleUnits.find((unit) => unit.id === selectedId) ?? visibleUnits[0] ?? analysis.units[0],
     [analysis.units, selectedId, visibleUnits],
   );
+
+  const startAssistantSession = useCallback(
+    async (chatTitle: string, context: { kind: "comparison"; ref: string; unitId?: string; selectedText: string }) => {
+      if (!comparisonId) return;
+      const returnUrl = `/bandingkan/${comparisonId}`;
+      if (!isLoggedIn) {
+        savePendingIntent({ kind: "start_chat", title: chatTitle, context, returnUrl });
+        router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+        return;
+      }
+
+      setStartingChat(true);
+      setChatError(null);
+      try {
+        const response = await fetch("/api/chat/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: chatTitle, context }),
+        });
+
+        if (response.status === 401) {
+          savePendingIntent({ kind: "start_chat", title: chatTitle, context, returnUrl });
+          setStartingChat(false);
+          router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+          return;
+        }
+
+        if (!response.ok) {
+          setChatError("Sesi asisten gagal dibuat. Perbandingan tetap dapat dibaca, silakan coba lagi.");
+          setStartingChat(false);
+          return;
+        }
+
+        const session = (await response.json()) as ChatSession;
+        router.push(`/asisten/${session.id}`);
+      } catch {
+        setChatError("Koneksi terganggu saat membuka asisten. Silakan coba lagi.");
+        setStartingChat(false);
+      }
+    },
+    [comparisonId, isLoggedIn, router],
+  );
+
+  useEffect(() => {
+    if (!isLoggedIn || !comparisonId || resumedIntentRef.current) return;
+    resumedIntentRef.current = true;
+    const pending = readPendingIntent();
+    if (!pending || pending.kind !== "start_chat" || pending.context.kind !== "comparison") return;
+    const ref = "ref" in pending.context ? pending.context.ref : pending.context.comparisonId;
+    if (ref !== comparisonId) return;
+    clearPendingIntent();
+    if ("selectedText" in pending.context) {
+      void startAssistantSession(pending.title, {
+        kind: "comparison",
+        ref,
+        unitId: pending.context.unitId,
+        selectedText: pending.context.selectedText,
+      });
+    }
+  }, [comparisonId, isLoggedIn, startAssistantSession]);
+
+  function handleAskAssistant() {
+    if (!comparisonId || !activeUnit || startingChat) return;
+    const rawSelection = typeof window !== "undefined"
+      ? window.getSelection()?.toString().replace(/\s+/g, " ").trim() ?? ""
+      : "";
+    const normalizedOld = activeUnit.oldText.replace(/\s+/g, " ").trim();
+    const normalizedNew = activeUnit.newText.replace(/\s+/g, " ").trim();
+    const selectedText = rawSelection &&
+      (normalizedOld.includes(rawSelection) || normalizedNew.includes(rawSelection))
+      ? rawSelection
+      : normalizedNew || normalizedOld;
+    if (!selectedText) return;
+
+    const chatTitle = `${title} — ${activeUnit.label}`.slice(0, 200);
+    void startAssistantSession(chatTitle, {
+      kind: "comparison",
+      ref: comparisonId,
+      unitId: activeUnit.id,
+      selectedText,
+    });
+  }
 
   const changedCount = analysis.units.filter((u) => u.changeType !== "unchanged").length;
   const totalCount = analysis.units.length;
@@ -335,8 +429,41 @@ export function ComparisonDiffView({
               <span>{saving ? "Menyimpan..." : "Simpan hasil"}</span>
             </button>
           ) : null}
+          {mode === "saved" && comparisonId && activeUnit ? (
+            <button
+              type="button"
+              onClick={handleAskAssistant}
+              disabled={startingChat}
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
+            >
+              {startingChat ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{startingChat ? "Membuka asisten..." : "Tanya Asisten"}</span>
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {chatError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)] px-4 py-3 text-[13px] text-[var(--diff-del-ink)]"
+        >
+          <span>{chatError}</span>
+          <button
+            type="button"
+            onClick={handleAskAssistant}
+            disabled={startingChat}
+            className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
+          >
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Coba lagi</span>
+          </button>
+        </div>
+      ) : null}
 
       {saveError ? (
         <div
