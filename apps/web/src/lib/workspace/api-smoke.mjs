@@ -14,7 +14,8 @@ async function call(path, status, { method = "GET", cookie, json, form } = {}) {
   const response = await fetch(new URL(path, base), {
     method, headers, body: form ?? (json === undefined ? undefined : JSON.stringify(json)),
   });
-  assert.equal(response.status, status, method + " " + path);
+  const allowed = Array.isArray(status) ? status : [status];
+  assert(allowed.includes(response.status), `${method} ${path}: expected ${allowed.join(" or ")}, received ${response.status}`);
   return { body: await response.json(), response };
 }
 
@@ -93,10 +94,10 @@ if (noStorage) {
   const requestId = randomUUID();
   const input = { id: requestId, title: "Perbandingan Pasal 4", source: "paste", oldLabel: "Lama", newLabel: "Baru", oldText, newText };
   const save = () => call("/api/comparisons", 201, { method: "POST", cookie: cookieA, json: input });
-  const [first, second] = await Promise.all([save(), save()]);
+  const [first, ...retries] = await Promise.all(Array.from({ length: 4 }, save));
   const id = first.body.comparison.id;
   assert.notEqual(id, requestId);
-  assert.deepEqual(first.body, second.body);
+  for (const retry of retries) assert.deepEqual(first.body, retry.body);
   assert.equal(first.body.comparison.stats.riskCount, 1);
   const comparisonPath = "/api/comparisons/" + id;
   assert.equal((await call(comparisonPath, 200, { cookie: cookieA })).body.comparison.newText, newText);
@@ -115,10 +116,12 @@ if (noStorage) {
   assert.deepEqual((await call("/api/collection?q=none", 200, { cookie: cookieA })).body.items, []);
   assert.deepEqual((await call(summaryPath, 200, { cookie: cookieB })).body, emptySummary);
 
-  const { body: upload } = await call("/api/uploads", 201, {
-    method: "POST", cookie: cookieA,
-    json: { filename: "version.pdf", sizeBytes: pdf.length, extractedText: pdfResult.oldText },
-  });
+  const uploadInput = { id: randomUUID(), filename: "version.pdf", sizeBytes: pdf.length, extractedText: pdfResult.oldText };
+  const uploadDocument = () => call("/api/uploads", [200, 201], { method: "POST", cookie: cookieA, json: uploadInput });
+  const [uploaded, ...uploadRetries] = await Promise.all(Array.from({ length: 4 }, uploadDocument));
+  assert.equal([uploaded, ...uploadRetries].filter(({ response }) => response.status === 201).length, 1);
+  const upload = uploaded.body;
+  for (const retry of uploadRetries) assert.deepEqual(upload, retry.body);
   const uploadPath = "/api/uploads/" + upload.id;
   assert.deepEqual((await call(uploadPath, 200, { cookie: cookieA })).body, upload);
   const collectionInput = { kind: "document", title: "Versi lama", refId: upload.id };

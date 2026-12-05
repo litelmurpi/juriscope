@@ -22,13 +22,13 @@ export function POST(request: Request) {
     const { title, source, oldLabel, newLabel, oldText, newText, regulationRef } = input;
     const analysis = analyzeComparison(oldText, newText);
 
-    // Both records commit together, including when using the Neon HTTP driver.
+    // Both records commit together. Retries may conflict on either unique index.
     await db.execute(sql`
       with saved as (
         insert into ${comparisons} (id, owner_id, title, source, old_label, new_label, old_text, new_text, regulation_ref, stats)
         values (${id}, ${ownerId}, ${title}, ${source}, ${oldLabel}, ${newLabel}, ${oldText}, ${newText},
                 ${regulationRef ?? null}, ${JSON.stringify(analysis.stats)}::jsonb)
-        on conflict (id) do nothing
+        on conflict do nothing
         returning id, owner_id, title
       )
       insert into ${collectionItems} (owner_id, kind, comparison_id, title, href)

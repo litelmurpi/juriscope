@@ -9,7 +9,7 @@ export function POST(request: Request) {
     if (input instanceof Response) return input;
 
     const id = workspaceRecordId(ownerId, "upload", input.id);
-    const [added] = await db.insert(uploads).values({ ...input, id, ownerId }).onConflictDoNothing({ target: uploads.id }).returning();
+    const [added] = await db.insert(uploads).values({ ...input, id, ownerId }).onConflictDoNothing().returning();
     if (added) return workspaceJson(serializeUpload(added), 201);
 
     const [existing] = await db.select().from(uploads).where(ownedUpload(id, ownerId));
