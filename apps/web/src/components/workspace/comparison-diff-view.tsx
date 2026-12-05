@@ -52,7 +52,7 @@ function DelToken({ value }: { value: string }) {
   return (
     <del className="rounded-[4px] bg-[var(--diff-del-bg)] px-1 py-0.5 text-[var(--diff-del-ink)] no-underline">
       <span className="sr-only">Dihapus: </span>
-      <span aria-hidden="true" className="select-none font-semibold">− </span>
+      <span aria-hidden="true" className="select-none font-semibold">{"−\u00A0"}</span>
       <span className="line-through decoration-[1.5px]">{value}</span>
     </del>
   );
@@ -62,7 +62,7 @@ function InsToken({ value }: { value: string }) {
   return (
     <ins className="rounded-[4px] bg-[var(--diff-add-bg)] px-1 py-0.5 text-[#1e5836] no-underline">
       <span className="sr-only">Ditambah: </span>
-      <span aria-hidden="true" className="select-none font-semibold">+ </span>
+      <span aria-hidden="true" className="select-none font-semibold">{"+\u00A0"}</span>
       {value}
     </ins>
   );
@@ -71,9 +71,9 @@ function InsToken({ value }: { value: string }) {
 function DiffLegend() {
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px]" aria-label="Keterangan penanda perubahan">
-      <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--diff-del-bg)] px-2 py-0.5 font-semibold text-[var(--diff-del-ink)] line-through">
+      <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--diff-del-bg)] px-2 py-0.5 font-semibold text-[var(--diff-del-ink)]">
         <span aria-hidden="true">−</span>
-        <span>Dihapus</span>
+        <span className="line-through">Dihapus</span>
       </span>
       <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--diff-add-bg)] px-2 py-0.5 font-semibold text-[#1e5836]">
         <span aria-hidden="true">+</span>
@@ -305,7 +305,7 @@ export function ComparisonDiffView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {mode === "preview" && onEditInput ? (
+          {mode === "preview" && onEditInput && !analysis.noChanges ? (
             <button
               type="button"
               onClick={onEditInput}
@@ -314,7 +314,7 @@ export function ComparisonDiffView({
               <Edit3 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Ubah input</span>
             </button>
-          ) : (
+          ) : mode === "saved" ? (
             <Link
               href="/bandingkan"
               className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
@@ -322,7 +322,7 @@ export function ComparisonDiffView({
               <FileDiff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Bandingkan versi baru</span>
             </Link>
-          )}
+          ) : null}
 
           {mode === "preview" && onSave ? (
             <button
@@ -376,9 +376,11 @@ export function ComparisonDiffView({
                   <span>{stats.riskCount} Perlu Diwaspadai</span>
                 </span>
               ) : null}
-              <span className="ws-tabular text-[var(--ws-ink-muted)]">
-                +{stats.added} ditambah · −{stats.removed} dihapus
-              </span>
+              {stats.added > 0 || stats.removed > 0 ? (
+                <span className="ws-tabular text-[var(--ws-ink-muted)]">
+                  +{stats.added} bagian baru · −{stats.removed} bagian dihapus
+                </span>
+              ) : null}
             </div>
 
             <button
