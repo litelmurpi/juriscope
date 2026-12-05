@@ -9,8 +9,8 @@ export const ownedComparison = (id: string, ownerId: string) =>
 export const ownedUpload = (id: string, ownerId: string) =>
   and(eq(uploads.id, id), eq(uploads.ownerId, ownerId));
 
-export const comparisonHref = (id: string) => "/sandbox?comparison=" + id;
-export const uploadHref = (id: string) => "/sandbox?upload=" + id;
+export const comparisonHref = (id: string) => "/bandingkan/" + id;
+export const uploadHref = (id: string) => "/bandingkan?upload=" + id;
 
 export function serializeComparison(row: typeof comparisons.$inferSelect): Comparison {
   const { ownerId: _owner, regulationRef, createdAt, updatedAt, ...comparison } = row;
