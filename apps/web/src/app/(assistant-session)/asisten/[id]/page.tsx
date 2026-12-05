@@ -24,6 +24,7 @@ export default async function AssistantDetailPage({
       headerLabel="Asisten hukum"
       user={data.user}
       loginCallbackURL={`/asisten/${id}`}
+      fillViewport
     >
       <AssistantChatView data={data} />
     </WorkspaceShell>
