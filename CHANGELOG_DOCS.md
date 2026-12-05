@@ -17,6 +17,10 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 23:00 WIB] — `README.md` (panduan pengembangan lokal)
+- **Pelaku** Codex (T9)
+- **Perubahan dan alasan** Menambahkan panduan migrasi dan seed akun juri di Neon bersama dengan opt-in eksplisit serta memperbaiki lokasi konfigurasi lokal aplikasi.
+
 ### [2026-12-05 22:47 WIB] — `PRD.md` (v1.6 → v1.7)
 - **Pelaku** Codex (T8)
 - **Perubahan dan alasan** FR-06.2 menetapkan satu akun penguji bersama yang sudah tersedia untuk akses satu klik, beserta konfigurasi server dan respons ketika akses tidak tersedia. Perubahan ini menyelaraskan PRD dengan alur penjurian yang memakai akun hasil seed lokal.

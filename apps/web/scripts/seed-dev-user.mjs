@@ -1,13 +1,16 @@
 import postgres from "postgres";
 
 async function seedDevUser() {
-  const { NODE_ENV, DATABASE_URL, BETTER_AUTH_URL, DEV_SEED_EMAIL, DEV_SEED_PASSWORD } = process.env;
+  const { NODE_ENV, DATABASE_URL, BETTER_AUTH_URL, DEV_SEED_EMAIL, DEV_SEED_PASSWORD, DEV_SEED_ALLOW_REMOTE } = process.env;
   if (NODE_ENV === "production") throw new Error("Seed is disabled in production.");
 
   const localHosts = ["localhost", "127.0.0.1"];
   const db = URL.parse(DATABASE_URL ?? "");
-  if (!db || !["postgres:", "postgresql:"].includes(db.protocol) || !localHosts.includes(db.hostname)) {
-    throw new Error("Seed requires a local PostgreSQL database.");
+  if (!db?.hostname || !["postgres:", "postgresql:"].includes(db.protocol)) {
+    throw new Error("Seed requires a valid PostgreSQL URL.");
+  }
+  if (!localHosts.includes(db.hostname) && DEV_SEED_ALLOW_REMOTE !== "1") {
+    throw new Error("Remote seeding requires DEV_SEED_ALLOW_REMOTE=1.");
   }
   const auth = URL.parse(BETTER_AUTH_URL ?? "");
   if (!auth || auth.protocol !== "http:" || !localHosts.includes(auth.hostname)) {
