@@ -43,23 +43,25 @@ Proyek ini menggunakan pendekatan **Arsitektur Hybrid** untuk menjamin **0% halu
 ```text
 juriscope/
 ├── apps/
-│   └── web/                      # Aplikasi Next.js (UI Workspace, API Routes, Export PDF/PNG)
+│   └── web/
+│       ├── drizzle/              # Migrasi SQL Drizzle (auth, workspace, participation, grounded AI)
+│       ├── scripts/              # seed-dev-user.mjs & prewarm-ai.mjs
+│       └── src/                  # Halaman App Router, API Routes, Export PDF/PNG, DB & Lib
 ├── packages/
 │   └── legal-engine/             # Inti Deterministik Non-AI (Parser, Diff, Risk Scanner, Graph, TF-IDF)
 ├── data/
 │   └── seed-regulations/         # Dataset terkurasi 3 studi kasus regulasi Indonesia
 ├── pnpm-workspace.yaml           # Konfigurasi paket monorepo pnpm
 ├── PRD.md                        # Product Requirements Document (acuan utama)
-├── DESIGN.md                     # Sistem desain & token visual (Ember Window v2.1)
+├── DESIGN.md                     # Sistem desain & token visual
 ├── AGENTS.md                     # Panduan kerja tim & AI Agent
+├── BRANCH_JOBDESK.md             # Pembagian kerja paralel per branch
 └── CHANGELOG_DOCS.md             # Log riwayat perubahan dokumen proyek
 ```
 
-*(Catatan: Saat ini repositori berada pada tahap inisialisasi awal; direktori `apps/`, `packages/`, dan `data/` akan dibuat pada Fase 1 implementasi.)*
-
 ---
 
-## Panduan Pengembangan Lokal *(Akan Diaktifkan Setelah Fase 1)*
+## Panduan Pengembangan Lokal
 
 ```bash
 # 1. Clone repositori
@@ -72,18 +74,35 @@ pnpm install
 # 3. Salin environment variable (jangan commit .env.local!)
 cp .env.example apps/web/.env.local
 
-# 4. Jalankan unit test legal-engine
-pnpm test
+# 4. Jalankan migrasi database Neon
+pnpm --filter web db:migrate
 
-# 5. Jalankan server pengembangan
+# 5. Jalankan unit test legal-engine & typecheck
+pnpm test
+pnpm typecheck
+
+# 6. Jalankan server pengembangan
 pnpm dev
 ```
 
-### Seed akun juri di Neon bersama
+### Seed Akun Juri, Pre-Warm AI & Smoke Tests
 
-Jalankan `pnpm --filter web db:migrate` dengan URL direct Neon di environment proses. Jalankan server aplikasi lokal dan `pnpm --filter web db:seed-dev` dengan URL pooled yang sama di environment kedua proses.
-
-Khusus proses seed, set `DEV_SEED_ALLOW_REMOTE=1` dan gunakan `DEV_SEED_EMAIL` serta `DEV_SEED_PASSWORD` dari konfigurasi lokal. Arahkan `BETTER_AUTH_URL` ke server lokal tersebut dan samakan `DEMO_LOGIN_EMAIL` dengan `DEV_SEED_EMAIL` di server. Jalankan seed di luar `NODE_ENV=production`.
+1. **Seed akun demo/juri di Neon bersama:**
+   Jalankan `pnpm --filter web db:migrate` dengan URL direct Neon, lalu nyalakan server lokal (`pnpm dev`) dan jalankan `db:seed-dev` dengan `DEV_SEED_ALLOW_REMOTE=1`, `DEV_SEED_EMAIL`, `DEV_SEED_PASSWORD`, serta samakan `DEMO_LOGIN_EMAIL` dengan `DEV_SEED_EMAIL`.
+   ```bash
+   DEV_SEED_ALLOW_REMOTE=1 DEV_SEED_EMAIL='tester@juriscope.local' DEV_SEED_PASSWORD='Password123' pnpm --filter web db:seed-dev
+   ```
+2. **Pre-warm cache AI (`ai_analyses` untuk 3 studi kasus × 4 persona):**
+   Dengan server lokal (`pnpm dev`) aktif:
+   ```bash
+   pnpm --filter web db:prewarm
+   ```
+3. **Jalankan *smoke tests* API, partisipasi, & ekspor PDF/PNG:**
+   ```bash
+   node apps/web/src/lib/workspace/api-smoke.mjs http://localhost:3000
+   node apps/web/src/lib/workspace/participation-smoke.mjs http://localhost:3000
+   node apps/web/src/lib/export/export-smoke.mjs http://localhost:3000
+   ```
 
 ---
 
