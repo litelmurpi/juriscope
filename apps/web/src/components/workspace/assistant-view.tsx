@@ -791,10 +791,10 @@ export function AssistantWorkspace({
 
           {/* Scrollable upper/message region */}
           {isNewChat ? (
-            <div className="order-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-4 lg:flex-none lg:overflow-visible lg:px-8 lg:py-0">
+            <div className="order-1 flex min-h-[112px] flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-3 lg:min-h-0 lg:flex-none lg:overflow-visible lg:px-8 lg:py-0">
               <div className="my-auto flex flex-col items-center">
                 <JuriscopeAvatar size="lg" />
-                <h2 className="ws-serif mt-3.5 text-center text-[24px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[28px]">
+                <h2 className="ws-serif mt-3 text-center text-[24px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[28px]">
                   Asisten Juriscope
                 </h2>
               </div>
@@ -970,7 +970,7 @@ export function AssistantWorkspace({
           {isNewChat ? (
             <div
               aria-label="Contoh pertanyaan hukum"
-              className="order-2 max-h-[144px] shrink-0 overflow-y-auto px-3 pb-2.5 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:overflow-visible lg:px-8 lg:pb-0"
+              className="order-2 max-h-[38%] shrink-0 overflow-y-auto overscroll-contain px-3 pb-2.5 lg:order-3 lg:mt-4 lg:max-h-none lg:w-full lg:max-w-[640px] lg:overflow-visible lg:px-8 lg:pb-0"
             >
               <div className="flex flex-wrap justify-start gap-2 lg:justify-center">
                 {ASSISTANT_STARTER_PROMPTS.map((prompt) => (
