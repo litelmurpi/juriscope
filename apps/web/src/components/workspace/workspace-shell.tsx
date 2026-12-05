@@ -30,7 +30,7 @@ const PRIMARY_NAV: NavItem[] = [
   { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
   { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
   { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
-  { key: "assistant", label: "Asisten hukum", href: "/asisten", icon: MessageSquare },
+  { key: "assistant", label: "Tanya Juris", href: "/asisten", icon: MessageSquare },
   { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
 ];
 
@@ -169,7 +169,7 @@ export function WorkspaceShell({
               </span>
               <div className="min-w-0 flex-1">
                 <p
-                  className={`text-[14px] font-semibold leading-[1.25] text-[var(--ws-ink)] ${user.isDemo ? "wrap-anywhere" : "truncate"}`}
+                  className="truncate text-[14px] font-semibold leading-[1.25] text-[var(--ws-ink)]"
                   title={user.name}
                 >
                   {user.name}
@@ -318,7 +318,7 @@ export function WorkspaceShell({
                       </span>
                       <div className="min-w-0">
                         <p
-                          className={`text-[14px] font-semibold text-[var(--ws-ink)] ${user.isDemo ? "wrap-anywhere" : "truncate"}`}
+                          className="truncate text-[14px] font-semibold text-[var(--ws-ink)]"
                           title={user.name}
                         >
                           {user.name}

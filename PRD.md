@@ -307,7 +307,7 @@ erDiagram
 - **Tabel Sesi `Better Auth`:** Skema Drizzle turut menyertakan tabel inti `Better Auth` (`sessions`, `accounts`, `verifications`) yang berelasi langsung ke `USERS`.
 - **Ruang kerja:** Perbandingan menyimpan teks kedua versi dan ringkasan deterministik. Unggahan menyimpan teks hasil ekstraksi. Koleksi menyimpan tautan internal, dengan FRBR untuk regulasi dan referensi ke unggahan atau perbandingan yang dimiliki akun yang sama.
 - **Komentar:** `article_id` menyimpan FRBR regulasi resmi dan penanda unit. Server memeriksa keberadaan unit pada naskah resmi saat draf dibuat. `href` mengarah ke bagian Pasal pada pembaca resmi. Status `published` memerlukan `published_at` dan konfirmasi pemilik. Penghapusan draf mengosongkan isi, usulan, dan nama penulis. Baris penanda diabaikan oleh Aktivitas saya dan tetap dihitung selama jendela pembatasan. Operasi suara menggunakan kunci baris komentar dan penghitung diperbarui oleh trigger.
-- **Asisten:** Sesi menyimpan referensi pasal atau unit diff yang dipilih dalam `context`. Pesan dan sesi wajib dimiliki akun yang sama. `answer` menyimpan mode jawaban asisten dan `citations`. Penyimpanan pertanyaan, jawaban, dan pembaruan sesi terakhir berlangsung dalam satu pernyataan SQL.
+- **Asisten (Juris):** Karakter asisten hukum bernama **Juris**. Sesi menyimpan referensi pasal atau unit diff yang dipilih dalam `context`. Pesan dan sesi wajib dimiliki akun yang sama. `answer` menyimpan mode jawaban asisten dan `citations`. Penyimpanan pertanyaan, jawaban, dan pembaruan sesi terakhir berlangsung dalam satu pernyataan SQL.
 - **Koneksi:** Produksi menggunakan Neon HTTP. Pengembangan dengan `DATABASE_URL` di alamat loopback menggunakan PostgreSQL melalui TCP.
 
 ---

@@ -17,6 +17,26 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-06 00:55 WIB] — `docs/figcraft-frame-map.md` dan `DESIGN.md` (v2.4)
+- **Pelaku:** AI Agent (T10d Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui label menu navigasi dan judul layar awal asisten menjadi **Tanya Juris** pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dan [DESIGN.md](DESIGN.md) sementara nama karakter asisten tetap **Juris**.
+- **Alasan:** Menyelaraskan dokumentasi navigasi dan layar percakapan baru dengan penamaan tombol CTA dan footer bawah halaman.
+
+### [2026-12-06 00:48 WIB] — `docs/figcraft-frame-map.md`, `DESIGN.md` (v2.3 → v2.4), dan `PRD.md` (v1.7)
+- **Pelaku:** AI Agent (T10c Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menetapkan nama karakter asisten dan label menu navigasi asisten menjadi **Juris** (*Asisten hukum Juriscope*) pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) (tabel navigasi & baris Frame `16`), [DESIGN.md](DESIGN.md) (Bagian 7.2), serta [PRD.md](PRD.md) (Bagian 6.2).
+- **Alasan:** Menyeragamkan penamaan asisten **Juris** dan tombol `Tanya Juris` di seluruh antarmuka dan dokumentasi proyek.
+
+### [2026-12-06 00:35 WIB] — `docs/figcraft-frame-map.md` (v1.5 → v1.6)
+- **Pelaku:** AI Agent (T10b Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk tata letak penuh `100dvh` khusus `/asisten` dan `/asisten/[id]` dengan rail ikon kiri, panel riwayat dapat dilipat (`Hari ini` / `7 hari terakhir`), identitas sticky tengah-atas bergaya Muse saat percakapan berjalan, serta laci riwayat HP.
+- **Alasan:** Menyelaraskan peta frame dengan koreksi struktur T10b tanpa mengubah `WorkspaceShell` halaman ruang kerja lain.
+
+### [2026-12-05 23:45 WIB] — `docs/figcraft-frame-map.md` (v1.4 → v1.5)
+- **Pelaku:** AI Agent (T10 Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk mencatat komponen `AssistantWorkspace` bersama `JuriscopeAvatar` monokrom, chip konteks lepas-pasang, serta mode **Pratinjau** 4 keadaan (`assistant-mock.ts`) di `/asisten` dan `/asisten/[id]` sembari mempertahankan daftar sesi akun dan pemeriksaan kepemilikan 404.
+- **Alasan:** Menyelaraskan peta frame dengan pembaruan antarmuka Asisten Juriscope pada tugas T10.
+
 ### [2026-12-05 23:00 WIB] — `README.md` (panduan pengembangan lokal)
 - **Pelaku** Codex (T9)
 - **Perubahan dan alasan** Menambahkan panduan migrasi dan seed akun juri di Neon bersama dengan opt-in eksplisit serta memperbaiki lokasi konfigurasi lokal aplikasi.

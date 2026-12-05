@@ -14,7 +14,7 @@ Urutan menu pada sidebar desktop (`>= 1024px`, mengacu ke Frame `00 · Dashboard
 | **Ringkasan** | `/ruang-kerja` | Perlu sesi | Halaman utama ruang kerja pengguna (`Ruang kerja saya`) |
 | **Koleksi saya** | `/koleksi` | Perlu sesi | Regulasi tersimpan, dokumen unggahan, dan hasil perbandingan/ekspor |
 | **Bandingkan versi** | `/bandingkan` | Publik (simpan perlu sesi) | Alur unggah PDF / tempel teks dan perbandingan dua versi |
-| **Asisten hukum** | `/asisten` | Perlu sesi | Tanya jawab kontekstual berbasis pasal rujukan |
+| **Tanya Juris** | `/asisten` | Perlu sesi | Tanya jawab kontekstual berbasis pasal rujukan |
 | **Aktivitas saya** | `/aktivitas` | Perlu sesi | Draf usulan redaksi, komentar terbit, dan dukungan |
 | **Jelajahi regulasi** | `/cari` | Publik | Pencarian katalog regulasi publik |
 | **Masuk / Sesi** | `/masuk?callbackURL=<route>` | Publik | Pengalihan otomatis memakai `safeCallbackURL` dari `components/auth/callback-url.ts` |
@@ -24,7 +24,7 @@ Urutan menu pada sidebar desktop (`>= 1024px`, mengacu ke Frame `00 · Dashboard
   - CTA **Bandingkan versi** -> `/bandingkan`
   - Kartu **Lanjutkan perbandingan** (bila sudah ada perbandingan terakhir) -> `lastComparison.href` (default `/bandingkan` atau `/bandingkan/[id]`); bila akun baru -> tombol **Bandingkan dua versi** -> `/bandingkan`
   - Input **Cari di koleksi** -> filter langsung pada `/koleksi?q=<kata>` atau pencarian koleksi pribadi
-  - Widget **Asisten hukum** -> `/asisten` (atau `/asisten?session=<id>`)
+  - Widget **Asisten hukum (Juris)** -> `/asisten` (atau `/asisten?session=<id>`)
 - Dari `/koleksi`:
   - Setiap item membuka sumber/versi tepatnya lewat `item.href` dari data (mis. `/regulasi/...`, `/pasal/...`, `/bandingkan/[id]`, atau pratinjau dokumen).
   - CTA **Unggah dokumen** -> `/bandingkan`
@@ -60,7 +60,7 @@ Keterangan status:
 | 13 | `13 · Ekspor kartu fakta PNG` (`#708`, `1440x755`) | `13 · Ekspor kartu fakta PNG • HP` (`#1497`, `393x636`) | `/api/og/fact-card` *(terpasang per pasal di `/regulasi/[...frbr]`)* | `FactCardPngButton` (`apps/web/src/components/export/download-buttons.tsx`), `next/og` (`api/og/fact-card/route.tsx`) | **Dibangun (T7c + T7b)** — memakai tombol unduh langsung per pasal (bukan modal/halaman terpisah); publik tanpa login |
 | 14 | `14 · Koleksi pribadi` (`#756`, `1440x750`) | `14 · Koleksi pribadi • HP` (`#1519`, `393x676`) | `/koleksi` | `WorkspaceShell`, `CollectionView` | **Dibangun (T3)** |
 | 15 | `15 · Detail hasil tersimpan` (`#814`, `1440x718`) | `15 · Detail hasil tersimpan • HP` (`#1555`, `393x620`) | `/bandingkan/[id]`, `/regulasi/[...frbr]`, `/bandingkan?upload=[id]` *(lewat `item.href` di `/koleksi`; `/koleksi/[id]` tidak dibuat)* | `CollectionView`, `SavedComparisonPage` (`ComparisonDiffView`) | **Ditangani langsung lewat target item** — item koleksi membuka `/bandingkan/[id]` atau sumber regulasi/unggahannya; route `/koleksi/[id]` tidak dibuat |
-| 16 | `16 · Asisten hukum` (`#857`, `1440x740`) | `16 · Asisten hukum • HP` (`#1576`, `393x665`) | `/asisten` & `/asisten/[id]` | `WorkspaceShell`, `AssistantSessionListView`, `AssistantChatView` | **Dibangun (T7b)** — daftar sesi akun, chat kontekstual pasal/diff + sitasi, non-pemilik -> 404 |
+| 16 | `16 · Asisten hukum` (`#857`, `1440x740`) | `16 · Asisten hukum • HP` (`#1576`, `393x665`) | `/asisten` & `/asisten/[id]` | `AssistantWorkspace` (`AssistantSessionListView`, `AssistantChatView`), `JuriscopeAvatar` | **Dibangun (T7b + T10b full-screen · Juris)** — karakter asisten bernama **Juris** (*Asisten hukum Juriscope*); tata letak penuh `100dvh` dengan rail ikon kiri + panel riwayat dapat dilipat (`Hari ini` / `7 hari terakhir`), layar awal Dot/Lexpand, identitas sticky Muse di tengah atas saat chat berjalan, jawaban terstruktur + aksi lokal, chip konteks lepas-pasang, & non-pemilik -> 404 |
 | 17 | `17 · Riwayat aktivitas` (`#910`, `1440x680`) | `17 · Riwayat aktivitas • HP` (`#1599`, `393x480`) | `/aktivitas` | `WorkspaceShell`, `ActivityView` | **Dibangun (T3)** |
 | 18 | `18 · Masuk saat berpartisipasi` (`#962`, `1440x730`) | `18 · Masuk saat berpartisipasi • HP` (`#1629`, `393x590`) | `/masuk?callbackURL=<route>` | `LoginPage`, `AuthForm` | **Sudah ada (Auth)** |
 | 19 | `19 · Tempel teks dari foto` (`#1007`, `1440x700`) | `19 · Tempel teks dari foto • HP` (`#1652`, `393x570`) | `/bandingkan?mode=tempel` | `CompareWorkspace` (`mode: "paste"`) | **Dibangun (T5)** |
@@ -78,7 +78,7 @@ Keterangan status:
 ## 3. Rangkuman Alur Prototipe (Prototype Transitions)
 
 Dari metadata `prototypeInteractions` pada `Juriscope - Alur Fitur.figcraft`:
-1. **Navigasi Sidebar & Menu HP (`22`)**: `Ringkasan` -> `00`, `Jelajahi regulasi` -> `01` (`/cari`), `Koleksi saya` -> `14` (`/koleksi`), `Bandingkan versi` -> `02` (`/bandingkan`), `Asisten hukum` -> `16` (`/asisten`), `Aktivitas saya` -> `17` (`/aktivitas`).
+1. **Navigasi Sidebar & Menu HP (`22`)**: `Ringkasan` -> `00`, `Jelajahi regulasi` -> `01` (`/cari`), `Koleksi saya` -> `14` (`/koleksi`), `Bandingkan versi` -> `02` (`/bandingkan`), `Tanya Juris` -> `16` (`/asisten`), `Aktivitas saya` -> `17` (`/aktivitas`).
 2. **Dashboard (`00`)**:
    - CTA `Bandingkan versi` -> `02` (`/bandingkan`).
    - Tombol `Lanjutkan perbandingan` -> `05` (`/bandingkan` / hasil terakhir).

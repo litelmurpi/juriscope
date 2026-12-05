@@ -499,7 +499,7 @@ export function OfficialArticleWorkspace({
           ) : (
             <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
           )}
-          <span>{startingChat ? "Membuka asisten..." : "Tanya Asisten"}</span>
+          <span>{startingChat ? "Membuka Juris..." : "Tanya Juris"}</span>
         </button>
       </div>
 
