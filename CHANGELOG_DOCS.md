@@ -17,6 +17,13 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-06 14:04 WIB] — `AGENTS.md` & `.github/` (Setup PR Reviewer & CI)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menambahkan `.github/workflows/pr-check.yml` (CI otomatis `pnpm test`, `pnpm typecheck`, `pnpm --filter web build` untuk PR ke `dev` dan `main`), `.github/PULL_REQUEST_TEMPLATE.md`, dan `.github/CODEOWNERS`.
+  - Menambahkan Bagian 6 (**Protokol PR Reviewer**) di [AGENTS.md](AGENTS.md).
+- **Alasan:** Menstandarkan *automated check* dan proses review PR sebelum kode di-*merge* ke `dev` maupun `main`.
+
 ### [2026-12-06 04:10 WIB] — `README.md` (v1.2 → v1.3) & `data/seed-regulations/` (Dataset Baru)
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:**
