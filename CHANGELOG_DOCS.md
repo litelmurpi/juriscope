@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-05 09:25 WIB] — `FEATURES.md` (v1.0 — Dokumen Baru)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Membuat [FEATURES.md](FEATURES.md) berisi daftar fitur F1–F8 (dipetakan ke FR-01–FR-07 & NFR, lengkap dengan label UI, kebutuhan login, dan prioritas P0–P2), daftar halaman App Router (route yang sudah ada & yang belum dibuat), pemetaan endpoint API ke halaman, serta alur demo juri.
+- **Alasan:** Memberi acuan ringkas fitur & halaman yang diturunkan dari `PRD.md` v1.6 agar pembagian kerja frontend/backend lebih jelas.
+
 ### [2026-12-04 22:53 WIB] — `DESIGN.md` (v2.1 → v2.2)
 - **Pelaku** AI Agent (Codex).
 - **Perubahan** Mencatat beranda monokrom, pencarian, perbandingan pasal, dan spesifikasi kartu fitur beserta lokasi CSS di monorepo.
