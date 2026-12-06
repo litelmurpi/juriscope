@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { GlassInputWrapper, SignInPage, type Testimonial } from "@/components/ui/sign-in";
 import { signIn, signInDemo, signUp } from "@/lib/auth-client";
+import { DEFAULT_CALLBACK_URL } from "./callback-url";
 
 type Action = "email" | "google" | "demo";
 type AuthError = { code?: string; message?: string; status?: number };
@@ -37,8 +38,8 @@ const PASSWORD_RULE = "Kata sandi harus terdiri dari 8 sampai 128 karakter.";
 
 function formatAuthError(error: AuthError, action: Action, register: boolean): string {
   if (error.status === 429) return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
-  if (error.status === 503) return "Layanan autentikasi belum tersedia saat ini. Coba lagi nanti.";
   if (action === "demo") return "Akses cepat Juri belum bisa dibuka saat ini. Coba lagi nanti.";
+  if (error.status === 503) return "Layanan autentikasi belum tersedia saat ini. Coba lagi nanti.";
   if (action === "google") {
     const msg = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
     if (error.status === 400 || error.status === 404 || msg.includes("provider")) {
@@ -79,7 +80,9 @@ export function AuthForm({ mode, callbackURL }: {
   const submitting = useRef(false);
 
   const otherPage = register ? "/masuk" : "/daftar";
-  const otherHref = callbackURL === "/" ? otherPage : `${otherPage}?${new URLSearchParams({ callbackURL })}`;
+  const otherHref = callbackURL === DEFAULT_CALLBACK_URL
+    ? otherPage
+    : `${otherPage}?${new URLSearchParams({ callbackURL })}`;
 
   async function run(action: Action, request: () => Promise<AuthResult>) {
     if (submitting.current) return;

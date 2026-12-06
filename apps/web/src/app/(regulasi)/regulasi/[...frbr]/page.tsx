@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
+import { and, eq } from "drizzle-orm";
 import { ExternalLink } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { getOptionalWorkspaceUser } from "@/app/(workspace)/_data";
 import { JuriscopePageFrame } from "@/components/juriscope-landing";
+import { OfficialArticleWorkspace } from "@/components/regulasi/official-article-workspace";
+import { getDb } from "@/db";
+import { collectionItems } from "@/db/schema";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import { readOfficialRegulation } from "@/lib/official-regulation";
 import { RegulationBreadcrumb } from "../../regulation-breadcrumb";
@@ -24,8 +29,42 @@ const readerMessages = {
   offline: "Naskah resmi gagal dimuat. Coba muat ulang halaman.",
 };
 
-async function OfficialText({ source, path }: { source: string | null; path: string }) {
-  const result = await readOfficialRegulation(source, path);
+async function isRegulationSaved(userId: string | undefined, path: string): Promise<boolean> {
+  if (!userId) return false;
+  const db = getDb();
+  if (!db) return false;
+  const normalizedFrbr = "/" + path.replace(/^\//, "").toLowerCase();
+  const rows = await db
+    .select({ id: collectionItems.id })
+    .from(collectionItems)
+    .where(
+      and(
+        eq(collectionItems.ownerId, userId),
+        eq(collectionItems.kind, "regulation"),
+        eq(collectionItems.frbr, normalizedFrbr),
+      ),
+    )
+    .limit(1)
+    .catch(() => []);
+  return rows.length > 0;
+}
+
+async function OfficialText({
+  source,
+  path,
+  title,
+  subtitle,
+}: {
+  source: string | null;
+  path: string;
+  title: string;
+  subtitle?: string;
+}) {
+  const [result, user] = await Promise.all([
+    readOfficialRegulation(source, path),
+    getOptionalWorkspaceUser(),
+  ]);
+  const initialSaved = result.state === "ready" ? await isRegulationSaved(user?.id, path) : false;
   const sourcePage = source && !/\.pdf$/i.test(new URL(source).pathname) ? source : null;
   const previewUrl = result.state === "too-large" || result.state === "unreadable" ? result.pdfUrl : null;
 
@@ -33,42 +72,33 @@ async function OfficialText({ source, path }: { source: string | null; path: str
     <section aria-labelledby="regulation-text">
       <div className={styles.readerHeading}>
         <h2 id="regulation-text">Isi peraturan</h2>
-        {sourcePage && <a className={styles.sourcePageLink} href={sourcePage} target="_blank" rel="noopener noreferrer"
-          aria-label="Naskah resmi (buka di tab baru)">
-          Naskah resmi <ExternalLink size={14} aria-hidden="true" />
-        </a>}
+        {result.state !== "ready" && sourcePage && (
+          <a className={styles.sourcePageLink} href={sourcePage} target="_blank" rel="noopener noreferrer"
+            aria-label="Naskah resmi (buka di tab baru)">
+            Naskah resmi <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        )}
       </div>
-      {result.state === "ready" || result.state === "text" ? (
+      {result.state === "ready" ? (
+        <OfficialArticleWorkspace
+          regulationPath={path}
+          regulationTitle={title}
+          regulationSubtitle={subtitle}
+          sourcePage={sourcePage}
+          partial={result.partial}
+          articles={result.articles}
+          isLoggedIn={Boolean(user)}
+          initialSaved={initialSaved}
+        />
+      ) : result.state === "text" ? (
         <>
           <p className={styles.readerNote}>
             Hasil ekstraksi naskah resmi{result.partial ? ", ditampilkan sebagian" : ""}.
           </p>
-          {result.state === "ready" ? (
-            <div className={styles.reader}>
-              <nav className={styles.contents} aria-label="Daftar pasal">
-                <h3>Daftar pasal</h3>
-                <ul>
-                  {result.articles.map(({ number }) => (
-                    <li key={number}><a href={"#pasal-" + number.toLowerCase()}>Pasal {number}</a></li>
-                  ))}
-                </ul>
-              </nav>
-              <div className={styles.articleList}>
-                {result.articles.map(({ number, text, page }) => (
-                  <section className={styles.passage} id={"pasal-" + number.toLowerCase()} key={number}>
-                    <h3>Pasal {number}</h3>
-                    <p className={styles.passageText}>{text}</p>
-                    <span className={styles.sourceLink}>Halaman {page} pada naskah resmi</span>
-                  </section>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className={styles.passage}>
-              <h3>Teks yang terbaca</h3>
-              <p className={styles.passageText}>{result.text}</p>
-            </div>
-          )}
+          <div className={styles.passage}>
+            <h3>Teks yang terbaca</h3>
+            <p className={styles.passageText}>{result.text}</p>
+          </div>
         </>
       ) : (
         <>
@@ -114,7 +144,14 @@ export default async function RegulationPage({ params }: {
               <div><dt>Status</dt><dd>{result.work.status_uncertain ? "Belum dapat dipastikan" : statusLabels.get(result.work.status ?? "") ?? "Belum tersedia"}</dd></div>
             </dl>
             <Suspense fallback={<p role="status">Memuat isi peraturan…</p>}>
-              <OfficialText source={result.sourceUrl} path={path} />
+              <OfficialText
+                source={result.sourceUrl}
+                path={path}
+                title={result.work.title}
+                subtitle={result.work.number && result.work.year
+                  ? `${result.work.type} Nomor ${result.work.number} Tahun ${result.work.year}`
+                  : result.work.type_name ?? result.work.type}
+              />
             </Suspense>
           </>
         )}

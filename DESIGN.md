@@ -135,3 +135,32 @@ Tekstur kartu memakai `feature-search.webp` dan `feature-compare.webp` dari `app
 
 - `apps/web/src/app/globals.css` memuat token `--feature-*` di dalam `.cnl-regulation-features` dan semua aturan kartu.
 - `apps/web/src/components/juriscope-landing.tsx` memuat komponen `RegulationFeatures`, isi pratinjau, dan tujuan tautan.
+
+---
+
+## 7. Ruang kerja monokrom (`(workspace)`)
+
+Versi 2.3 menambahkan token monokrom dan spesifikasi shell ruang kerja berdasarkan frame `00 · Dashboard`, `14 · Koleksi pribadi`, `17 · Riwayat aktivitas`, `20 · Koleksi kosong`, dan `22 · Menu ruang kerja • HP` pada `Juriscope - Alur Fitur.figcraft` dan `Juriscope - Dashboard.figcraft`.
+
+### 7.1 Token CSS Ruang Kerja (`apps/web/src/app/globals.css`)
+| Token CSS | Nilai Hex | Peran |
+| :--- | :--- | :--- |
+| `--ws-bg` | `#f7f7f7` | Latar kanvas utama ruang kerja |
+| `--ws-sidebar` | `#efefef` | Latar sidebar navigasi desktop |
+| `--ws-surface` | `#ffffff` | Kartu, kolom pencarian, baris daftar, & tab aktif sidebar |
+| `--ws-surface-muted` | `#efefef` | Lencana status, tombol menu HP, & chip konteks |
+| `--ws-border` | `#e3e3e3` | Garis pemisah header, sidebar, & tepi kartu (`1px`) |
+| `--ws-border-subtle` | `#dcdcdc` | Pemisah grup menu di dalam sidebar |
+| `--ws-ink` | `#141414` | Teks primer, tombol utama kapsul, & judul |
+| `--ws-ink-muted` | `#555555` | Teks sekunder & tautan navigasi non-aktif (kontras `>= 6.4:1` pada `#efefef`/`#ffffff`) |
+| `--ws-ink-subtle` | `#666666` | Subjudul metadata pada daftar koleksi & aktivitas (`5.74:1` pada `#ffffff`) |
+| `--ws-hero-bg` | `#171717` | Kartu utama *Perbandingan terakhir* |
+| `--ws-hero-line` | `#323232` | Garis pemisah di dalam kartu gelap |
+| `--ws-hero-mute` | `#c2c2c2` | Keterangan sekunder di dalam kartu gelap |
+| `--ws-diff-del-dark-bg` / `--ws-diff-del-dark-ink` | `#4f2930` / `#ffe0e4` | Sorotan kata dihapus pada cuplikan kartu gelap |
+| `--ws-diff-add-dark-bg` / `--ws-diff-add-dark-ink` | `#234537` / `#d5f7e4` | Sorotan kata ditambahkan pada cuplikan kartu gelap |
+
+### 7.2 Tata Letak & Tipografi
+- **Desktop (`>= 1024px`):** Sidebar kiri tetap (`225px`) berisi logo `JuriscopeMark` + wordmark `Newsreader`, 5 menu utama (`Ringkasan`, `Koleksi saya`, `Bandingkan versi`, `Tanya Juris`, `Aktivitas saya`), pemisah, `Jelajahi regulasi` (`/cari`), dan blok sesi akun di bawah. Header atas `65px`. Khusus halaman `/asisten` & `/asisten/[id]` (karakter asisten **Juris**), tata letak memakai layar penuh `100dvh` dengan rail ikon sempit + panel riwayat dapat dilipat.
+- **Seluler (`< 1024px`):** Header atas `64px` putih dengan tombol `Buka menu` (`44×44px`) yang membuka panel `Menu ruang kerja` (Frame 22), serta tata letak vertikal 1 kolom dan tab filter responsif.
+- **Tipografi:** Judul halaman & judul bagian memakai `Newsreader` (`--font-serif`); seluruh kontrol, daftar, dan input memakai `Instrument Sans` (`--font-sans`) dengan ukuran input minimal `16px` pada seluler agar tidak memicu auto-zoom iOS.

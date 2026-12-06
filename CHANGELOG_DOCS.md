@@ -17,6 +17,81 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-06 00:55 WIB] — `docs/figcraft-frame-map.md` dan `DESIGN.md` (v2.4)
+- **Pelaku:** AI Agent (T10d Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui label menu navigasi dan judul layar awal asisten menjadi **Tanya Juris** pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dan [DESIGN.md](DESIGN.md) sementara nama karakter asisten tetap **Juris**.
+- **Alasan:** Menyelaraskan dokumentasi navigasi dan layar percakapan baru dengan penamaan tombol CTA dan footer bawah halaman.
+
+### [2026-12-06 00:48 WIB] — `docs/figcraft-frame-map.md`, `DESIGN.md` (v2.3 → v2.4), dan `PRD.md` (v1.7)
+- **Pelaku:** AI Agent (T10c Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menetapkan nama karakter asisten dan label menu navigasi asisten menjadi **Juris** (*Asisten hukum Juriscope*) pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) (tabel navigasi & baris Frame `16`), [DESIGN.md](DESIGN.md) (Bagian 7.2), serta [PRD.md](PRD.md) (Bagian 6.2).
+- **Alasan:** Menyeragamkan penamaan asisten **Juris** dan tombol `Tanya Juris` di seluruh antarmuka dan dokumentasi proyek.
+
+### [2026-12-06 00:35 WIB] — `docs/figcraft-frame-map.md` (v1.5 → v1.6)
+- **Pelaku:** AI Agent (T10b Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk tata letak penuh `100dvh` khusus `/asisten` dan `/asisten/[id]` dengan rail ikon kiri, panel riwayat dapat dilipat (`Hari ini` / `7 hari terakhir`), identitas sticky tengah-atas bergaya Muse saat percakapan berjalan, serta laci riwayat HP.
+- **Alasan:** Menyelaraskan peta frame dengan koreksi struktur T10b tanpa mengubah `WorkspaceShell` halaman ruang kerja lain.
+
+### [2026-12-05 23:45 WIB] — `docs/figcraft-frame-map.md` (v1.4 → v1.5)
+- **Pelaku:** AI Agent (T10 Frontend Assistant Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui baris Frame `16 · Asisten hukum` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) untuk mencatat komponen `AssistantWorkspace` bersama `JuriscopeAvatar` monokrom, chip konteks lepas-pasang, serta mode **Pratinjau** 4 keadaan (`assistant-mock.ts`) di `/asisten` dan `/asisten/[id]` sembari mempertahankan daftar sesi akun dan pemeriksaan kepemilikan 404.
+- **Alasan:** Menyelaraskan peta frame dengan pembaruan antarmuka Asisten Juriscope pada tugas T10.
+
+### [2026-12-05 23:00 WIB] — `README.md` (panduan pengembangan lokal)
+- **Pelaku** Codex (T9)
+- **Perubahan dan alasan** Menambahkan panduan migrasi dan seed akun juri di Neon bersama dengan opt-in eksplisit serta memperbaiki lokasi konfigurasi lokal aplikasi.
+
+### [2026-12-05 22:47 WIB] — `PRD.md` (v1.6 → v1.7)
+- **Pelaku** Codex (T8)
+- **Perubahan dan alasan** FR-06.2 menetapkan satu akun penguji bersama yang sudah tersedia untuk akses satu klik, beserta konfigurasi server dan respons ketika akses tidak tersedia. Perubahan ini menyelaraskan PRD dengan alur penjurian yang memakai akun hasil seed lokal.
+
+### [2026-12-05 22:02 WIB] — `docs/figcraft-frame-map.md` (v1.3 → v1.4)
+- **Pelaku:** AI Agent (T7b UI Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui status Frame `01`, `12`, `13`, dan `15` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) agar mencerminkan implementasi aktual: Frame `12` & `13` menggunakan tombol unduh langsung (`RdpuPdfButton` -> `/api/export/rdpu/pdf`, `FactCardPngButton` -> `/api/og/fact-card`) tanpa modal/halaman `/surat`; Frame `15` membuka langsung `/bandingkan/[id]` atau sumber item koleksi tanpa membuat route `/koleksi/[id]`; serta Frame `01` mencatat `/cari` aktif sementara indeks `/regulasi` belum dibangun.
+- **Alasan:** Menjaga keselarasan matriks frame dengan hasil integrasi T7b dan T7c.
+
+### [2026-12-05 21:42 WIB] — `docs/figcraft-frame-map.md` (v1.2 → v1.3)
+- **Pelaku:** AI Agent (T7b UI Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui status Frame `06`, `07`, `08`, `09`, `10`, `11`, `16`, `21`, dan `27` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) menjadi **Dibangun (T7b)** (`OfficialArticleWorkspace`, `ArticleImpactPanel`, `CitationGraphPanel` dengan `@xyflow/react`, `ArticleDiscussionPanel`, `AssistantSessionListView`, dan `AssistantChatView` di `/asisten` + `/asisten/[id]`).
+- **Alasan:** Menyelaraskan peta frame dengan implementasi workspace pasal resmi, partisipasi publik, asisten kontekstual, dan status UI terbaru.
+
+### [2026-12-05 21:33 WIB] — `PRD.md` (v1.6, Bagian 7)
+- **Pelaku:** Codex (T7c Ekspor)
+- **Perubahan:** Mendokumentasikan unduhan PDF RDPU dan kartu fakta PNG, parameter versi sebelumnya, serta respons akses dan validasi untuk integrasi workspace.
+
+### [2026-12-05 21:15 WIB] — `CHANGELOG_DOCS.md` dan `PRD.md` (v1.6, integrasi T5–T6)
+- **Pelaku:** Codex (T7a Integrasi)
+- **Perubahan dan alasan:** Menggabungkan catatan T5 dan T6 menurut waktu agar riwayat alur perbandingan dan kontrak partisipasi tetap tercatat di branch integrasi.
+
+### [2026-12-05 20:48 WIB] — `docs/figcraft-frame-map.md` (v1.1 → v1.2)
+- **Pelaku:** AI Agent (T5 UI Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui status Frame `02`, `03`, `04`, `05`, `19`, `23`, `24`, `25`, dan `26` pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) menjadi **Dibangun (T5)** (`CompareWorkspace` di `/bandingkan` dan `ComparisonDiffView` di `/bandingkan` + `/bandingkan/[id]`), serta mencatat bahwa `/regulasi/[...frbr]` tidak menyimpulkan pasangan versi dari hasil pencarian Pasal.id.
+- **Alasan:** Menyelaraskan peta frame dengan implementasi alur penuh Bandingkan versi (input, tinjau teks, diff berdampingan/terpadu, pemulihan error per sisi, dan simpan pasca-login).
+
+### [2026-12-05 20:46 WIB] — `PRD.md` (v1.6, Bagian 6–7)
+- **Pelaku:** Codex (T6 Backend)
+- **Perubahan:** Mencatat identitas pasal resmi, transisi draf dan penerbitan, batas pembuatan draf, klaster TF-IDF, penyimpanan sitasi asisten, cache persona, dan kontrak data Surat Masukan.
+- **Alasan:** Menyelaraskan integrasi frontend dengan API dan migrasi PostgreSQL yang digunakan.
+
+### [2026-12-05 19:56 WIB] — `docs/figcraft-frame-map.md` (v1.0 → v1.1)
+- **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menyelaraskan route usulan pada matriks [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dengan kontrak inventaris T1 (`/regulasi`, `/bandingkan/tinjau`, `/bandingkan/[id]`, `/bandingkan?mode=tempel`, `/regulasi/[...frbr]/pasal/[nomor]`, `?tampilan=graf`, `/diskusi`, `/masukan/baru`, `/surat`, `/koleksi/[id]`) sambil menandai shell placeholder T3 (`/bandingkan`, `/asisten`).
+- **Alasan:** Menjamin konsistensi route lintas worker sesuai arahan coordinator.
+
+### [2026-12-05 19:50 WIB] — `DESIGN.md` (v2.2 → v2.3)
+- **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Menambahkan Section 7 (*Ruang kerja monokrom*) di [DESIGN.md](DESIGN.md) yang mendokumentasikan token `--ws-*` pada [globals.css](apps/web/src/app/globals.css), struktur sidebar `225px` / header HP `64px`, serta pemetaan tipografi `Newsreader` + `Instrument Sans` sesuai FigCraft Frame `00`, `14`, `17`, `20`, dan `22`.
+- **Alasan:** Menyelaraskan sistem desain dengan komponen shell ruang kerja, Koleksi saya, dan Aktivitas saya pada T3 tanpa mengganggu palet beranda maupun halaman publik yang sudah berjalan.
+
+### [2026-12-05 19:45 WIB] — `docs/figcraft-frame-map.md` (v1.0 — Dokumen Baru)
+- **Pelaku:** AI Agent (T3 Frontend Worker — Gemini 4 Hydrogen)
+- **Perubahan:** Membuat [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) berisi pemetaan lengkap 55 frame dari `Juriscope - Alur Fitur.figcraft` (beserta rujukan `Juriscope - Dashboard.figcraft`, `Alur Desktop`, dan `Alur Mobile`) ke route App Router, komponen, kontrak navigasi, dan status implementasi.
+- **Alasan:** Menjadi acuan tunggal pemetaan frame ruang kerja (T3) dan kontrak navigasi resmi bagi worker perbandingan serta worker integrasi.
+
+### [2026-12-05 19:40 WIB] ? `PRD.md` (v1.6, Bagian 6?7)
+- **Pelaku** AI Agent (Codex).
+- **Perubahan dan alasan** Menetapkan skema ruang kerja dan kontrak Sandbox, perbandingan, koleksi, unggahan, aktivitas, ringkasan, dan sesi chat agar frontend dapat mengakses data akun dengan kepemilikan yang ditegakkan di server.
+
 ### [2026-12-05 09:25 WIB] — `FEATURES.md` (v1.0 — Dokumen Baru)
 - **Pelaku:** AI Agent (Antigravity)
 - **Perubahan:** Membuat [FEATURES.md](FEATURES.md) berisi daftar fitur F1–F8 (dipetakan ke FR-01–FR-07 & NFR, lengkap dengan label UI, kebutuhan login, dan prioritas P0–P2), daftar halaman App Router (route yang sudah ada & yang belum dibuat), pemetaan endpoint API ke halaman, serta alur demo juri.

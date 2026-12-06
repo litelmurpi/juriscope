@@ -4,6 +4,10 @@
   padding-block: clamp(32px, 6vw, 78px) clamp(64px, 10vw, 128px);
 }
 
+.page:has([data-official-workspace]) {
+  width: min(calc(100% - 40px), 1320px);
+}
+
 .page h1 {
   margin-block: 14px 24px;
   font: 400 clamp(40px, 6vw, 72px)/1.05 var(--cnl-serif);
@@ -11,8 +15,8 @@
   overflow-wrap: anywhere;
 }
 
-.page h2 { margin: 0 0 14px; font: 400 clamp(24px, 4vw, 36px)/1.14 var(--cnl-serif); }
-.page p, .details dt { color: var(--cnl-mute); }
+.page h2:not(:global(.ws-embedded) *) { margin: 0 0 14px; font: 400 clamp(24px, 4vw, 36px)/1.14 var(--cnl-serif); }
+.page p:not(:global(.ws-embedded) *), .details dt { color: var(--cnl-mute); }
 
 .result:hover { background: var(--cnl-soft); }
 
