@@ -87,6 +87,7 @@ const DEFAULT_NAV = [
   { label: "Topik", href: "#customers" },
   { label: "Cara kerja", href: "#product" },
   { label: "Demo", href: "#demo" },
+  { label: "Istilah", href: "/istilah" },
   { label: "Tentang", href: "/about" },
 ]
 
@@ -135,7 +136,7 @@ const DEFAULT_FOOTER = {
   columns: [
     { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "#talk" }, { label: "Topik", href: "#customers" }] },
     { title: "Alat", links: [{ label: "Bandingkan pasal", href: "#demo" }] },
-    { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
+    { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Istilah & singkatan", href: "/istilah" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
   ],
 }
 
