@@ -11,7 +11,10 @@ export function generateStaticParams() {
   return getAllPreviewSlugs().map((slug) => ({ slug }));
 }
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ mode?: string }>;
+};
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
@@ -25,12 +28,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ArticlePreviewPage({ params }: Props) {
-  const { slug } = await params;
+export default async function ArticlePreviewPage({ params, searchParams }: Props) {
+  const [{ slug }, { mode }] = await Promise.all([params, searchParams]);
   const match = findPreviewBySlug(slug);
   if (!match) notFound();
 
   const user = await getOptionalWorkspaceUser();
+  const initialMode = mode === "baca" ? "baca" : "perubahan";
 
   return (
     <JuriscopePageFrame currentPage="/jelajah" isLoggedIn={Boolean(user)}>
@@ -39,6 +43,7 @@ export default async function ArticlePreviewPage({ params }: Props) {
         slug={slug}
         initialArticleId={match.initialArticleId}
         initialUserId={user?.id ?? null}
+        initialMode={initialMode}
       />
     </JuriscopePageFrame>
   );

@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeftRight,
+  ArrowRight,
   Bell,
   BellRing,
   Bookmark,
+  BookOpen,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +22,7 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  User,
   X,
 } from "lucide-react";
 import {
@@ -41,6 +44,8 @@ const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
 
 type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "pdf";
 type ViewMode = "unified" | "split";
+type PageMode = "baca" | "perubahan";
+type PersonaKey = keyof RegulationPreviewDoc["perspectives"];
 type LoginPromptReason = "save" | "notify" | null;
 
 const ZOOM_STEPS = [75, 90, 100, 110, 125, 150] as const;
@@ -179,19 +184,38 @@ export function RegulationPreviewView({
   slug,
   initialArticleId,
   initialUserId = null,
+  initialMode = "perubahan",
 }: {
   doc: RegulationPreviewDoc;
   slug: string;
   initialArticleId: string;
   initialUserId?: string | null;
+  initialMode?: PageMode;
 }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
   const activeUserId = isPending ? initialUserId : (session?.user?.id ?? null);
   const isLoggedIn = Boolean(activeUserId);
 
+  const [pageMode, setPageMode] = React.useState<PageMode>(initialMode);
+  const [selectedPersona, setSelectedPersona] = React.useState<PersonaKey>("warga");
   const [activeTab, setActiveTab] = React.useState<TopTab>("isi");
   const [viewMode, setViewMode] = React.useState<ViewMode>("unified");
+
+  React.useEffect(() => {
+    setPageMode(initialMode);
+  }, [initialMode]);
+
+  const switchPageMode = React.useCallback(
+    (nextMode: PageMode) => {
+      setPageMode(nextMode);
+      setActiveTab("isi");
+      router.replace(nextMode === "baca" ? `/pasal/${slug}?mode=baca` : `/pasal/${slug}`, {
+        scroll: false,
+      });
+    },
+    [router, slug],
+  );
   const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
   const [activeArticleId, setActiveArticleId] = React.useState<string>(initialArticleId);
   const [collapsedChapters, setCollapsedChapters] = React.useState<Record<string, boolean>>({});
@@ -376,9 +400,30 @@ export function RegulationPreviewView({
             </div>
 
             <div className={styles.metaActions}>
+              {pageMode === "baca" ? (
+                <button
+                  type="button"
+                  className={styles.actionBtnPrimary}
+                  onClick={() => switchPageMode("perubahan")}
+                >
+                  <GitCompare size={14} aria-hidden="true" />
+                  <span>Lihat Perubahan</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  onClick={() => switchPageMode("baca")}
+                >
+                  <BookOpen size={14} aria-hidden="true" />
+                  <span>Baca Isi Regulasi</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                className={styles.actionBtnPrimary}
+                className={pageMode === "baca" ? styles.actionBtn : styles.actionBtnPrimary}
                 aria-pressed={isLoggedIn ? isSaved : undefined}
                 onClick={handleToggleSave}
               >
@@ -472,17 +517,28 @@ export function RegulationPreviewView({
         {/* Tab Panel: Isi Peraturan */}
         {activeTab === "isi" && (
           <div className={styles.workspaceGrid}>
-            {/* Left Sidebar: Working Tree */}
-            <aside className={styles.treeCard} aria-label="Struktur pasal berubah">
+            {/* Left Sidebar: Daftar Pasal / Working Tree */}
+            <aside
+              className={styles.treeCard}
+              aria-label={pageMode === "baca" ? "Daftar pasal" : "Struktur pasal berubah"}
+            >
               <div className={styles.treeHeader}>
                 <div className={styles.treeHeaderTop}>
-                  <span className={styles.cardHeading}>WORKING TREE</span>
-                  <span className={styles.treeDiffTotals}>
-                    <span className={styles.statAdd}>+{doc.workingTree.addedTotal}</span>
-                    <span className={styles.statDel}>-{doc.workingTree.removedTotal}</span>
+                  <span className={styles.cardHeading}>
+                    {pageMode === "baca" ? "DAFTAR PASAL" : "WORKING TREE"}
                   </span>
+                  {pageMode === "perubahan" && (
+                    <span className={styles.treeDiffTotals}>
+                      <span className={styles.statAdd}>+{doc.workingTree.addedTotal}</span>
+                      <span className={styles.statDel}>-{doc.workingTree.removedTotal}</span>
+                    </span>
+                  )}
                 </div>
-                <p className={styles.treeSubtitle}>{doc.workingTree.subtitle}</p>
+                <p className={styles.treeSubtitle}>
+                  {pageMode === "baca"
+                    ? `${doc.shortCode} · ${doc.totalArticlesCount} Pasal`
+                    : doc.workingTree.subtitle}
+                </p>
               </div>
 
               <div className={styles.treeBody}>
@@ -519,7 +575,7 @@ export function RegulationPreviewView({
                                   onClick={() => handleSelectArticle(article.id)}
                                 >
                                   <span className={styles.articleLabel}>{article.label}</span>
-                                  {article.badge && (
+                                  {pageMode === "perubahan" && article.badge && (
                                     <span className={styles.articleDiffMeta}>
                                       {typeof article.added === "number" && (
                                         <span className={styles.statAdd}>+{article.added}</span>
@@ -551,56 +607,73 @@ export function RegulationPreviewView({
                 })}
               </div>
 
-              <div className={styles.treeLegend}>
-                <span>
-                  <strong className={styles.badgeM}>M</strong> Diubah
-                </span>
-                <span>
-                  <strong className={styles.badgeA}>A</strong> Ditambah
-                </span>
-                <span>
-                  <strong className={styles.badgeD}>D</strong> Dicabut
-                </span>
-              </div>
+              {pageMode === "perubahan" && (
+                <div className={styles.treeLegend}>
+                  <span>
+                    <strong className={styles.badgeM}>M</strong> Diubah
+                  </span>
+                  <span>
+                    <strong className={styles.badgeA}>A</strong> Ditambah
+                  </span>
+                  <span>
+                    <strong className={styles.badgeD}>D</strong> Dicabut
+                  </span>
+                </div>
+              )}
             </aside>
 
-            {/* Center Column: Document Reader Frame (Unified View / Split View + PDF Zoom) */}
-            <section className={styles.docFrame} aria-label="Naskah perbandingan pasal">
+            {/* Center Column: Document Reader Frame */}
+            <section
+              className={styles.docFrame}
+              aria-label={pageMode === "baca" ? "Naskah isi peraturan" : "Naskah perbandingan pasal"}
+            >
               <div className={styles.docToolbar}>
                 <div className={styles.docToolbarLeft}>
                   <span className={styles.docFileName}>
-                    {viewMode === "unified"
-                      ? doc.documentSheet.fileName
-                      : `${doc.documentSheet.oldVersion.fileName} ↔ ${doc.documentSheet.newVersion.fileName}`}
+                    {pageMode === "baca"
+                      ? doc.documentSheet.newVersion.fileName
+                      : viewMode === "unified"
+                        ? doc.documentSheet.fileName
+                        : `${doc.documentSheet.oldVersion.fileName} ↔ ${doc.documentSheet.newVersion.fileName}`}
                   </span>
-                  <span className={styles.docPageMeta}>· {doc.documentSheet.pageLabel}</span>
+                  <span className={styles.docPageMeta}>
+                    · {pageMode === "baca" ? "Naskah Utuh" : doc.documentSheet.pageLabel}
+                  </span>
                 </div>
 
                 <div className={styles.docToolbarRight}>
-                  <div className={styles.viewModeGroup} role="group" aria-label="Mode tampilan dokumen">
-                    <button
-                      type="button"
-                      className={`${styles.docModeBtn} ${
-                        viewMode === "unified" ? styles.docModeBtnActive : ""
-                      }`}
-                      aria-pressed={viewMode === "unified"}
-                      onClick={() => setViewMode("unified")}
-                    >
-                      Unified View
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.docModeBtn} ${
-                        viewMode === "split" ? styles.docModeBtnActive : ""
-                      }`}
-                      aria-pressed={viewMode === "split"}
-                      onClick={() => setViewMode("split")}
-                    >
-                      Split View
-                    </button>
-                  </div>
+                  {pageMode === "perubahan" && (
+                    <>
+                      <div
+                        className={styles.viewModeGroup}
+                        role="group"
+                        aria-label="Mode tampilan dokumen"
+                      >
+                        <button
+                          type="button"
+                          className={`${styles.docModeBtn} ${
+                            viewMode === "unified" ? styles.docModeBtnActive : ""
+                          }`}
+                          aria-pressed={viewMode === "unified"}
+                          onClick={() => setViewMode("unified")}
+                        >
+                          Unified View
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.docModeBtn} ${
+                            viewMode === "split" ? styles.docModeBtnActive : ""
+                          }`}
+                          aria-pressed={viewMode === "split"}
+                          onClick={() => setViewMode("split")}
+                        >
+                          Split View
+                        </button>
+                      </div>
 
-                  <span className={styles.toolbarDivider} aria-hidden="true" />
+                      <span className={styles.toolbarDivider} aria-hidden="true" />
+                    </>
+                  )}
 
                   <div className={styles.zoomControls} role="group" aria-label="Kontrol perbesaran dokumen">
                     <button
@@ -645,7 +718,14 @@ export function RegulationPreviewView({
                     } as React.CSSProperties
                   }
                 >
-                  {viewMode === "unified" ? (
+                  {pageMode === "baca" ? (
+                    <OriginalDocumentPaper
+                      version={doc.documentSheet.newVersion}
+                      hunks={doc.documentSheet.hunks}
+                      side="new"
+                      activeArticleId={activeArticleId}
+                    />
+                  ) : viewMode === "unified" ? (
                     <div className={styles.paperSheet}>
                       <div className={styles.paperHeader}>
                         <p className={styles.paperState}>{doc.documentSheet.stateHeader}</p>
@@ -772,8 +852,42 @@ export function RegulationPreviewView({
               </div>
             </section>
 
-            {/* Right Sidebar: Identity & Relations */}
+            {/* Right Sidebar: Persona Impact (Diff Mode) + Identity & Relations */}
             <aside className={styles.rightRail} aria-label="Identitas dan relasi peraturan">
+              {pageMode === "perubahan" && (
+                <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
+                  <h3 className={styles.cardHeading}>DAMPAKNYA BUAT SAYA</h3>
+                  <div
+                    role="tablist"
+                    aria-label="Pilih peran terdampak"
+                    className={styles.personaTabs}
+                  >
+                    {PERSONA_LABELS.map((persona) => {
+                      const isSelected = selectedPersona === persona.key;
+                      return (
+                        <button
+                          key={persona.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          className={`${styles.personaTab} ${
+                            isSelected ? styles.personaTabActive : ""
+                          }`}
+                          onClick={() => setSelectedPersona(persona.key)}
+                        >
+                          <User size={12} aria-hidden="true" />
+                          <span>{persona.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className={styles.personaBody}>{doc.perspectives[selectedPersona]}</p>
+                  <p className={styles.personaDisclaimer}>
+                    Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
+                  </p>
+                </section>
+              )}
+
               <div className={styles.sideCard}>
                 <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
                 <dl className={styles.identityList}>

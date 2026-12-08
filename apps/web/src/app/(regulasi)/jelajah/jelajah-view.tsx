@@ -109,6 +109,11 @@ function writeStoredNotifications(userId: string, ids: string[]): void {
   }
 }
 
+function buildReadHref(href: string): string {
+  if (!href.startsWith("/pasal/")) return href;
+  return href.includes("?") ? `${href}&mode=baca` : `${href}?mode=baca`;
+}
+
 export function JelajahView({
   initialUser = null,
   initialKind = null,
@@ -651,7 +656,13 @@ export function JelajahView({
                       </div>
 
                       <h3 className={styles.feedTitle}>
-                        <Link href={result.href}>{result.title}</Link>
+                        <Link
+                          href={
+                            result.hasComparison !== false ? buildReadHref(result.href) : result.href
+                          }
+                        >
+                          {result.title}
+                        </Link>
                       </h3>
 
                       {result.description && (
@@ -790,7 +801,9 @@ export function JelajahView({
                       </div>
 
                       <h3 className={styles.feedTitle}>
-                        <Link href={item.href}>{item.title}</Link>
+                        <Link href={item.hasComparison ? buildReadHref(item.href) : item.href}>
+                          {item.title}
+                        </Link>
                       </h3>
 
                       <p className={styles.feedSummary}>{item.summary}</p>
