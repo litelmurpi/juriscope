@@ -1727,11 +1727,11 @@ function LandingSearch() {
   const message = !response
     ? "Mencari regulasi…"
     : response.state === "busy"
-      ? "Pencarian Pasal.id sedang sibuk. Coba lagi sebentar."
+      ? "Pencarian sedang sibuk. Coba lagi sebentar."
       : response.state === "offline"
-        ? "Pencarian Pasal.id belum tersedia."
+        ? "Data regulasi belum dapat dimuat. Coba lagi nanti."
         : !suggestions.length
-          ? "Belum ada regulasi yang cocok."
+          ? "Data regulasi tidak ditemukan."
           : null
 
   return (
