@@ -87,6 +87,7 @@ const DEFAULT_NAV = [
   { label: "Topik", href: "#customers" },
   { label: "Cara kerja", href: "#product" },
   { label: "Demo", href: "#demo" },
+  { label: "Istilah", href: "/istilah" },
   { label: "Tentang", href: "/about" },
 ]
 
@@ -135,7 +136,7 @@ const DEFAULT_FOOTER = {
   columns: [
     { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "#talk" }, { label: "Topik", href: "#customers" }] },
     { title: "Alat", links: [{ label: "Bandingkan pasal", href: "#demo" }] },
-    { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
+    { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Istilah & singkatan", href: "/istilah" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
   ],
 }
 
@@ -1726,11 +1727,11 @@ function LandingSearch() {
   const message = !response
     ? "Mencari regulasi…"
     : response.state === "busy"
-      ? "Pencarian Pasal.id sedang sibuk. Coba lagi sebentar."
+      ? "Pencarian sedang sibuk. Coba lagi sebentar."
       : response.state === "offline"
-        ? "Pencarian Pasal.id belum tersedia."
+        ? "Data regulasi belum dapat dimuat. Coba lagi nanti."
         : !suggestions.length
-          ? "Belum ada regulasi yang cocok."
+          ? "Data regulasi tidak ditemukan."
           : null
 
   return (
