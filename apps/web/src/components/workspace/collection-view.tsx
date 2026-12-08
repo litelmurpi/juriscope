@@ -145,7 +145,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
           </div>
 
           <Link
-            href="/cari"
+            href="/jelajah"
             className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />

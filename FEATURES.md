@@ -2,9 +2,9 @@
 
 | Metadata | Keterangan |
 | :--- | :--- |
-| **Versi** | v1.0 |
-| **Acuan** | [PRD.md](PRD.md) v1.6 · [DESIGN.md](DESIGN.md) |
-| **Tanggal** | 5 Desember 2026 |
+| **Versi** | v1.5 |
+| **Acuan** | [PRD.md](PRD.md) v1.7 · [DESIGN.md](DESIGN.md) |
+| **Tanggal** | 8 Desember 2026 |
 
 > [!NOTE]
 > Label UI memakai bahasa ramah warga sesuai AGENTS.md §4 (misal "Lihat Perubahan", "Perlu Diwaspadai", "Dampaknya Buat Saya", "Unduh Surat Masukan (PDF)"). Kolom **Login** = apakah fitur butuh sesi `Better Auth`.
@@ -13,13 +13,14 @@
 
 ## 1. Daftar Fitur
 
-### F1 — Katalog Regulasi & Beranda (FR-01)
+### F1 — Katalog Regulasi, Beranda & Jelajah (FR-01)
 | ID | Fitur | Label UI | Login | Prioritas |
 | :--- | :--- | :--- | :---: | :---: |
-| F1.1 | Hero ringkas + statistik cepat temuan perubahan | — | ❌ | P0 |
+| F1.1 | Hero beranda: pencarian langsung regulasi + statistik cepat temuan perubahan | "Cari regulasi" | ❌ | P0 |
 | F1.2 | Kartu 3 studi kasus (judul, kategori Nasional/Daerah, status Rancangan/Berlaku, jumlah pasal berubah & berisiko tinggi) | "Buka Regulasi" | ❌ | P0 |
-| F1.3 | Tombol pintas ke Sandbox | "Uji Draf Sendiri" | ❌ | P0 |
-| F1.4 | Pencarian/filter regulasi di katalog | "Cari Regulasi" | ❌ | P2 |
+| F1.3 | Tombol pintas ke Sandbox / Bandingkan versi | "Uji Draf Sendiri" | ❌ | P0 |
+| F1.4 | Halaman Jelajah & Pencarian Terpadu (`/jelajah` & `/jelajah?q=...`): pencarian peraturan langsung (autocomplete + pintasan `/`, hasil pencarian tampil langsung di halaman Jelajah menggantikan daftar **Perubahan Terbaru**), filter topik & jenis peraturan | "Cari Peraturan" / "Perubahan Terbaru" | ❌ | P1 |
+| F1.5 | Pemantauan / notifikasi perubahan peraturan pada halaman Jelajah | Ikon Lonceng (`Bell`) | ✅ | P1 |
 
 ### F2 — Parser & Perbandingan Pasal (FR-02, Non-AI)
 | ID | Fitur | Label UI | Login | Prioritas |
@@ -91,13 +92,14 @@
 
 | # | Route | File | Status | Login | Isi / Fitur |
 | :---: | :--- | :--- | :---: | :---: | :--- |
-| 1 | `/` | `(marketing)/page.tsx` | ✅ Ada | ❌ | Beranda + Katalog: F1.1–F1.4 |
-| 2 | `/about` | `(marketing)/about/page.tsx` | ✅ Ada | ❌ | Tentang Juriscope: masalah, SDG 16, Putusan MK 91/2020, cara kerja Hybrid (Engine + AI), sumber data resmi, disclaimer |
-| 3 | `/pasal/[slug]` | `(regulasi)/pasal/[slug]/page.tsx` | ✅ Ada | ❌ (komentar ✅) | **Workspace Regulasi 3-Pane**: kiri F2.5 · tengah F2.2–F2.4, F3 · kanan tab `Dampaknya Buat Saya` (F5) / `Suara Warga` (F6.1–F6.6) / `Peta Keterkaitan` (F4) · aksi F6.7–F6.8. Query `?pasal=27` untuk deep-link |
-| 4 | `/sandbox` | `(regulasi)/sandbox/page.tsx` | ⏳ Belum | ❌ | Uji Draf Sendiri: F7.1–F7.4, hasil memakai komponen Workspace |
-| 5 | `/masuk` | `(auth)/masuk/page.tsx` | ⏳ Belum | — | Login Google/Email + tombol 1-klik Penguji Demo (F6.4). Bisa juga dibuka sebagai modal dari Workspace |
-| 6 | `/not-found` | `not-found.tsx` | ⏳ Belum | ❌ | 404 ramah + tautan ke katalog & Sandbox |
-| 7 | `error` | `error.tsx` | ⏳ Belum | ❌ | Error boundary global dengan pesan non-teknis |
+| 1 | `/` | `(marketing)/page.tsx` | ✅ Ada | ❌ | Beranda + Pencarian Hero + Katalog: F1.1–F1.3 |
+| 2 | `/jelajah` | `(regulasi)/jelajah/page.tsx` | ✅ Ada | ❌ (notifikasi ✅) | Jelajah & Pencarian Terpadu: pencarian peraturan (`?q=...` menampilkan hasil langsung menggantikan **Perubahan Terbaru**; route `/cari` dialihkan ke `/jelajah`), tombol lonceng notifikasi wajib login (F1.5), & telusuri per jenis peraturan |
+| 3 | `/about` | `(marketing)/about/page.tsx` | ✅ Ada | ❌ | Tentang Juriscope: masalah, SDG 16, Putusan MK 91/2020, cara kerja Hybrid (Engine + AI), sumber data resmi, disclaimer |
+| 4 | `/pasal/[slug]` | `(regulasi)/pasal/[slug]/page.tsx` | ✅ Ada | ❌ (simpan & notifikasi ✅) | **Pratinjau Perubahan Konsolidasi 3-Kolom**: breadcrumb dari `/jelajah`, header dengan ikon metadata + tombol hitam `Simpan` & ikon lonceng notifikasi, kiri `Working Tree` (`M/A/D`), tengah `Unified View` (merah/hijau bertumpuk) & `Split View` (naskah asli lama kiri, baru kanan) + kontrol Zoom In/Out bergaya PDF reader, kanan `Identitas Resmi` + `Relasi Peraturan` |
+| 5 | `/sandbox` | `(regulasi)/sandbox/page.tsx` | ⏳ Belum | ❌ | Uji Draf Sendiri: F7.1–F7.4, hasil memakai komponen Workspace |
+| 6 | `/masuk` | `(auth)/masuk/page.tsx` | ⏳ Belum | — | Login Google/Email + tombol 1-klik Penguji Demo (F6.4). Bisa juga dibuka sebagai modal dari Workspace |
+| 7 | `/not-found` | `not-found.tsx` | ⏳ Belum | ❌ | 404 ramah + tautan ke katalog & Sandbox |
+| 8 | `error` | `error.tsx` | ⏳ Belum | ❌ | Error boundary global dengan pesan non-teknis |
 
 > [!TIP]
 > Opsional (P2): `/pasal/[slug]/graf` sebagai tampilan graf layar penuh, dan `/pasal/[slug]/cetak` untuk pratinjau Surat Masukan sebelum diunduh.

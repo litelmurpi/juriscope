@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RegulationChangeStatus } from "./regulation-catalog";
 import { findLocalResults, type RegulationSearch } from "./regulation-search";
 
 const base = "https://pasal.id/api/v1/";
@@ -79,12 +80,31 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
       seen.add(path);
       const article = best_passage?.pasal.trim().replace(/\s+/g, "").toLowerCase();
       const anchor = article && /^\d{1,4}[a-z]?$/.test(article) ? "#pasal-" + article : "";
+      const kindLabel = (work.type_name ?? work.type).toUpperCase();
+      const kickerParts = [
+        kindLabel,
+        work.number ? `NO. ${work.number}` : null,
+        work.year ? String(work.year) : null,
+      ].filter(Boolean);
+      const mappedStatus: RegulationChangeStatus =
+        work.status === "diubah"
+          ? "Diubah"
+          : work.status === "dicabut"
+            ? "Rancangan"
+            : "Berlaku";
+
       return [{
+        id: path,
         href: "/regulasi/" + path + anchor,
         title: work.title,
         kind: work.type,
         year: work.year ?? null,
         description: best_passage ? "Cocok dengan Pasal " + best_passage.pasal : work.type_name ?? "",
+        kicker: kickerParts.join(" · "),
+        status: mappedStatus,
+        issuer: work.issuing_body?.name ?? "Pemerintah Republik Indonesia",
+        dateLabel: work.year ? `Tahun ${work.year}` : "Arsip Resmi",
+        hasComparison: true,
       }];
     }).slice(0, limit),
   };

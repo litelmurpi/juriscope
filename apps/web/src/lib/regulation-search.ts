@@ -1,11 +1,21 @@
+import {
+  REGULATION_CHANGES,
+  type RegulationChangeStatus,
+} from "./regulation-catalog";
 import { regulationExamples } from "./regulation-examples";
 
 export type RegulationResult = {
+  id?: string;
   href: string;
   title: string;
   kind: string;
   year: number | null;
   description: string;
+  kicker?: string;
+  status?: RegulationChangeStatus;
+  issuer?: string;
+  dateLabel?: string;
+  hasComparison?: boolean;
 };
 
 export type RegulationSearch = {
@@ -38,11 +48,74 @@ export function findRegulations(query: string) {
 }
 
 export function findLocalResults(query: string, limit: number): RegulationResult[] {
-  return findRegulations(query).slice(0, limit).map(({ key, regulation, article }) => ({
-    href: "/pasal/" + key,
-    title: regulation.title,
-    kind: regulation.kind.toUpperCase(),
-    year: regulation.year,
-    description: "Pratinjau perbandingan Pasal " + article.number,
-  }));
+  const terms = query.toLocaleLowerCase("id-ID").split(/[\s-]+/).filter(Boolean);
+  if (!terms.length) return [];
+
+  const catalogMatches: RegulationResult[] = REGULATION_CHANGES.filter((item) => {
+    const haystack = [
+      item.kicker,
+      item.title,
+      item.summary,
+      item.issuer,
+      item.kindCode,
+      ...item.topics,
+    ]
+      .join(" ")
+      .toLocaleLowerCase("id-ID");
+    return terms.every((term) => haystack.includes(term));
+  }).map((item) => {
+    const yearMatch = item.updatedAt.slice(0, 4);
+    const parsedYear = Number(yearMatch);
+    return {
+      id: item.id,
+      href: item.href,
+      title: item.title,
+      kind: item.kindCode.toUpperCase(),
+      year: Number.isFinite(parsedYear) ? parsedYear : null,
+      description: item.summary,
+      kicker: item.kicker,
+      status: item.status,
+      issuer: item.issuer,
+      dateLabel: item.dateLabel,
+      hasComparison: item.hasComparison,
+    };
+  });
+
+  const kindFullNames: Record<string, string> = {
+    uu: "UNDANG-UNDANG",
+    perda: "PERATURAN DAERAH",
+    permen: "PERATURAN MENTERI",
+    pp: "PERATURAN PEMERINTAH",
+    perpres: "PERATURAN PRESIDEN",
+  };
+
+  const exampleMatches: RegulationResult[] = findRegulations(query).map(
+    ({ key, regulation, article }) => {
+      const status: RegulationChangeStatus =
+        regulation.status === "Rancangan" ? "Rancangan" : "Diubah";
+      return {
+        id: `example-${key}`,
+        href: "/pasal/" + key,
+        title: `${regulation.title} — Pasal ${article.number}`,
+        kind: regulation.kind.toUpperCase(),
+        year: regulation.year,
+        description: article.note,
+        kicker: `${kindFullNames[regulation.kind] ?? regulation.kind.toUpperCase()} · PASAL ${article.number} · ${regulation.year}`,
+        status,
+        issuer: regulation.category === "Daerah" ? "Pemerintah Daerah" : "Pemerintah Republik Indonesia",
+        dateLabel: `Tahun ${regulation.year}`,
+        hasComparison: true,
+      };
+    },
+  );
+
+  const seen = new Set<string>();
+  const combined: RegulationResult[] = [];
+  for (const item of [...catalogMatches, ...exampleMatches]) {
+    if (seen.has(item.href)) continue;
+    seen.add(item.href);
+    combined.push(item);
+    if (combined.length >= limit) break;
+  }
+  return combined;
 }

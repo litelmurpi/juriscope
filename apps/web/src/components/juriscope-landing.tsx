@@ -6,6 +6,7 @@ import JuriscopeMark from "./juriscope-mark"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
 import { findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
 import { POPULAR_TOPICS } from "@/lib/regulation-catalog"
+import { useSession } from "@/lib/auth-client"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 
@@ -206,7 +207,7 @@ const CNL_CSS = `
 .cnl-sheet-links a,.cnl-sheet-links button{font-family:var(--cnl-serif);font-size:44px;line-height:1.15;letter-spacing:-.02em;animation:cnl-rise .6s var(--cnl-ease) both}
 .cnl-sheet-end{margin-top:auto;display:flex;gap:12px;align-items:center}
 
-.cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
+.cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:var(--cnl-r);background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
 .cnl-pill.is-lg{height:44px;padding:0 22px;font-size:14.5px}
 .cnl-pill.is-light{background:#fff;color:#111}
 .cnl-pill:disabled{opacity:.45;cursor:not-allowed}
@@ -1753,7 +1754,7 @@ function LandingSearch() {
           setActive(-1)
         }
       }}>
-        <form className="cnl-search-form" role="search" action="/cari" onSubmit={(event) => {
+        <form className="cnl-search-form" role="search" action="/jelajah" onSubmit={(event) => {
           const suggestion = suggestions[active]
           if (suggestion) {
             event.preventDefault()
@@ -1940,8 +1941,22 @@ function useThemeScheme(initialScheme: "auto" | "light" | "dark" = "auto") {
   return { theme, toggleTheme }
 }
 
-export function JuriscopePageFrame({ children, currentPage }: { children: React.ReactNode; currentPage?: string }) {
+export function JuriscopePageFrame({
+  children,
+  currentPage,
+  isLoggedIn: initialLoggedIn,
+}: {
+  children: React.ReactNode
+  currentPage?: string
+  isLoggedIn?: boolean
+}) {
   const { theme, toggleTheme } = useThemeScheme("auto")
+  const { data: session, isPending } = useSession()
+  const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
+  const loginHref = currentPage ? `/masuk?callbackURL=${encodeURIComponent(currentPage)}` : "/masuk"
+  const loginLink: CnlLink = loggedIn
+    ? { label: "Ruang kerja", href: "/ruang-kerja" }
+    : { label: "Masuk", href: loginHref }
   const homeLink = (link: CnlLink) => link.href?.startsWith("#") ? { ...link, href: "/" + link.href } : link
   const footer = {
     columns: DEFAULT_FOOTER.columns.map((column) => ({ ...column, links: column.links.map(homeLink) })),
@@ -1956,7 +1971,7 @@ export function JuriscopePageFrame({ children, currentPage }: { children: React.
         homeHref="/"
         currentPage={currentPage}
         nav={DEFAULT_NAV.map(homeLink)}
-        login={{ label: "Masuk", href: "/masuk" }}
+        login={loginLink}
         theme={theme}
         onToggleTheme={toggleTheme}
         onNav={useNativeNavigation}

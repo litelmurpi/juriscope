@@ -59,10 +59,10 @@ Menggunakan pasangan *font* lokal resmi di `/juriscope-update/fonts` (`newsreade
 ## 4. Geometri Komponen & Gerak (*Motion Grammar*)
 
 - **Radius:**
-  - `--radius-window` (`--cnl-r`): `14px` (Jendela *Vista* & kartu mengambang utama)
+  - `--radius-window` (`--cnl-r`): `14px` (Jendela *Vista*, kartu mengambang utama, & wadah kolom cari peraturan `.cnl-search-form`)
   - `--radius-bubble`: `12px` (Kartu percakapan/simulasi di dalam *The Window*)
   - `--radius-seg`: `9px` luar / `7px` tab aktif (*Sliding Segmented Control*)
-  - `--radius-pill`: `999px` (Tombol CTA kapsul & *frosted-glass scenario chips*)
+  - `--radius-pill`: `14px` (Mengikuti ukuran `border-radius` pada kolom cari peraturan `.cnl-search-form`; dipakai seragam pada tombol pill navigasi, filter chip, lencana status, & tombol CTA. Tombol di dalam kolom pencarian dengan *inset* `4px` menggunakan radius konsentris `10px`.)
 - **Bayangan & Efek Kaca:**
   - *Sticky Nav & Scenario Chips:* `backdrop-filter: blur(14px) saturate(1.3)`
   - *Floating Card Shadow:* `0 24px 50px -24px rgba(0, 0, 0, 0.55)`
@@ -84,7 +84,7 @@ Versi 2.2 mendokumentasikan implementasi beranda, Tentang, dan detail pasal di b
 
 - Beranda mendahulukan kolom pencarian. Saran tampil dalam urutan jenis peraturan, judul, lalu tahun. Memilih saran membuka `/pasal/[slug]`.
 - Beranda memakai palet hitam putih. Foto ditampilkan dalam skala abu-abu, sementara teks yang dihapus atau ditambahkan ditandai merah atau hijau.
-- Tombol **Masuk** dan **Jelajahi regulasi** memakai tinggi, ukuran teks, dan bentuk kapsul yang sama. **Masuk** memakai garis tepi dan masih nonaktif.
+- Tombol pill pada header (**Masuk**, pengubah tema) dan komponen pill di halaman publik/jelajah menggunakan `border-radius: 14px` yang mengikuti ukuran `border-radius` kolom cari peraturan (`.cnl-search-form`).
 - Tinggi foto IKN mengikuti `clamp(480px, 74svh, 740px)` pada pengaturan awal. Panel ajakan mencari dengan foto Mahkamah Konstitusi memakai `clamp(540px, 86svh, 780px)`.
 - Pencarian dan perbandingan memakai data mockup di `apps/web/src/lib/regulation-examples.ts`. Kredit aset foto dapat dilihat di `/about#kredit-foto`.
 - Warna, tata letak responsif, dan gaya pencarian berada di [`globals.css`](apps/web/src/app/globals.css). Font lokal didaftarkan di [`layout.tsx`](apps/web/src/app/layout.tsx).

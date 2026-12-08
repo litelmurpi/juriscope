@@ -16,7 +16,7 @@ Urutan menu pada sidebar desktop (`>= 1024px`, mengacu ke Frame `00 · Dashboard
 | **Bandingkan versi** | `/bandingkan` | Publik (simpan perlu sesi) | Alur unggah PDF / tempel teks dan perbandingan dua versi |
 | **Tanya Juris** | `/asisten` | Perlu sesi | Tanya jawab kontekstual berbasis pasal rujukan |
 | **Aktivitas saya** | `/aktivitas` | Perlu sesi | Draf usulan redaksi, komentar terbit, dan dukungan |
-| **Jelajahi regulasi** | `/cari` | Publik | Pencarian katalog regulasi publik |
+| **Jelajahi regulasi** | `/jelajah` | Publik | Halaman terpadu penelusuran & pencarian katalog regulasi publik (`/cari` dialihkan ke `/jelajah`) |
 | **Masuk / Sesi** | `/masuk?callbackURL=<route>` | Publik | Pengalihan otomatis memakai `safeCallbackURL` dari `components/auth/callback-url.ts` |
 
 ### 1.2 Kontrak Navigasi untuk Worker Perbandingan
@@ -28,7 +28,7 @@ Urutan menu pada sidebar desktop (`>= 1024px`, mengacu ke Frame `00 · Dashboard
 - Dari `/koleksi`:
   - Setiap item membuka sumber/versi tepatnya lewat `item.href` dari data (mis. `/regulasi/...`, `/pasal/...`, `/bandingkan/[id]`, atau pratinjau dokumen).
   - CTA **Unggah dokumen** -> `/bandingkan`
-  - CTA empty state **Jelajahi regulasi** -> `/cari`
+  - CTA empty state **Jelajahi regulasi** -> `/jelajah`
 - Dari `/aktivitas`:
   - Setiap entri draf/komentar/dukungan membuka tautan pasal/diskusi lewat `item.href` dari data (mis. `/pasal/[slug]` atau `/regulasi/[...frbr]`).
 
@@ -45,7 +45,7 @@ Keterangan status:
 | No | Frame Desktop (`1440px`) | Frame HP (`393px`) | Route Target | Komponen Utama | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 00 | `00 · Dashboard • Desktop` (`#2033`, `1440x916`; juga `Dashboard • Desktop 1440`) | `00 · Dashboard • HP` (`#2144`, `393x1374`; juga `Dashboard • Mobile 393`) | `/ruang-kerja` | `WorkspaceShell`, `WorkspaceOverview` (`apps/web/src/components/workspace/`) | **Dibangun (T3)** |
-| 01 | `01 · Katalog regulasi` (`#2`, `1440x780`) | `01 · Katalog regulasi • HP` (`#1135`, `393x650`) | `/cari` *(dipakai untuk Jelajahi regulasi; indeks `/regulasi` belum dibuat)* | `SearchPage` (`apps/web/src/app/(regulasi)/cari/page.tsx`) | **Sudah ada (`/cari`)**; halaman indeks terpisah `/regulasi` belum dibangun |
+| 01 | `01 · Katalog regulasi` (`#2`, `1440x780`) | `01 · Katalog regulasi • HP` (`#1135`, `393x650`) | `/jelajah` *(menggabungkan pencarian `/cari` & katalog perubahan terbaru)* | `JelajahPage`, `JelajahView` (`apps/web/src/app/(regulasi)/jelajah/`) | **Dibangun (`/jelajah`)**; `/cari` dialihkan otomatis ke `/jelajah` |
 | 02 | `02 · Bandingkan versi` (`#63`, `1440x740`) | `02 · Bandingkan versi • HP` (`#1171`, `393x780`) | `/bandingkan` | `WorkspaceShell`, `CompareWorkspace` | **Dibangun (T5)** — unggah PDF `<= 4 MB` & tempel teks, muat contoh cepat |
 | 03 | `03 · Tinjau teks sebelum banding` (`#121`, `1440x670`) | `03 · Tinjau teks sebelum banding • HP` (`#1207`, `393x690`) | `/bandingkan` (langkah tinjau teks) | `CompareWorkspace` (step `review`) | **Dibangun (T5)** — teks hasil ekstraksi/tempelan dapat disunting sebelum analisis |
 | 04 | `04 · Foto / PDF scan` (`#174`, `1440x740`) | `04 · Foto / PDF scan • HP` (`#1238`, `393x780`) | `/bandingkan` (state error PDF scan) | `CompareWorkspace` (error recovery per sisi) | **Dibangun (T5)** — mengarahkan ke `Tempel teks` tanpa membuang sisi valid |
@@ -78,7 +78,7 @@ Keterangan status:
 ## 3. Rangkuman Alur Prototipe (Prototype Transitions)
 
 Dari metadata `prototypeInteractions` pada `Juriscope - Alur Fitur.figcraft`:
-1. **Navigasi Sidebar & Menu HP (`22`)**: `Ringkasan` -> `00`, `Jelajahi regulasi` -> `01` (`/cari`), `Koleksi saya` -> `14` (`/koleksi`), `Bandingkan versi` -> `02` (`/bandingkan`), `Tanya Juris` -> `16` (`/asisten`), `Aktivitas saya` -> `17` (`/aktivitas`).
+1. **Navigasi Sidebar & Menu HP (`22`)**: `Ringkasan` -> `00`, `Jelajahi regulasi` -> `01` (`/jelajah`), `Koleksi saya` -> `14` (`/koleksi`), `Bandingkan versi` -> `02` (`/bandingkan`), `Tanya Juris` -> `16` (`/asisten`), `Aktivitas saya` -> `17` (`/aktivitas`).
 2. **Dashboard (`00`)**:
    - CTA `Bandingkan versi` -> `02` (`/bandingkan`).
    - Tombol `Lanjutkan perbandingan` -> `05` (`/bandingkan` / hasil terakhir).
@@ -89,7 +89,7 @@ Dari metadata `prototypeInteractions` pada `Juriscope - Alur Fitur.figcraft`:
    - Item regulasi -> `06` (`/regulasi/[...frbr]` atau `href` dari data).
    - Item hasil perbandingan -> `15` (`href` dari data).
    - CTA `Unggah dokumen` -> `02` (`/bandingkan`).
-   - Empty state `Jelajahi regulasi` -> `01` (`/cari`).
+   - Empty state `Jelajahi regulasi` -> `01` (`/jelajah`).
 4. **Aktivitas saya (`17`)**:
    - Item draf usulan redaksi -> `10` (`href` ke pasal/diskusi terkait).
    - Item komentar terbit / dukungan -> `09` (`href` ke diskusi pasal terkait).

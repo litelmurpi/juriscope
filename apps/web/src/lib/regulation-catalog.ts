@@ -17,6 +17,7 @@ export interface RegulationChangeItem {
   status: RegulationChangeStatus;
   issuer: string;
   dateLabel: string;
+  updatedAt: string;
   href: string;
   topics: string[];
   hasComparison?: boolean;
@@ -31,14 +32,30 @@ export interface RegulationCategoryItem {
 }
 
 export const POPULAR_TOPICS = [
-  "Perlindungan Data Pribadi",
-  "Perampasan Aset",
   "Upah & Ketenagakerjaan",
+  "Properti & Pertanahan",
   "Pajak Digital",
+  "Pendidikan",
   "Kesehatan",
 ] as const;
 
 export const REGULATION_CHANGES: RegulationChangeItem[] = [
+  {
+    id: "perda-7-2025-umkm",
+    kindCode: "perda",
+    kicker: "PERATURAN DAERAH · NO. 7 · 2025",
+    title:
+      "Penataan Usaha Mikro, Kecil, dan Perubahan Tarif Retribusi Kios Daerah",
+    summary:
+      "Mengubah ketentuan penyediaan tempat usaha pedagang kecil dari kewajiban menjadi pilihan serta menyesuaikan tarif penggunaan kios bulanan.",
+    status: "Rancangan",
+    issuer: "Pemerintah Daerah",
+    dateLabel: "Uji publik 28 Mei 2025",
+    updatedAt: "2025-05-28",
+    href: "/pasal/umkm-7",
+    topics: ["Perizinan UMKM"],
+    hasComparison: true,
+  },
   {
     id: "pp-20-2025-pdp",
     kindCode: "pp",
@@ -50,8 +67,10 @@ export const REGULATION_CHANGES: RegulationChangeItem[] = [
     status: "Diubah",
     issuer: "Kementerian Komunikasi dan Digital",
     dateLabel: "Ditetapkan 2 Mei 2025",
-    href: "/cari?q=Pelindungan+Data+Pribadi",
+    updatedAt: "2025-05-02",
+    href: "/pasal/pdp-12",
     topics: ["Perlindungan Data Pribadi", "Pajak Digital"],
+    hasComparison: true,
   },
   {
     id: "uu-4-2025-umkm",
@@ -64,7 +83,8 @@ export const REGULATION_CHANGES: RegulationChangeItem[] = [
     status: "Baru",
     issuer: "Sekretariat Negara RI",
     dateLabel: "Ditetapkan 18 April 2025",
-    href: "/pasal/umkm-4",
+    updatedAt: "2025-04-18",
+    href: "/pasal/nib-4",
     topics: ["Perizinan UMKM"],
     hasComparison: true,
   },
@@ -79,38 +99,9 @@ export const REGULATION_CHANGES: RegulationChangeItem[] = [
     status: "Berlaku",
     issuer: "Kementerian Ketenagakerjaan",
     dateLabel: "Ditetapkan 29 Maret 2025",
+    updatedAt: "2025-03-29",
     href: "/pasal/kerja-5",
     topics: ["Upah & Ketenagakerjaan"],
-    hasComparison: true,
-  },
-  {
-    id: "uu-ite-2024-pengguna",
-    kindCode: "uu",
-    kicker: "UNDANG-UNDANG · NO. 1 · 2024",
-    title:
-      "Revisi Undang-Undang Informasi dan Transaksi Elektronik tentang Hak Pengguna Digital",
-    summary:
-      "Mewajibkan penyelenggara menyampaikan alasan pembatasan akun dan mempersingkat tenggat jawaban pengaduan dari 14 menjadi 7 hari kerja.",
-    status: "Diubah",
-    issuer: "Dewan Perwakilan Rakyat RI",
-    dateLabel: "Ditetapkan 2 Januari 2024",
-    href: "/pasal/ite-3",
-    topics: ["Perlindungan Data Pribadi"],
-    hasComparison: true,
-  },
-  {
-    id: "perda-7-2025-umkm",
-    kindCode: "perda",
-    kicker: "PERATURAN DAERAH · NO. 7 · 2025",
-    title:
-      "Penataan Usaha Mikro, Kecil, dan Perubahan Tarif Retribusi Kios Daerah",
-    summary:
-      "Mengubah ketentuan penyediaan tempat usaha pedagang kecil dari kewajiban menjadi pilihan serta menyesuaikan tarif penggunaan kios bulanan.",
-    status: "Rancangan",
-    issuer: "Pemerintah Daerah",
-    dateLabel: "Uji publik 2025",
-    href: "/pasal/umkm-7",
-    topics: ["Perizinan UMKM"],
     hasComparison: true,
   },
   {
@@ -124,8 +115,26 @@ export const REGULATION_CHANGES: RegulationChangeItem[] = [
     status: "Berlaku",
     issuer: "Kementerian Keuangan RI",
     dateLabel: "Ditetapkan 14 Februari 2025",
-    href: "/cari?q=Pajak+Digital",
+    updatedAt: "2025-02-14",
+    href: "/pasal/pajak-8",
     topics: ["Pajak Digital", "Kesehatan"],
+    hasComparison: true,
+  },
+  {
+    id: "uu-ite-2024-pengguna",
+    kindCode: "uu",
+    kicker: "UNDANG-UNDANG · NO. 1 · 2024",
+    title:
+      "Revisi Undang-Undang Informasi dan Transaksi Elektronik tentang Hak Pengguna Digital",
+    summary:
+      "Mewajibkan penyelenggara menyampaikan alasan pembatasan akun dan mempersingkat tenggat jawaban pengaduan dari 14 menjadi 7 hari kerja.",
+    status: "Diubah",
+    issuer: "Dewan Perwakilan Rakyat RI",
+    dateLabel: "Ditetapkan 2 Januari 2024",
+    updatedAt: "2024-01-02",
+    href: "/pasal/ite-3",
+    topics: ["Perlindungan Data Pribadi"],
+    hasComparison: true,
   },
 ];
 

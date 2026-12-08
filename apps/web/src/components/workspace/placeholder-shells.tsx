@@ -18,7 +18,7 @@ export function AssistantPlaceholderShell() {
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Link
-            href="/cari"
+            href="/jelajah"
             className="ws-interactive inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
           >
             <Globe className="h-3.5 w-3.5" aria-hidden="true" />

@@ -1,64 +1,45 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { getOptionalWorkspaceUser } from "@/app/(workspace)/_data";
 import { JuriscopePageFrame } from "@/components/juriscope-landing";
-import { regulationExamples } from "@/lib/regulation-examples";
-import styles from "./pasal.module.css";
-import { RegulationBreadcrumb } from "../../regulation-breadcrumb";
+import { findPreviewBySlug, getAllPreviewSlugs } from "@/lib/regulation-preview-data";
+import { RegulationPreviewView } from "./preview-view";
 
-const examples = Object.entries(regulationExamples).flatMap(([key, regulation]) =>
-  regulation.articles.map((article) => ({
-    slug: key + "-" + article.number,
-    title: regulation.title,
-    article,
-  })),
-);
+export const dynamic = "force-dynamic";
 
 export function generateStaticParams() {
-  return examples.map(({ slug }) => ({ slug }));
+  return getAllPreviewSlugs().map((slug) => ({ slug }));
 }
 
 type Props = { params: Promise<{ slug: string }> };
 
-export async function generateMetadata({ params }: Props) {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const example = examples.find((item) => item.slug === slug);
-  return { title: example ? `Pasal ${example.article.number} ${example.title} | Juriscope` : "Pasal | Juriscope" };
+  const match = findPreviewBySlug(slug);
+  if (!match) {
+    return { title: "Pratinjau Perubahan | Juriscope" };
+  }
+  return {
+    title: `${match.doc.shortCode} — ${match.doc.title} | Juriscope`,
+    description: match.doc.summary,
+  };
 }
 
 export default async function ArticlePreviewPage({ params }: Props) {
   const { slug } = await params;
-  const example = examples.find((item) => item.slug === slug);
-  if (!example) notFound();
-  const { article, title } = example;
-  const before = article.before.split(" ");
-  const after = article.after.split(" ");
-  const size = Math.min(before.length, after.length);
-  let start = 0;
-  let end = 0;
-  while (start < size && before[start] === after[start]) start++;
-  while (end < size - start && before.at(-1 - end) === after.at(-1 - end)) end++;
-  const prefix = start ? before.slice(0, start).join(" ") + " " : "";
-  const suffix = end ? " " + before.slice(-end).join(" ") : "";
+  const match = findPreviewBySlug(slug);
+  if (!match) notFound();
+
+  const user = await getOptionalWorkspaceUser();
 
   return (
-    <JuriscopePageFrame>
-      <article className={styles.page}>
-        <RegulationBreadcrumb category="Pratinjau perbandingan" title={"Pasal " + article.number} />
-        <header className={styles.heading}>
-          <p>{title}</p>
-          <h1>Pasal {article.number}</h1>
-          <p>{article.note}</p>
-        </header>
-        <div className={styles.comparison}>
-          <section aria-labelledby="versi-lama">
-            <h2 id="versi-lama">Versi lama</h2>
-            <p>{prefix}<del>{before.slice(start, before.length - end).join(" ")}</del>{suffix}</p>
-          </section>
-          <section aria-labelledby="versi-baru">
-            <h2 id="versi-baru">Versi baru</h2>
-            <p>{prefix}<ins>{after.slice(start, after.length - end).join(" ")}</ins>{suffix}</p>
-          </section>
-        </div>
-      </article>
+    <JuriscopePageFrame currentPage="/jelajah" isLoggedIn={Boolean(user)}>
+      <RegulationPreviewView
+        doc={match.doc}
+        slug={slug}
+        initialArticleId={match.initialArticleId}
+        initialUserId={user?.id ?? null}
+      />
     </JuriscopePageFrame>
   );
 }

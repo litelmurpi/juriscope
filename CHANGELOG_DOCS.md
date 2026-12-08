@@ -17,6 +17,36 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-08 18:22 WIB] — `FEATURES.md` (v1.4 → v1.5) dan `docs/figcraft-frame-map.md` (v1.6 → v1.7)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Mendokumentasikan penggabungan halaman pencarian `/cari` ke dalam halaman `/jelajah` pada [FEATURES.md](FEATURES.md) dan [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md), di mana hasil pencarian (`?q=...`) tampil langsung menggantikan bagian **Perubahan Terbaru** dan route `/cari` dialihkan otomatis ke `/jelajah`.
+- **Alasan:** Menyatukan pengalaman pencarian dan penelusuran regulasi pada satu halaman `/jelajah` tanpa perpindahan halaman terpisah.
+
+### [2026-12-08 17:16 WIB] — `FEATURES.md` (v1.3 → v1.4)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Memperbarui deskripsi F1.4 dan route `/jelajah` pada [FEATURES.md](FEATURES.md) untuk mencatat pengembalian fitur pencarian peraturan (dengan autocomplete dan pintasan `/`) pada bagian atas halaman Jelajah.
+- **Alasan:** Menyelaraskan dokumentasi fitur dengan pengembalian fitur cari peraturan di halaman `/jelajah`.
+
+### [2026-12-07 07:52 WIB] — `FEATURES.md` (v1.2 → v1.3)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui spesifikasi route `/pasal/[slug]` pada [FEATURES.md](FEATURES.md) untuk mencatat dua mode tampilan naskah (`Unified View` merah/hijau bertumpuk dan `Split View` dokumen asli lama vs baru berdampingan), penggantian *Kenyamanan Baca* menjadi kontrol Zoom In / Zoom Out bergaya pembaca PDF, serta penyederhanaan tombol header menjadi **Simpan** hitam dan ikon lonceng notifikasi.
+- **Alasan:** Menyelaraskan dokumentasi fitur dan halaman dengan penyempurnaan antarmuka Pratinjau Perubahan.
+
+### [2026-12-06 20:36 WIB] — `FEATURES.md` (v1.1 → v1.2)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui deskripsi route `/pasal/[slug]` pada [FEATURES.md](FEATURES.md) sesuai tata letak **Pratinjau Perubahan Konsolidasi 3-Kolom** (`Working Tree`, lembar dokumen `Unified Diff` / `Dokumen Asli`, serta panel `Kenyamanan Baca`, `Identitas Resmi`, dan `Relasi Peraturan`) dengan breadcrumb yang mengarah dari `/jelajah`.
+- **Alasan:** Menyelaraskan dokumentasi halaman dengan pembaruan antarmuka pratinjau perubahan peraturan.
+
+### [2026-12-06 14:58 WIB] — `DESIGN.md` (v2.4 → v2.5) dan `FEATURES.md` (v1.1)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui nilai `--radius-pill` pada [DESIGN.md](DESIGN.md) dari `999px` menjadi **`14px`** agar seluruh komponen pill (navigasi, filter chip, lencana status, & CTA) mengikuti ukuran `border-radius` pada kolom cari peraturan (`.cnl-search-form`), serta menyesuaikan keterangan tombol ikon lonceng notifikasi pada [FEATURES.md](FEATURES.md).
+- **Alasan:** Menjaga konsistensi geometri `border-radius` antarkomponen di seluruh antarmuka publik dan halaman Jelajah sesuai arahan desain.
+
+### [2026-12-06 13:49 WIB] — `FEATURES.md` (v1.0 → v1.1)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui bagian F1 dan tabel Daftar Halaman pada [FEATURES.md](FEATURES.md) untuk mendokumentasikan halaman `/jelajah` yang langsung diawali daftar **Perubahan Terbaru** (tanpa duplikasi pencarian hero beranda) serta kewajiban sesi login (`✅`) saat pengguna mengaktifkan notifikasi peraturan (`Aktifkan notifikasi`).
+- **Alasan:** Menyelaraskan dokumentasi fitur dengan pembaruan tata letak halaman `/jelajah` dan aturan autentikasi fitur notifikasi peraturan.
+
 ### [2026-12-06 00:55 WIB] — `docs/figcraft-frame-map.md` dan `DESIGN.md` (v2.4)
 - **Pelaku:** AI Agent (T10d Frontend Assistant Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui label menu navigasi dan judul layar awal asisten menjadi **Tanya Juris** pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dan [DESIGN.md](DESIGN.md) sementara nama karakter asisten tetap **Juris**.
