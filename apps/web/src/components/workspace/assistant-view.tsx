@@ -657,6 +657,48 @@ export function AssistantWorkspace({
     setFailedRetryState(null);
     scrollToBottom();
 
+    if (activeSession && !activeMockThreadId && !shouldFailThisSend) {
+      try {
+        const response = await fetch(`/api/chat/sessions/${activeSession.id}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: trimmed }),
+        });
+        if (!response.ok) {
+          setSendError("Gagal memuat jawaban AI. Silakan coba lagi.");
+          setFailedRetryState({ question: trimmed, attempt });
+          setSending(false);
+          scrollToBottom();
+          return;
+        }
+        const data = (await response.json()) as {
+          mode?: "ai" | "fallback";
+          citations?: AssistantMessageWithBlocks["citations"];
+          message?: AssistantMessageWithBlocks;
+        };
+        const msgId = data.message?.id ?? `assistant-${Date.now()}`;
+        const assistantMessage: AssistantMessageWithBlocks = {
+          id: msgId,
+          sessionId: activeSession.id,
+          ownerId: activeSession.ownerId,
+          role: "assistant",
+          content: data.message?.content ?? "",
+          mode: data.mode ?? data.message?.mode ?? "fallback",
+          citations: data.citations ?? data.message?.citations ?? [],
+          createdAt: data.message?.createdAt ?? new Date().toISOString(),
+        };
+        setMessages((prev) => [...prev, assistantMessage]);
+        setSourcesOpenByMessage((prev) => ({ ...prev, [msgId]: false }));
+      } catch {
+        setSendError("Koneksi ke asisten terputus. Silakan coba lagi.");
+        setFailedRetryState({ question: trimmed, attempt });
+      } finally {
+        setSending(false);
+        scrollToBottom();
+      }
+      return;
+    }
+
     const reply = await generateMockAssistantReply({
       question: trimmed,
       context: contextChip,
