@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-08 22:25 WIB] — `docs/mvp-workflow-scope.md` (v1.1)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
+- **Perubahan:** Menambahkan [docs/mvp-workflow-scope.md](docs/mvp-workflow-scope.md) ke branch `dev` berisi dokumentasi lengkap *workflow* aplikasi Juriscope dan matriks batasan *scope* MVP (*In-Scope* vs *Out-of-Scope*), termasuk alur `/jelajah` → baca regulasi bersih (`/pasal/[slug]?mode=baca`) dan halaman perubahan (`/pasal/[slug]`) dengan diff visual + panel dampak persona.
+- **Alasan:** Menetapkan acuan batasan *scope* MVP di branch `dev` agar seluruh anggota tim memiliki rujukan yang sama.
+
 ### [2026-12-06 14:04 WIB] — `AGENTS.md` & `.github/` (Setup PR Reviewer & CI)
 - **Pelaku:** Tim + AI Agent (Antigravity)
 - **Perubahan:**
