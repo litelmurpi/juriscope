@@ -17,6 +17,10 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-10 23:22 WIB] — `AGENTS.md`, `README.md` (v1.3), `docs/mvp-workflow-scope.md` (v1.1), & `CHANGELOG_DOCS.md` (Merge `origin/dev`)
+- **Pelaku:** Antigravity
+- **Ringkasan perubahan dan alasan:** Menggabungkan `origin/dev` ke branch `feat/frontend-ui` (yang menyertakan pembaruan `AGENTS.md` Bagian 6 Protokol PR Reviewer, `README.md` v1.3, dan `docs/mvp-workflow-scope.md` v1.1), menyelaraskan seluruh entri `CHANGELOG_DOCS.md` secara kronologis terbaru di atas, serta memverifikasi kelulusan `pnpm test`, `pnpm typecheck`, dan `pnpm build` sebelum pengajuan PR ke `dev`.
+
 ### [2026-12-09 01:30 WIB] — `PRD.md` (v1.12 → v1.13)
 - **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
 - **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.13` (9 Desember 2026) sesuai review Sonnet: memperketat perbaikan indeks sitasi (`>= 2` kata kunci berbeda & `>= 40%`), menambahkan penanda transisi saat `summary` terbuang, menjaga kutipan sitasi fallback tetap verbatim tanpa memisah `ttd.`, memberi label `"Saran umum (bukan dari sumber):"`, membatasi `ai-limited` hanya bila semua percobaan `429`, mengganti kueri deterministik menjadi daftar putih bebas kata bebas/PII, memperketat heuristik `off-topic` agar istilah hukum seperti `komponen`/`program`/`kode etik`/`liga` tidak tertolak, menghilangkan `Pasal 1–5` & path `akn/id/act/law/ID`, mengizinkan tautan `pasal.id`, serta memprioritaskan regulasi bertahun WIB terbaru & menyaring hanya sumber `Pengesahan` terbaru untuk pertanyaan pejabat.
