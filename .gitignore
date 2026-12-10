@@ -8,6 +8,8 @@ out/
 dist/
 build/
 .turbo/
+apps/web/.cache/
+*.tsbuildinfo
 
 # Environment Variables (WAJIB DIABAIKAN - JANGAN COMMIT API KEY)
 .env

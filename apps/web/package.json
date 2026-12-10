@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run src",
+    "ingest:regulations": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env.local scripts/ingest-regulations.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed-dev": "node --env-file-if-exists=.env.local scripts/seed-dev-user.mjs"
@@ -35,12 +37,16 @@
     "zod": "^3.24.3"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@tailwindcss/postcss": "^4.1.4",
+    "@tesseract.js-data/ind": "^1.0.0",
     "@types/node": "^22.14.1",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "drizzle-kit": "^0.31.1",
     "tailwindcss": "^4.1.4",
-    "typescript": "^5.8.2"
+    "tesseract.js": "^7.0.0",
+    "typescript": "^5.8.2",
+    "vitest": "3.1.1"
   }
 }
