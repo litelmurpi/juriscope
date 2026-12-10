@@ -17,6 +17,54 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-09 01:30 WIB] — `PRD.md` (v1.12 → v1.13)
+- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
+- **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.13` (9 Desember 2026) sesuai review Sonnet: memperketat perbaikan indeks sitasi (`>= 2` kata kunci berbeda & `>= 40%`), menambahkan penanda transisi saat `summary` terbuang, menjaga kutipan sitasi fallback tetap verbatim tanpa memisah `ttd.`, memberi label `"Saran umum (bukan dari sumber):"`, membatasi `ai-limited` hanya bila semua percobaan `429`, mengganti kueri deterministik menjadi daftar putih bebas kata bebas/PII, memperketat heuristik `off-topic` agar istilah hukum seperti `komponen`/`program`/`kode etik`/`liga` tidak tertolak, menghilangkan `Pasal 1–5` & path `akn/id/act/law/ID`, mengizinkan tautan `pasal.id`, serta memprioritaskan regulasi bertahun WIB terbaru & menyaring hanya sumber `Pengesahan` terbaru untuk pertanyaan pejabat.
+
+### [2026-12-09 01:05 WIB] — `PRD.md` (v1.11 → v1.12)
+- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
+- **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.12` (9 Desember 2026) sesuai temuan QA live Tanya Juris: menambahkan ketahanan Gemini (retry singkat `5xx`/timeout/`NoObjectGenerated` dan fallback model terverifikasi `gemini-3.1-flash-lite` yang dapat dikonfigurasi lewat `GEMINI_MODEL`/`GEMINI_FALLBACK_MODEL`), fallback deterministik saat `queryPlan` atau `selectionPlan` gagal, validasi sitasi per-poin dengan pencocokan longgar, jawaban deterministik terbaca saat sumber ada, dukungan `canonicalPath` + fallback `read_law` untuk UUD 1945 dan jenis peraturan lain, penyempurnaan UI `assistant-view.tsx` (header sticky solid, badge versi khusus perbandingan, penyembunyian tombol aksi pada pesan tanpa sumber), serta `trustedOrigins` pengembangan lokal untuk `localhost:3000` dan `localhost:3001`.
+
+### [2026-12-09 00:25 WIB] — `PRD.md` (v1.10 → v1.11)
+- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
+- **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.11` (9 Desember 2026) serta memperbarui spesifikasi `§7.2`: menetapkan detektor bersama pertanyaan pejabat berbasis jabatan/lembaga atau `"yang menjabat"` (dengan/tanpa `"sekarang"`) khusus sesi umum beserta penetralan klaim jabatan terkini dan penjagaan caveat pada ringkasan penolakan; mendokumentasikan jalur fallback `ai-limited` bersumber saat Gemini 429; memulihkan batas waktu 8 detik tanpa retry (`maxRetries: 0`) untuk `/api/ai/explain`, `/api/ai/polish`, dan chat pasal/perbandingan serta menerapkan anggaran waktu bersama 95 detik di bawah `maxDuration = 120` dengan penerusan `request.signal` pada sesi umum; serta mendokumentasikan klasifikasi error MCP terstruktur agar pasal tidak ada menjadi `no-source`.
+
+### [2026-12-09 00:00 WIB] — `PRD.md` (§7.2 Tanya Juris — Jawaban Pejabat dari Data Peraturan)
+- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
+- **Perubahan dan alasan:** Memperbarui kebijakan sesi umum pada `PRD.md` agar pertanyaan mengenai pejabat negara saat ini (dan pertanyaan campuran dengan kewenangan) dijawab dari data peraturan terbaru (blok penetapan/pengesahan `ttd.` atau teks pasal) dengan rujukan, tanggal penetapan, dan catatan bahwa sumber tidak memastikan status menjabat per tanggal server hari ini; bila data tidak ditemukan mengembalikan `no-source`, sedangkan `out-of-scope` dibatasi untuk permintaan non-peraturan sama sekali.
+
+### [2026-12-08 23:55 WIB] — `PRD.md` (§7.2 Tanya Juris — Koreksi Cakupan & Pengesahan)
+- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
+- **Perubahan dan alasan:** Menghapus state/reason `current-fact` dari kontrak `ChatAnswerMetadata` dan menyatukan pertanyaan fakta pejabat terkini non-peraturan ke `out-of-scope`, serta mendokumentasikan pengambilan bagian pengesahan/penutup naskah resmi saat pertanyaan menanyakan pengesahan atau penandatangan peraturan agar tetap terjawab dengan rujukan resmi.
+
+### [2026-12-08 23:45 WIB] — `PRD.md` (§7.2 Tanya Juris)
+- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
+- **Perubahan dan alasan:** Menambahkan field opsional `reason` (`out-of-scope`, `current-fact`, `ai-limited`, `ai-unavailable`, `limited`, `no-source`, `unavailable`) pada respons `POST /api/chat/sessions/[id]/messages` serta mendokumentasikan klasifikasi cakupan pertanyaan sesi umum (`legal`, `off-topic`, `current-fact`) agar Tanya Juris memberi pesan penyebab yang tepat dan ramah tanpa memicu UI peringatan pada jawaban di luar topik atau fakta terkini.
+
+### [2026-12-08 22:10 WIB] — `DESIGN.md` (§7.3 Pembaca naskah resmi)
+- **Pelaku** AI Agent (Antigravity #1, worker Orca).
+- **Perubahan dan alasan** Menambahkan subbagian `### 7.3 Pembaca naskah resmi` di `DESIGN.md` yang mendokumentasikan tata letak 3-pane, palet monokrom pembaca, penyembunyian *furniture*/penanda halaman, pemuatan bertahap *stub*, serta aksesibilitas drawer/sheet dan kapsul bawah seluler sesuai implementasi `/regulasi/[...frbr]`.
+
+### [2026-12-08 21:12 WIB] — `PRD.md` (v1.9 → v1.10) dan kontrak naskah resmi Orca
+- **Pelaku** AI Agent (Codex Sol, worker Orca).
+- **Perubahan dan alasan** Menambahkan ERD cache naskah resmi, anggaran 200 MiB, batas ekstraksi publik, serta penanda label yang dinormalisasi. Naskah besar tetap dapat dipindai lengkap melalui ingestion.
+
+### [2026-12-08 21:10 WIB] — `PRD.md` (Grounded AI)
+- **Pelaku** AI Agent (Codex).
+- **Perubahan dan alasan** Memperbarui model ke Gemini 3.5 Flash-Lite setelah akun API mengembalikan 404 untuk model lama.
+
+### [2026-12-08 20:41 WIB] — `PRD.md` (v1.8 → v1.9) dan kontrak naskah resmi Orca
+- **Pelaku** AI Agent (Codex Sol, worker Orca).
+- **Perubahan dan alasan** Menambahkan field opsional `furniture` pada baris naskah agar elemen tepi dipertahankan dan dapat dibedakan dari isi pasal. Menyesuaikan definisi coverage untuk menghitung seluruh karakter sumber yang dipertahankan.
+
+### [2026-12-08 20:18 WIB] — `PRD.md` (Tanya Juris)
+- **Pelaku** AI Agent (Codex).
+- **Perubahan dan alasan** Mendokumentasikan sesi riset umum melalui MCP Pasal.id, pengecekan naskah resmi, dan jawaban terstruktur dengan rujukan untuk pertanyaan bebas.
+
+### [2026-12-08 20:07 WIB] — `PRD.md` (v1.7 → v1.8)
+- **Pelaku** AI Agent (Codex Sol, worker Orca).
+- **Perubahan dan alasan** Mendokumentasikan ekstraksi PDF resmi dan OCR ingestion, cache gzip dengan anggaran penyimpanan, batas fungsi Vercel, serta endpoint pembaca naskah publik. Kontrak ini mendukung naskah panjang dan peraturan perubahan di halaman jelajah.
+
 ### [2026-12-06 00:55 WIB] — `docs/figcraft-frame-map.md` dan `DESIGN.md` (v2.4)
 - **Pelaku:** AI Agent (T10d Frontend Assistant Worker — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui label menu navigasi dan judul layar awal asisten menjadi **Tanya Juris** pada [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md) dan [DESIGN.md](DESIGN.md) sementara nama karakter asisten tetap **Juris**.

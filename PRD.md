@@ -7,8 +7,8 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.7 (Akun Penguji Bersama) |
-| **Tanggal Pembaruan** | 5 Desember 2026 |
+| **Versi PRD** | v1.13 (Penguatan Grounding, Privasi Kueri & Pejabat Terkini) |
+| **Tanggal Pembaruan** | 9 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(15 hari efektif)* |
 | **Tech Stack** | pnpm Monorepo + Next.js (App Router) + TypeScript + Tailwind CSS + Drizzle ORM + PostgreSQL (Neon) + Better Auth + Vercel |
 | **Tim** | 3 Orang |
@@ -135,7 +135,7 @@ Seluruh anggota tim wajib menggunakan paket yang telah dikunci berikut agar komp
 | **UI, Desain & Graf** | `Next.js (App Router)`, `Tailwind CSS`, `shadcn/ui primitives`, `GSAP`, `@xyflow/react` | Mengacu pada [DESIGN.md](DESIGN.md) v2.1 (*Ember Window*, font lokal `Newsreader` + `Instrument Sans` + `JetBrains Mono`). |
 | **Database & ORM** | `PostgreSQL (Neon)` + **`Drizzle ORM`** + **`@neondatabase/serverless`** | Driver HTTP/WebSocket ringan dengan *cold-start* minimal di Vercel Serverless. |
 | **Autentikasi** | **`Better Auth`** (Google OAuth + Email + *1-Click Demo Session*) | Mendukung penuh skema Drizzle serta pembuatan sesi instan penguji (`is_demo = true`) dalam 1 klik. |
-| **Grounded AI** | **`Vercel AI SDK`** (`ai` + `@ai-sdk/google` Gemini 2.5 Flash) + **`Zod`** | `generateObject` menjamin keluaran JSON terstruktur selalu valid sebelum di-*cache* ke Neon. |
+| **Grounded AI** | **`Vercel AI SDK`** (`ai` + `@ai-sdk/google` Gemini 3.5 Flash-Lite) + **`Zod`** | Keluaran `generateObject` divalidasi terhadap skema sebelum disimpan. |
 | **PNG Fact-Card** | **`next/og`** (`ImageResponse` / Satori) | Merender kartu PNG tajam `< 300 ms` dengan font lokal tanpa ketergantungan Chromium/`Puppeteer`. |
 | **PDF Surat Masukan RDPU** | **`@react-pdf/renderer`** | Menghasilkan dokumen PDF multi-halaman murni JS/React tanpa *headless browser*. |
 | **Parser PDF Sandbox** | **`unpdf`** (batas berkas **`<= 4 MB`**) | Bebas dependensi native `canvas` dan patuh pada batas *request body* `4.5 MB` Vercel Serverless. |
@@ -176,6 +176,18 @@ erDiagram
     CHAT_SESSIONS ||--o{ CHAT_MESSAGES : contains
     USERS ||--o{ COMMENT_VOTES : casts
     COMMENTS ||--o{ COMMENT_VOTES : receives
+
+    OFFICIAL_DOCUMENTS {
+        text frbr PK
+        text parser_version
+        text method
+        integer page_count
+        bytea bytes_compressed
+        jsonb outline
+        boolean pinned
+        timestamp last_read_at
+        timestamp extracted_at
+    }
 
     USERS {
         uuid id PK
@@ -312,7 +324,23 @@ erDiagram
 
 ---
 
+### 6.4 Cache Naskah Resmi
+
+- `official_documents` menyimpan satu baris per FRBR dengan payload naskah gzip (`bytea`), versi parser, metode, jumlah halaman, daftar isi, penanda pin, waktu akses terakhir, dan waktu ekstraksi. Subtree dibaca setelah dekompresi. Discovery API Pasal.id dipakai untuk metadata dan `source_url`. Teks diekstrak dari PDF pemerintah.
+- `OFFICIAL_CACHE_MAX_MB` mengatur anggaran total gzip dan ukuran outline PostgreSQL, default 200 MiB. Setelah penulisan, dokumen non-pinned yang paling lama tidak diakses dihapus jika cache melewati anggaran. Jalankan ingestion dengan `--pin` untuk menyimpan dokumen prioritas. Dokumen pinned dipertahankan, sehingga total dapat melampaui anggaran bila dokumen pinned saja sudah melebihi batas.
+- Ingestion memproses naskah resmi per halaman tanpa kuota ukuran, jumlah halaman, atau karakter. Angka perubahan dapat memiliki Pasal sebagai anak. Ayat, huruf, angka rincian, tanda baca, dan baris tabel dipertahankan pada baris sumber. Jumlah halaman mencakup semua PDF yang dirujuk. Coverage menghitung seluruh karakter nonspasi text layer, termasuk elemen tepi yang dipertahankan. Halaman kosong, estimasi kolom, dan anomali dicatat di `extraction.issues`.
+- Jika cache Neon belum tersedia, pembaca mencoba ekstraksi langsung. Dokumen besar diproses sebelumnya dengan `pnpm --filter web ingest:regulations <frbr...>`. Gunakan `--local` untuk cache dev yang diabaikan Git atau `--dry-run` untuk audit tanpa menulis cache. Ingestion menggunakan OCR Tesseract Bahasa Indonesia pada halaman pindaian tanpa text layer. Hasil OCR berkekuatan di bawah confidence 80% dicatat per halaman. Permintaan web untuk pindaian tanpa cache menghasilkan `scanned-needs-ocr`.
+- Endpoint memakai runtime Node.js dan `maxDuration = 120` detik dengan asumsi [Fluid Compute aktif](https://vercel.com/docs/functions/limitations#max-duration). JSON dikirim sebagai respons streaming untuk subtree besar. Pre-ingestion mengurangi ketergantungan pada waktu fungsi untuk PDF besar. Batas 4 MB, 120 halaman, dan 180.000 karakter dikelola terpisah pada alur unggah pengguna dan konteks AI dashboard.
+
 ## 7. Kontrak API Inti (*Next.js App Router Route Handlers*)
+
+### Naskah resmi publik
+
+**GET `/api/regulasi/nodes?frbr=<path>&ids=<id,id>`** mengembalikan `{ nodes }` tanpa login. Tiap node memuat `id`, `kind`, `label`, `heading`, `lines`, `pageStart`, `pageEnd`, dan `children`. Baris menyimpan teks, halaman, indentasi, dan perataan, serta penekanan atau sel tabel bila terdeteksi. ID yang tidak ditemukan dilewati. Permintaan tidak valid menghasilkan `400`. Kegagalan sumber menghasilkan kode `no-source`, `source-unreachable`, `not-pdf`, `scanned-needs-ocr`, `needs-ingestion`, `timeout`, `rate-limited`, atau `parse-error` pada field `error`.
+
+Field opsional `lines[].furniture` menandai elemen tepi berulang atau terkonfirmasi oleh awal halaman berikutnya. Nilainya mencakup `running-header`, `page-number`, `catchword`, dan `copy-mark`. Baris bertanda tetap tersedia dalam naskah dan tidak dipakai sebagai isi pasal untuk analisis.
+
+Field opsional `labelSource: "normalized"` menandai label yang dinormalisasi. Baris teks asli tetap tersimpan dan penyesuaian dicatat dalam `extraction.issues`. Ekstraksi publik membatasi setiap unduhan hingga 60 MiB, total 2.500 halaman, dan delapan PDF per katalog. Dokumen yang melampaui batas menghasilkan `needs-ingestion` dengan HTTP 422. Ingestion menghasilkan naskah lengkap tanpa batas publik tersebut.
 
 | Endpoint | Metode | Fungsi Utama |
 | :--- | :--- | :--- |
@@ -335,9 +363,9 @@ erDiagram
 | `/api/uploads/[id]` | `GET` | Buka unggahan milik akun. |
 | `/api/activity` | `GET` | Daftar draf dan komentar terbit milik akun beserta tautan pasal. |
 | `/api/workspace/summary` | `GET` | Perbandingan terakhir dan cuplikannya, jumlah dan item koleksi terkini, aktivitas terkini, serta sesi chat terakhir jika ada. |
-| `/api/chat/sessions` | `POST` | Buat sesi asisten milik akun dengan konteks pasal atau perbandingan. |
+| `/api/chat/sessions` | `POST` | Buat sesi asisten milik akun dengan konteks pasal, perbandingan, atau riset umum (`{ "kind": "general" }`). |
 | `/api/chat/sessions/[id]` | `GET` | Buka sesi dan pesan milik akun. |
-| `/api/chat/sessions/[id]/messages` | `POST` | Simpan pertanyaan dan jawaban berdasarkan satu unit sumber sesi milik akun. |
+| `/api/chat/sessions/[id]/messages` | `POST` | Simpan pertanyaan dan jawaban berdasarkan sumber sesi milik akun. Sesi umum meriset sumber sebelum menyusun jawaban. |
 | `/api/export/rdpu` | `GET` | Ambil data surat masukan untuk dirender ke PDF di aplikasi. |
 | `/api/export/rdpu/pdf` | `GET` | Unduh Surat Masukan RDPU dalam format PDF dengan parameter yang sama seperti endpoint data. |
 
@@ -356,9 +384,10 @@ Sandbox memproses masukan tanpa penyimpanan. JSON memakai `oldText` dan `newText
 ### 7.2 Asisten dan penjelasan
 
 - Sesi baru menerima `{ title?, context: { kind, ref, selectedText, unitId? } }`. Untuk konteks `article`, `ref` sama dengan format `target` dan kutipan harus ada di unit resmi. Untuk `comparison`, `ref` adalah ID perbandingan milik akun. Server mencocokkan kutipan ke satu unit yang dipilih dan menggunakan kedua versi unit itu. `unitId` dapat memperjelas pilihan saat potongan yang sama muncul di beberapa unit. Bentuk konteks lama tetap diterima.
-- `POST /api/chat/sessions/[id]/messages` menerima `{ content }` sampai 2.000 karakter dan mengembalikan `{ mode, message, citations }`. Setiap sitasi memuat pengenal unit, label, tautan, sisi versi, dan kutipan. Mode `fallback` mengembalikan `200` dengan perubahan kata, peringatan deterministik, dan konteks ketersediaan AI. Riwayat pesan dan ringkasan sesi memakai data akun aktif.
-- `POST /api/ai/explain` menerima `{ articleRef, beforeArticleRef?, persona }` dengan persona `warga`, `mahasiswa`, `pekerja`, atau `umkm`. Permintaan dengan satu sumber menjelaskan teks yang tersedia. Pasangan versi dipasok secara eksplisit. Pengenal pratinjau yang sudah ada seperti `ite-3`, `umkm-4`, dan `kerja-5` juga didukung dengan `sourceKind: "example"` dan label simulasi pada respons. Respons memuat ringkasan, dampak, peringatan, kutipan, perubahan kata, risiko, dan mode `ai`, `cache`, atau `fallback`.
-- `POST /api/ai/polish` menerima `{ articleRef, draft }` dan mengembalikan `{ mode, polishedText, notice }`. Hasilnya hanya pratinjau. Publikasi memakai endpoint komentar setelah pengguna mengonfirmasi. Jika pembacaan naskah resmi gagal, endpoint yang membutuhkan naskah mengembalikan `503 source_unavailable`; sesi yang sudah ada dan perapi draf tetap dapat memberi jawaban fallback.
+- `POST /api/chat/sessions/[id]/messages` menerima `{ content }` sampai 2.000 karakter dan mengembalikan `{ mode, message, citations, reason? }`. Setiap sitasi memuat pengenal unit, label, tautan (`localHref`, `*.go.id`, atau `pasal.id`), sisi versi, dan kutipan verbatim dari sumber. Mode `fallback` mengembalikan `200` dengan perubahan kata, peringatan deterministik, atau konteks ketersediaan/cakupan (`reason` opsional: `out-of-scope`, `ai-limited`, `ai-unavailable`, `limited`, `no-source`, `unavailable`). Ketika sumber sudah tersedia namun Gemini tetap gagal setelah retry dan model cadangan (`GEMINI_FALLBACK_MODEL`), sesi umum menyusun jawaban deterministik terbaca (`"Berikut aturan yang relevan dengan pertanyaanmu:"`, kutipan verbatim per pasal dengan elipsis hanya pada tampilan, tautan sitasi, dan saran lanjutan berlabel `"Saran umum (bukan dari sumber): ..."`) tanpa pesan error teknis; `reason: "ai-limited"` hanya dikembalikan bila seluruh percobaan gagal dengan `429`. Label UI `"Ringkasan sumber"` dan tombol tindakan (`Puas`/`Tidak Puas`/`Salin`/`Unduh`) hanya tampil pada jawaban bermakna, sedangkan badge `"Versi lama"`/`"Versi baru"` hanya tampil pada sesi perbandingan. Riwayat pesan dan ringkasan sesi memakai data akun aktif.
+- Pada sesi umum, Gemini (`GEMINI_MODEL` default `gemini-3.5-flash-lite` dengan retry singkat untuk `5xx`/timeout/`NoObjectGenerated` dan cadangan `GEMINI_FALLBACK_MODEL` default `gemini-3.1-flash-lite`) mengklasifikasikan cakupan pertanyaan (`legal` atau `off-topic`) dan menyusun kueri hukum untuk MCP Pasal.id. Jika perencanaan kueri atau pemilihan pasal Gemini gagal, backend menolak hanya pola non-hukum yang kuat (permintaan kode/bahasa pemrograman, resep, aritmetika murni, skor/juara olahraga tanpa kata aturan/hukum) dan menyusun kueri deterministik **hanya dari kamus daftar putih topik hukum, nomor peraturan, dan jabatan** (tanpa menyalin kata bebas/PII dari masukan pengguna). Pemilihan pasal deterministik memakai pasal dari `search_legal`/`outline_top` tanpa memaksakan `Pasal 1–5`. Validasi sitasi pada sesi umum bersifat per-poin dan perbaikan indeks mensyaratkan kecocokan minimal 2 kata kunci konten berbeda dan sekitar 40% kata kunci poin (tanpa menaikkan langkah pertama menjadi ringkasan tanpa penanda bila `summary` dibuang). `canonicalPath` mengenali UUD 1945 (termasuk perubahan I–IV) serta jenis peraturan lain dari Pasal.id tanpa path buatan `akn/id/act/law/ID`, dan memakai teks `read_law` berlabel `(Teks Pasal.id)` bersama tautan sumber `.go.id`/`pasal.id` bila PDF resmi belum tersedia. Untuk pertanyaan pejabat (`isOfficeholderQuestion`), backend menambah kueri bertahun WIB (tahun berjalan & sebelumnya), mengambil hingga ~10 kandidat terurut menurun berdasarkan status `berlaku` dan tahun/tanggal berlaku, mengambil langsung 1–2 dokumen terbaru dengan blok penutup tanpa delegasi pemilihan ke Gemini, mem-parse tanggal penetapan dari blok penutup, serta mempertahankan hanya sumber `Pengesahan` bertanggal terbaru sebelum prompt dan fallback. Pertanyaan pejabat tetap menetralkan klaim jabatan terkini dan menambahkan catatan tanggal WIB bila ringkasan tidak menolak. Klasifikasi error MCP memetakan `not-found` eksplisit (`404`/`400`/`422` pada `tools/call` tanpa sesi kedaluwarsa, `-32602`, `"tidak ditemukan"`/`"not found"` sambil mengabaikan angka setelah `"Pasal"`) ke `no-source`, error handshake/sesi kedaluwarsa ke `unavailable`, dan rate-limit ke `limited`. Sesi umum memakai anggaran waktu bersama 95 detik di bawah `maxDuration = 120` detik (riset maks. 65 detik dengan `raceWithAbort` pada `getOfficialDocument`, jawaban akhir maks. 40 detik, dan meneruskan `request.signal`). Sesi pasal dan perbandingan mempertahankan perilaku lama (konteks `200` `"Konteks yang dipilih sedang tidak tersedia."`, tanpa query history tambahan, tanpa catatan pejabat, batas 8 detik `maxRetries: 0`). `PASAL_MCP_TOKEN`, `GOOGLE_GENERATIVE_AI_API_KEY`, `GEMINI_MODEL`, dan `GEMINI_FALLBACK_MODEL` dibaca di server; `BETTER_AUTH_URL` pada pengembangan lokal mengizinkan `localhost:3000` dan `localhost:3001`.
+- `POST /api/ai/explain` menerima `{ articleRef, beforeArticleRef?, persona }` dengan persona `warga`, `mahasiswa`, `pekerja`, atau `umkm` (batas waktu AI 8 detik tanpa percobaan ulang/`maxRetries: 0`). Permintaan dengan satu sumber menjelaskan teks yang tersedia. Pasangan versi dipasok secara eksplisit. Pengenal pratinjau yang sudah ada seperti `ite-3`, `umkm-4`, dan `kerja-5` juga didukung dengan `sourceKind: "example"` dan label simulasi pada respons. Respons memuat ringkasan, dampak, peringatan, kutipan, perubahan kata, risiko, dan mode `ai`, `cache`, atau `fallback`.
+- `POST /api/ai/polish` menerima `{ articleRef, draft }` (batas waktu AI 8 detik tanpa percobaan ulang/`maxRetries: 0`) dan mengembalikan `{ mode, polishedText, notice }`. Hasilnya hanya pratinjau. Publikasi memakai endpoint komentar setelah pengguna mengonfirmasi. Jika pembacaan naskah resmi gagal, endpoint yang membutuhkan naskah mengembalikan `503 source_unavailable`; sesi yang sudah ada dan perapi draf tetap dapat memberi jawaban fallback.
 
 ### 7.3 Data PDF Surat Masukan
 
