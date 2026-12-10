@@ -41,6 +41,11 @@ Setiap entri wajib memuat:
 - **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
 - **Perubahan dan alasan:** Menambahkan field opsional `reason` (`out-of-scope`, `current-fact`, `ai-limited`, `ai-unavailable`, `limited`, `no-source`, `unavailable`) pada respons `POST /api/chat/sessions/[id]/messages` serta mendokumentasikan klasifikasi cakupan pertanyaan sesi umum (`legal`, `off-topic`, `current-fact`) agar Tanya Juris memberi pesan penyebab yang tepat dan ramah tanpa memicu UI peringatan pada jawaban di luar topik atau fakta terkini.
 
+### [2026-12-08 22:25 WIB] — `docs/mvp-workflow-scope.md` (v1.1)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
+- **Perubahan:** Menambahkan [docs/mvp-workflow-scope.md](docs/mvp-workflow-scope.md) ke branch `dev` berisi dokumentasi lengkap *workflow* aplikasi Juriscope dan matriks batasan *scope* MVP (*In-Scope* vs *Out-of-Scope*), termasuk alur `/jelajah` → baca regulasi bersih (`/pasal/[slug]?mode=baca`) dan halaman perubahan (`/pasal/[slug]`) dengan diff visual + panel dampak persona.
+- **Alasan:** Menetapkan acuan batasan *scope* MVP di branch `dev` agar seluruh anggota tim memiliki rujukan yang sama.
+
 ### [2026-12-08 22:10 WIB] — `DESIGN.md` (§7.3 Pembaca naskah resmi)
 - **Pelaku** AI Agent (Antigravity #1, worker Orca).
 - **Perubahan dan alasan** Menambahkan subbagian `### 7.3 Pembaca naskah resmi` di `DESIGN.md` yang mendokumentasikan tata letak 3-pane, palet monokrom pembaca, penyembunyian *furniture*/penanda halaman, pemuatan bertahap *stub*, serta aksesibilitas drawer/sheet dan kapsul bawah seluler sesuai implementasi `/regulasi/[...frbr]`.
@@ -64,6 +69,20 @@ Setiap entri wajib memuat:
 ### [2026-12-08 20:07 WIB] — `PRD.md` (v1.7 → v1.8)
 - **Pelaku** AI Agent (Codex Sol, worker Orca).
 - **Perubahan dan alasan** Mendokumentasikan ekstraksi PDF resmi dan OCR ingestion, cache gzip dengan anggaran penyimpanan, batas fungsi Vercel, serta endpoint pembaca naskah publik. Kontrak ini mendukung naskah panjang dan peraturan perubahan di halaman jelajah.
+
+### [2026-12-06 14:04 WIB] — `AGENTS.md` & `.github/` (Setup PR Reviewer & CI)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menambahkan `.github/workflows/pr-check.yml` (CI otomatis `pnpm test`, `pnpm typecheck`, `pnpm --filter web build` untuk PR ke `dev` dan `main`), `.github/PULL_REQUEST_TEMPLATE.md`, dan `.github/CODEOWNERS`.
+  - Menambahkan Bagian 6 (**Protokol PR Reviewer**) di [AGENTS.md](AGENTS.md).
+- **Alasan:** Menstandarkan *automated check* dan proses review PR sebelum kode di-*merge* ke `dev` maupun `main`.
+
+### [2026-12-06 04:10 WIB] — `README.md` (v1.2 → v1.3) & `data/seed-regulations/` (Dataset Baru)
+- **Pelaku:** Tim + AI Agent (Antigravity)
+- **Perubahan:**
+  - Menambahkan direktori `data/seed-regulations/` (`umkm.json`, `ite.json`, `kerja.json`, `README.md`) berisi dataset terkurasi 3 studi kasus utama beserta tautan sumber resmi.
+  - Memperbarui [README.md](README.md): menghapus catatan tahap inisialisasi awal, memperbarui pohon direktori `apps/web/`, serta menambahkan `db:prewarm` (`apps/web/scripts/prewarm-ai.mjs`) dan perintah *smoke tests*.
+- **Alasan:** Menyelesaikan cakupan `feat/data-qa` agar dokumentasi repo, dataset studi kasus, dan verifikasi QA sinkron dengan implementasi di `dev`.
 
 ### [2026-12-06 00:55 WIB] — `docs/figcraft-frame-map.md` dan `DESIGN.md` (v2.4)
 - **Pelaku:** AI Agent (T10d Frontend Assistant Worker — Gemini 4 Hydrogen)

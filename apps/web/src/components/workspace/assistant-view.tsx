@@ -696,7 +696,7 @@ export function AssistantWorkspace({
     setFailedRetryState(null);
     scrollToBottom();
 
-    if (!initialSimulation) {
+    if (!initialSimulation && !activeMockThreadId && !shouldFailThisSend) {
       try {
         if (!sessionIdRef.current) {
           const response = await fetch("/api/chat/sessions", {
@@ -715,8 +715,26 @@ export function AssistantWorkspace({
           body: JSON.stringify({ content: trimmed }),
         });
         if (!response.ok) throw new Error("Jawaban belum bisa dimuat.");
-        const reply: { message: ChatMessage } = await response.json();
-        setMessages((prev) => [...prev, reply.message]);
+        const data = (await response.json()) as {
+          mode?: ChatMessage["mode"];
+          reason?: ChatMessage["reason"];
+          citations?: AssistantMessageWithBlocks["citations"];
+          message?: AssistantMessageWithBlocks;
+        };
+        const msgId = data.message?.id ?? `assistant-${Date.now()}`;
+        const assistantMessage: AssistantMessageWithBlocks = data.message ?? {
+          id: msgId,
+          sessionId: id,
+          ownerId: activeSession?.ownerId ?? "local-user",
+          role: "assistant",
+          content: "",
+          mode: data.mode ?? "fallback",
+          reason: data.reason,
+          citations: data.citations ?? [],
+          createdAt: new Date().toISOString(),
+        };
+        setMessages((prev) => [...prev, assistantMessage]);
+        setSourcesOpenByMessage((prev) => ({ ...prev, [msgId]: false }));
         if (!activeSession) router.replace(`/asisten/${id}`);
       } catch {
         setSendError("Jawaban belum bisa dimuat. Pertanyaanmu bisa dikirim ulang.");
