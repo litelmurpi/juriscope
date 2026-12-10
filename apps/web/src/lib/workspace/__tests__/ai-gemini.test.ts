@@ -483,26 +483,34 @@ describe("generateWithGeminiDetailed & generateWithGemini", () => {
     expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("Rahasia pertanyaan");
   });
 
-  it("restores 8s no-retry settings on generateGrounded and forwards abort signals", async () => {
+  it("uses 18s no-retry settings on generateGrounded and forwards abort signals", async () => {
     generateObjectMock.mockResolvedValueOnce({ object: { ok: true } });
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     const controller = new AbortController();
 
-    await generateGrounded(
-      sampleSchema,
-      "Ringkas.",
-      [{ unitId: "u1", label: "Pasal 1", href: "/regulasi/uu/1#pasal-1", side: "after", text: "Isi pasal satu." }],
-      { question: "Apa isinya?" },
-      { signal: controller.signal },
-    );
+    try {
+      await generateGrounded(
+        sampleSchema,
+        "Ringkas.",
+        [{ unitId: "u1", label: "Pasal 1", href: "/regulasi/uu/1#pasal-1", side: "after", text: "Isi pasal satu." }],
+        { question: "Apa isinya?" },
+        { signal: controller.signal },
+      );
 
-    expect(generateObjectMock).toHaveBeenCalledWith(expect.objectContaining({
-      maxRetries: 0,
-      maxTokens: 2048,
-    }));
-    const passedSignal = generateObjectMock.mock.calls[0][0].abortSignal as AbortSignal;
-    expect(passedSignal.aborted).toBe(false);
-    controller.abort();
-    expect(passedSignal.aborted).toBe(true);
+      expect(timeoutSpy).toHaveBeenCalledTimes(1);
+      expect(timeoutSpy.mock.calls[0][0]).toBeGreaterThan(17_000);
+      expect(timeoutSpy.mock.calls[0][0]).toBeLessThanOrEqual(18_000);
+      expect(generateObjectMock).toHaveBeenCalledWith(expect.objectContaining({
+        maxRetries: 0,
+        maxTokens: 2048,
+      }));
+      const passedSignal = generateObjectMock.mock.calls[0][0].abortSignal as AbortSignal;
+      expect(passedSignal.aborted).toBe(false);
+      controller.abort();
+      expect(passedSignal.aborted).toBe(true);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
 
     const abortedController = new AbortController();
     abortedController.abort();
