@@ -11,6 +11,7 @@ function normalizedText(value: string) {
 }
 
 export async function resolveChatContext(db: WorkspaceDb, ownerId: string, context: ChatContext) {
+  if (context.kind === "general") return { sources: [], title: "Tanya Juris" };
   if (context.kind === "comparison") {
     const ref = "ref" in context ? context.ref : context.comparisonId;
     const comparison = await getWorkspaceComparison(db, ownerId, ref);

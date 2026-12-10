@@ -34,10 +34,20 @@ const demoLogin = {
 
 function createAuth(database: NonNullable<ReturnType<typeof getDb>>, secret: string) {
   const { BETTER_AUTH_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
+  const trustedOrigins = process.env.NODE_ENV !== "production"
+    ? Array.from(new Set([
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001",
+        ...(BETTER_AUTH_URL ? [BETTER_AUTH_URL] : []),
+      ]))
+    : undefined;
 
   return betterAuth({
     appName: "Juriscope",
     baseURL: BETTER_AUTH_URL || undefined,
+    trustedOrigins,
     secret,
     logger: { disabled: true },
     database: drizzleAdapter(database, { provider: "pg", usePlural: true }),

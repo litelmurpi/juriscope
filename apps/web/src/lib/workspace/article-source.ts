@@ -1,9 +1,10 @@
 import "server-only";
 
-import { readOfficialRegulation } from "@/lib/official-regulation";
+import { flattenArticles, getOfficialDocument } from "@/lib/official-document";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import type { GroundingSource } from "@/lib/ai";
 import { workspaceError } from "./http";
+import { articleRefPattern, findReferencedArticle } from "./article-reference";
 
 export function articleRefParts(ref: string) {
   const [regulationRef = "", anchor = ""] = ref.split("#");
@@ -11,19 +12,23 @@ export function articleRefParts(ref: string) {
 }
 
 export async function resolveOfficialArticle(ref: string) {
-  const { regulationRef, href } = articleRefParts(ref);
+  const { regulationRef } = articleRefParts(ref);
   const path = regulationPath(regulationRef);
-  const unit = /#pasal-([a-z0-9]+)(?:-ayat-([a-z0-9]+))?(?:-huruf-([a-z]))?$/.exec(ref);
+  const unit = articleRefPattern.exec(ref);
   if (!path || !unit) return workspaceError("not_found", 404);
-  const [, number, ayat, letter] = unit;
+  const [, , rawAnchor, ayatRaw, letterRaw] = unit;
+  const anchor = rawAnchor.toLowerCase();
+  const ayat = ayatRaw?.toLowerCase();
+  const letter = letterRaw?.toLowerCase();
 
   const result = await getRegulation(path);
   if (result.state === "not-found") return workspaceError("not_found", 404);
   if (result.state !== "ready") return workspaceError("source_unavailable", 503);
-  const document = await readOfficialRegulation(result.sourceUrl, path);
+  const document = await getOfficialDocument(path);
   if (document.state !== "ready") return workspaceError("source_unavailable", 503);
-  const article = document.articles.find((item) => item.number.toLowerCase() === number);
-  if (!article) return document.partial ? workspaceError("source_unavailable", 503) : workspaceError("not_found", 404);
+  const articles = flattenArticles(document.document);
+  const article = findReferencedArticle(articles, anchor);
+  if (!article) return workspaceError("not_found", 404);
 
   let text = article.text;
   if (ayat) {
@@ -37,9 +42,11 @@ export async function resolveOfficialArticle(ref: string) {
   if (!text) return workspaceError("not_found", 404);
   const label = "Pasal " + article.number + (ayat ? " ayat (" + ayat + ")" : "") + (letter ? " huruf " + letter : "");
   return {
-    ref, href, text, label, regulationRef,
+    ref, href: "/regulasi/" + path + "#" + article.anchor, text, label, regulationRef,
     title: result.work.title, status: result.work.status_uncertain ? null : result.work.status ?? null,
-    sourceUrl: document.pdfUrl, page: article.page,
+    sourceUrl: document.document.sources.find((_, index, sources) =>
+      sources.slice(0, index + 1).reduce((offset, source) => offset + source.pages, 0) >= article.page)?.url ?? null,
+    page: article.page,
   };
 }
 

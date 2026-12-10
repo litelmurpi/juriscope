@@ -51,7 +51,8 @@ export default async function AssistantListPage({
   const initialContext: AssistantMockContext | null = contextLabel
     ? { label: contextLabel.slice(0, 200), href: safeHref }
     : null;
-  const initialSimulation = parseSimulationMode(firstString(params.simulasi));
+  const initialSimulation = process.env.NODE_ENV === "development"
+    ? parseSimulationMode(firstString(params.simulasi)) : null;
 
   return (
     <AssistantSessionListView

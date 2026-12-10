@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { articleRefPattern } from "./article-reference";
 
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;
 export const MAX_TEXT_LENGTH = 50_000;
@@ -150,7 +151,7 @@ export const activityResponseSchema = z.object({ items: z.array(commentSchema) }
 
 // Canonical ref, e.g. akn/id/act/uu/2014/28#pasal-42 or #pasal-27a-ayat-1-huruf-b.
 export const articleRefSchema = z.string().trim().max(240)
-  .regex(/^\/?akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+#pasal-(?:\d{1,4}[a-z]?|[ivxlcdm]{1,12})(?:-ayat-\d{1,4}[a-z]?)?(?:-huruf-[a-z])?$/i)
+  .regex(articleRefPattern)
   .transform((ref) => ref.replace(/^\//, "").toLowerCase());
 const submittedStanceSchema = z.union([commentStanceSchema, z.enum(["Dukung", "Usul Revisi", "Tolak"])])
   .transform((stance) => {
@@ -181,6 +182,7 @@ export const commentThreadResponseSchema = z.object({
 export const commentToggleVoteResponseSchema = z.object({ voted: z.boolean(), upvotes: z.number().int().nonnegative() });
 
 const legacyChatContextSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("general") }).strict(),
   z.object({ kind: z.literal("article"), href: localHrefSchema, articleId: z.string().min(1).max(512) }).strict(),
   z.object({ kind: z.literal("comparison"), comparisonId: idSchema, unitId: z.string().min(1).max(512).optional() }).strict(),
 ]);
@@ -206,15 +208,53 @@ export const chatSessionSchema = z.object({
 export const sourceCitationSchema = z.object({
   unitId: z.string().min(1),
   label: z.string().min(1),
-  href: localHrefSchema,
+  href: z.union([localHrefSchema, z.string().max(2048).refine((value) => {
+    const url = URL.parse(value);
+    return !!url && url.protocol === "https:" &&
+      (url.hostname.endsWith(".go.id") || url.hostname === "pasal.id") &&
+      !url.username && !url.password && !url.port && !/[\\\u0000-\u0020\u007f]/.test(value);
+  })]),
   side: z.enum(["before", "after"]),
   quote: z.string().min(1).max(600),
 });
 export const answerModeSchema = z.enum(["ai", "fallback"]);
+export const chatAnswerReasonSchema = z.enum([
+  "out-of-scope",
+  "ai-limited",
+  "ai-unavailable",
+  "limited",
+  "no-source",
+  "unavailable",
+]);
 const chatAnswerMetadataSchema = z.object({
   mode: answerModeSchema,
   citations: z.array(sourceCitationSchema),
+  reason: chatAnswerReasonSchema.optional(),
 });
+
+/** True only when a fallback message carries a grounded source summary (excludes no-source states). */
+export function hasFallbackSourceSummary(message: {
+  mode?: "ai" | "fallback";
+  reason?: z.infer<typeof chatAnswerReasonSchema>;
+  citations?: unknown[];
+}): boolean {
+  if (message.mode !== "fallback" || !message.citations?.length) return false;
+  return message.reason !== "out-of-scope" &&
+    message.reason !== "no-source" &&
+    message.reason !== "limited" &&
+    message.reason !== "unavailable";
+}
+
+/** Hides feedback/copy/download action buttons on out-of-scope or no-source error replies. */
+export function shouldShowAssistantActions(message: {
+  mode?: "ai" | "fallback";
+  reason?: z.infer<typeof chatAnswerReasonSchema>;
+  citations?: unknown[];
+}): boolean {
+  if (message.reason === "out-of-scope") return false;
+  if (message.mode === "fallback" && !message.citations?.length) return false;
+  return true;
+}
 export const chatMessageSchema = z.object({
   id: idSchema,
   sessionId: idSchema,
@@ -333,6 +373,7 @@ export type ChatSession = z.infer<typeof chatSessionSchema>;
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 export type ChatDetailResponse = z.infer<typeof chatDetailResponseSchema>;
 export type ChatAnswerMetadata = z.infer<typeof chatAnswerMetadataSchema>;
+export type ChatAnswerReason = z.infer<typeof chatAnswerReasonSchema>;
 export type SourceCitation = z.infer<typeof sourceCitationSchema>;
 export type AiExplanation = z.infer<typeof aiExplanationSchema>;
 export type CachedAiExplanation = AiExplanation & { mode?: "ai" | "fallback" };

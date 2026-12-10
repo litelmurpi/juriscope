@@ -39,11 +39,13 @@ import {
 import JuriscopeMark from "@/components/juriscope-mark";
 import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar";
 import { signOut } from "@/lib/auth-client";
-import type {
-  ChatContext,
-  ChatMessage,
-  ChatSession,
-  SourceCitation,
+import {
+  hasFallbackSourceSummary,
+  shouldShowAssistantActions,
+  type ChatContext,
+  type ChatMessage,
+  type ChatSession,
+  type SourceCitation,
 } from "@/lib/workspace/contract";
 import {
   ASSISTANT_MOCK_THREADS,
@@ -100,7 +102,8 @@ function isSameCalendarDay(iso: string, reference: Date): boolean {
   );
 }
 
-function formatContextFromChat(title: string, ctx: ChatContext): AssistantMockContext {
+function formatContextFromChat(title: string, ctx: ChatContext): AssistantMockContext | null {
+  if (ctx.kind === "general") return null;
   const cleanTitle = title.replace(/\s*[—–-]\s*(Pasal\b)/i, ", $1");
   if (ctx.kind === "comparison") {
     const ref = "ref" in ctx ? ctx.ref : ctx.comparisonId;
@@ -149,15 +152,38 @@ function InlineSegments({ segments }: { segments: AssistantInlineSegment[] }) {
 function AssistantStructuredBody({
   blocks,
   fallbackContent,
+  citations,
 }: {
   blocks?: AssistantContentBlock[];
   fallbackContent: string;
+  citations: SourceCitation[];
 }) {
   if (!blocks || blocks.length === 0) {
+    let activeSectionHeading = "";
     return (
-      <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.65] text-[var(--ws-ink)]">
-        {fallbackContent}
-      </p>
+      <div className="space-y-3 break-words text-[14px] leading-[1.65] text-[var(--ws-ink)]">
+        {fallbackContent.split("\n\n").map((section, index) => {
+          if (section.startsWith("## ")) {
+            activeSectionHeading = section.slice(3).trim();
+            return <h3 key={index} className="text-[16px] font-bold">{activeSectionHeading}</h3>;
+          }
+          const allowCitationLinks = activeSectionHeading === "Jawaban singkat" ||
+            activeSectionHeading === "Langkah yang perlu dicek";
+          return (
+            <p key={index} className="whitespace-pre-wrap">
+              {allowCitationLinks
+                ? section.split(/(\[\d+\])/g).map((part, i) => {
+                    const marker = /^\[(\d+)\]$/.exec(part);
+                    const source = marker && citations[Number(marker[1]) - 1];
+                    return source ? <Link key={i} href={source.href} aria-label={source.label}
+                      target={source.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer"
+                      title={source.label} className="font-semibold underline underline-offset-2">{part}</Link> : part;
+                  })
+                : section}
+            </p>
+          );
+        })}
+      </div>
     );
   }
 
@@ -198,9 +224,11 @@ function AssistantStructuredBody({
 function ExpandableCitationCard({
   citation,
   defaultExpanded = false,
+  showVersionBadge = false,
 }: {
   citation: SourceCitation;
   defaultExpanded?: boolean;
+  showVersionBadge?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -209,6 +237,8 @@ function ExpandableCitationCard({
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <Link
           href={citation.href}
+          target={citation.href.startsWith("https://") ? "_blank" : undefined}
+          rel="noreferrer"
           className="ws-interactive inline-flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:underline hover:underline-offset-2"
         >
           <Link2
@@ -216,9 +246,11 @@ function ExpandableCitationCard({
             aria-hidden="true"
           />
           <span className="truncate">{citation.label}</span>
-          <span className="shrink-0 rounded-full bg-[var(--ws-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ws-ink-muted)]">
-            {citation.side === "before" ? "Versi lama" : "Versi baru"}
-          </span>
+          {showVersionBadge ? (
+            <span className="shrink-0 rounded-full bg-[var(--ws-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ws-ink-muted)]">
+              {citation.side === "before" ? "Versi lama" : "Versi baru"}
+            </span>
+          ) : null}
         </Link>
 
         <button
@@ -247,6 +279,8 @@ function ExpandableCitationCard({
           </blockquote>
           <Link
             href={citation.href}
+            target={citation.href.startsWith("https://") ? "_blank" : undefined}
+            rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ws-ink)] underline underline-offset-4 hover:text-[var(--ws-ink-muted)]"
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -443,8 +477,11 @@ export function AssistantWorkspace({
       initialThreadFromSim?.context ??
       null,
   );
+  const sessionIdRef = useRef(activeSession?.id);
+  const contextRef = useRef<ChatContext | null>(null);
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(initialSimulation === "loading");
+  const sendingRef = useRef(false);
   const [sendError, setSendError] = useState<string | null>(
     initialSimulation === "gagal"
       ? "Contoh jawaban gagal dimuat. Pertanyaan Anda tetap tersimpan di percakapan, silakan coba lagi."
@@ -543,12 +580,13 @@ export function AssistantWorkspace({
 
   // Pick up pending "Tanya Juris" intent if navigated without server session creation.
   useEffect(() => {
-    if (activeSession || initialContext) return;
+    if (activeSession) return;
     const pending = readPendingIntent();
     if (!pending || pending.kind !== "start_chat") return;
     clearPendingIntent();
+    contextRef.current = pending.context;
     setContextChip(formatContextFromChat(pending.title, pending.context));
-  }, [activeSession, initialContext]);
+  }, [activeSession]);
 
   useEffect(() => {
     if (mobileHistoryOpen) {
@@ -622,13 +660,13 @@ export function AssistantWorkspace({
     });
   }
 
-  async function runMockTurn(
+  async function sendTurn(
     textToSend: string,
     attempt: number,
     appendUserMessage: boolean,
   ) {
     const trimmed = textToSend.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || sendingRef.current) return;
     if (trimmed.length > 2000) {
       setSendError("Pertanyaan maksimal 2.000 karakter.");
       return;
@@ -652,10 +690,44 @@ export function AssistantWorkspace({
       setSimulateNextError(false);
     }
 
+    sendingRef.current = true;
     setSending(true);
     setSendError(null);
     setFailedRetryState(null);
     scrollToBottom();
+
+    if (!initialSimulation) {
+      try {
+        if (!sessionIdRef.current) {
+          const response = await fetch("/api/chat/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: contextChip?.label ?? trimmed.slice(0, 100), context: contextRef.current ?? { kind: "general" } }),
+          });
+          if (!response.ok) throw new Error("Sesi belum bisa dibuat.");
+          const session: ChatSession = await response.json();
+          sessionIdRef.current = session.id;
+        }
+        const id = sessionIdRef.current;
+        const response = await fetch(`/api/chat/sessions/${id}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: trimmed }),
+        });
+        if (!response.ok) throw new Error("Jawaban belum bisa dimuat.");
+        const reply: { message: ChatMessage } = await response.json();
+        setMessages((prev) => [...prev, reply.message]);
+        if (!activeSession) router.replace(`/asisten/${id}`);
+      } catch {
+        setSendError("Jawaban belum bisa dimuat. Pertanyaanmu bisa dikirim ulang.");
+        setFailedRetryState({ question: trimmed, attempt });
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+        scrollToBottom();
+      }
+      return;
+    }
 
     const reply = await generateMockAssistantReply({
       question: trimmed,
@@ -663,6 +735,7 @@ export function AssistantWorkspace({
       attempt,
       forceFail: shouldFailThisSend,
     });
+    sendingRef.current = false;
 
     if (!reply.ok) {
       setSendError(reply.error);
@@ -693,24 +766,32 @@ export function AssistantWorkspace({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    void runMockTurn(question, 1, true);
+    void sendTurn(question, 1, true);
   }
 
   function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (!sending && question.trim()) {
-        void runMockTurn(question, 1, true);
+        void sendTurn(question, 1, true);
       }
     }
   }
 
   function handleRetry() {
     if (!failedRetryState || sending) return;
-    void runMockTurn(failedRetryState.question, failedRetryState.attempt + 1, false);
+    void sendTurn(failedRetryState.question, failedRetryState.attempt + 1, false);
   }
 
   function handleStartFresh() {
+    if (activeSession) {
+      router.push("/asisten");
+      return;
+    }
+    if (sending) return;
+    sessionIdRef.current = undefined;
+    contextRef.current = null;
+    setContextChip(null);
     setMessages([]);
     setQuestion("");
     setSending(false);
@@ -860,7 +941,7 @@ export function AssistantWorkspace({
               </div>
             ) : null}
           </div>
-        ) : (
+        ) : initialSimulation ? (
           <div className="space-y-4">
             {[
               { label: "Hari ini", items: mockToday },
@@ -895,6 +976,8 @@ export function AssistantWorkspace({
               </div>
             ))}
           </div>
+        ) : (
+          <p className="px-2 text-[13px] text-[var(--ws-ink-muted)]">Belum ada percakapan.</p>
         )}
       </div>
     </div>
@@ -927,7 +1010,14 @@ export function AssistantWorkspace({
             <span className="truncate">{contextChip.label}</span>
             <button
               type="button"
-              onClick={() => setContextChip(null)}
+              onClick={() => {
+                if (activeSession) {
+                  router.push("/asisten");
+                  return;
+                }
+                contextRef.current = null;
+                setContextChip(null);
+              }}
               aria-label={`Lepas konteks ${contextChip.label}`}
               className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-black/[0.08] hover:text-[var(--ws-ink)]"
             >
@@ -977,7 +1067,7 @@ export function AssistantWorkspace({
             <button
               type="button"
               disabled={sending}
-              onClick={() => void runMockTurn(prompt.label, 1, true)}
+              onClick={() => void sendTurn(prompt.label, 1, true)}
               className="ws-interactive flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-[13.5px] leading-[1.4] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-ink)]"
             >
               <CornerDownRight
@@ -1157,7 +1247,7 @@ export function AssistantWorkspace({
         </div>
 
         {/* Single discreet Pratinjau pill in top-right corner */}
-        <div className="absolute right-3 top-3.5 z-20 sm:right-5">
+        {initialSimulation ? <div className="absolute right-3 top-3.5 z-20 sm:right-5">
           <button
             type="button"
             onClick={() => setDevPopoverOpen((prev) => !prev)}
@@ -1186,7 +1276,7 @@ export function AssistantWorkspace({
               </label>
             </div>
           ) : null}
-        </div>
+        </div> : null}
 
         {isNewChat ? (
           <div className="flex min-h-0 flex-1 flex-col justify-between lg:items-center lg:justify-center lg:overflow-y-auto lg:px-8 lg:py-8">
@@ -1218,7 +1308,7 @@ export function AssistantWorkspace({
                 className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
               >
               {/* Sticky centered Muse-style character identity */}
-              <div className="pointer-events-none sticky top-0 z-10 flex justify-center bg-gradient-to-b from-[var(--ws-surface)] via-[var(--ws-surface)]/92 to-transparent pb-3 pt-3">
+              <div className="sticky top-0 z-10 flex justify-center border-b border-[var(--ws-border)] bg-[var(--ws-surface)] py-2.5">
                 <div className="flex flex-col items-center">
                   <JuriscopeAvatar size="sm" />
                   <span className="-mt-1.5 rounded-full bg-[var(--ws-ink)] px-3 py-0.5 text-[11px] font-semibold leading-[1.3] text-white shadow-[0_2px_8px_rgba(17,18,17,0.18)]">
@@ -1256,7 +1346,7 @@ export function AssistantWorkspace({
                     >
                       <JuriscopeAvatar size="sm" className="mt-0.5" />
                       <div className="min-w-0 flex-1 space-y-3">
-                        {msg.mode === "fallback" ? (
+                        {hasFallbackSourceSummary(msg) ? (
                           <div>
                             <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[#111211]">
                               Ringkasan sumber
@@ -1267,6 +1357,7 @@ export function AssistantWorkspace({
                         <AssistantStructuredBody
                           blocks={msg.blocks}
                           fallbackContent={msg.content}
+                          citations={citations}
                         />
 
                         {citations.length > 0 ? (
@@ -1296,6 +1387,11 @@ export function AssistantWorkspace({
                                   <ExpandableCitationCard
                                     key={`${citation.unitId}-${citation.side}-${index}`}
                                     citation={citation}
+                                    showVersionBadge={
+                                      activeSession?.context.kind === "comparison" ||
+                                      Boolean(contextChip?.href?.startsWith("/bandingkan/")) ||
+                                      Boolean(initialThreadFromSim)
+                                    }
                                     defaultExpanded={
                                       initialSimulation === "rujukan" && index === 0
                                     }
@@ -1306,12 +1402,14 @@ export function AssistantWorkspace({
                           </div>
                         ) : null}
 
-                        <AssistantMessageActions
-                          message={msg}
-                          questionText={prevUserMsg}
-                          vote={feedbackByMessage[msg.id] ?? null}
-                          onVote={(next) => handleVote(msg.id, next)}
-                        />
+                        {shouldShowAssistantActions(msg) ? (
+                          <AssistantMessageActions
+                            message={msg}
+                            questionText={prevUserMsg}
+                            vote={feedbackByMessage[msg.id] ?? null}
+                            onVote={(next) => handleVote(msg.id, next)}
+                          />
+                        ) : null}
                       </div>
                     </article>
                   );
