@@ -6,7 +6,7 @@ import type { z } from "zod";
 import type { aiExplainResponseSchema, personaSchema } from "@/lib/workspace/contract";
 
 type Persona = z.infer<typeof personaSchema>;
-type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
+export type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
 
 const PERSONAS: { key: Persona; label: string }[] = [
   { key: "warga", label: "Warga umum" },
@@ -18,18 +18,27 @@ const PERSONAS: { key: Persona; label: string }[] = [
 export function ArticleImpactPanel({
   articleRef,
   articleNumber,
+  sharedCache,
+  onStoreCache,
 }: {
   articleRef: string;
   articleNumber: string;
+  sharedCache?: Record<string, ExplainResponse>;
+  onStoreCache?: (key: string, payload: ExplainResponse) => void;
 }) {
   const [persona, setPersona] = useState<Persona>("warga");
-  const [cache, setCache] = useState<Record<string, ExplainResponse>>({});
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [localCache, setLocalCache] = useState<Record<string, ExplainResponse>>({});
+  const cache = sharedCache ?? localCache;
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const cacheKey = `${articleRef}:${persona}`;
   const activeData = cache[cacheKey];
+  const loading = loadingKey === cacheKey;
+  const error = errorKey === cacheKey ? errorMsg : null;
+  const articleHasAnyCachedPersona = PERSONAS.some((p) => Boolean(cache[`${articleRef}:${p.key}`]));
 
   const loadExplanation = useCallback(
     async (targetRef: string, targetPersona: Persona, force = false) => {
@@ -40,8 +49,9 @@ export function ArticleImpactPanel({
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setLoading(true);
-      setError(null);
+      setLoadingKey(key);
+      setErrorKey(null);
+      setErrorMsg(null);
       try {
         const response = await fetch("/api/ai/explain", {
           method: "POST",
@@ -50,26 +60,32 @@ export function ArticleImpactPanel({
           signal: controller.signal,
         });
         if (!response.ok) {
-          setError("Ringkasan dampak belum dapat dimuat. Teks pasal tetap dapat dibaca.");
-          setLoading(false);
+          setErrorKey(key);
+          setErrorMsg("Ringkasan dampak belum dapat dimuat. Teks pasal tetap dapat dibaca.");
+          setLoadingKey(null);
           return;
         }
         const payload = (await response.json()) as ExplainResponse;
-        setCache((prev) => ({ ...prev, [key]: payload }));
-        setLoading(false);
+        if (onStoreCache) {
+          onStoreCache(key, payload);
+        } else {
+          setLocalCache((prev) => ({ ...prev, [key]: payload }));
+        }
+        setLoadingKey(null);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError("Koneksi terganggu saat memuat ringkasan. Coba lagi.");
-        setLoading(false);
+        setErrorKey(key);
+        setErrorMsg("Koneksi terganggu saat memuat ringkasan. Coba lagi.");
+        setLoadingKey(null);
       }
     },
-    [cache],
+    [cache, onStoreCache],
   );
 
+  // Abort in-flight AI request only on unmount or when changing away from its target
   useEffect(() => {
-    void loadExplanation(articleRef, persona);
     return () => abortRef.current?.abort();
-  }, [articleRef, persona, loadExplanation]);
+  }, [articleRef]);
 
   const personaLabel = PERSONAS.find((p) => p.key === persona)?.label ?? "Warga";
 
@@ -88,7 +104,12 @@ export function ArticleImpactPanel({
               type="button"
               role="tab"
               aria-selected={selected}
-              onClick={() => setPersona(item.key)}
+              onClick={() => {
+                setPersona(item.key);
+                if (articleHasAnyCachedPersona && !cache[`${articleRef}:${item.key}`]) {
+                  void loadExplanation(articleRef, item.key);
+                }
+              }}
               className={`ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold ${
                 selected
                   ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
@@ -129,13 +150,27 @@ export function ArticleImpactPanel({
             <span>Coba lagi</span>
           </button>
         </div>
+      ) : !activeData ? (
+        <div className="space-y-3 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4">
+          <p className="text-[13px] leading-[1.5] text-[var(--ws-ink-muted)]">
+            Lihat ringkasan dampak Pasal {articleNumber} untuk{" "}
+            <strong className="font-semibold text-[var(--ws-ink)]">{personaLabel}</strong> berbasis naskah resmi.
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadExplanation(articleRef, persona, true)}
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white"
+          >
+            <span>Jelaskan dampaknya</span>
+          </button>
+        </div>
       ) : activeData ? (
         <div className="space-y-3">
           {/* Mode indicator */}
           <div
             className={`rounded-[10px] border px-3 py-2 text-[12px] font-semibold ${
               activeData.mode === "fallback"
-                ? "border-[#e5c158] bg-[var(--diff-warn-bg)] text-[#111211]"
+                ? "border-[var(--cnl-accent)]/30 bg-[var(--diff-warn-bg)] text-[var(--cnl-ink)]"
                 : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
             }`}
           >
@@ -165,9 +200,9 @@ export function ArticleImpactPanel({
           </article>
 
           {activeData.watchOut.length > 0 ? (
-            <article className="rounded-[12px] border border-[var(--ws-border)] bg-[#fcfbfa] p-3.5">
+            <article className="rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
               <div className="flex items-center gap-1.5 text-[13px] font-bold text-[var(--ws-ink)]">
-                <AlertTriangle className="h-3.5 w-3.5 text-[#b45309]" aria-hidden="true" />
+                <AlertTriangle className="h-3.5 w-3.5 text-[var(--cnl-accent)]" aria-hidden="true" />
                 <h3>Perlu Diwaspadai</h3>
               </div>
               <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[13px] leading-[1.5] text-[var(--ws-ink-muted)]">

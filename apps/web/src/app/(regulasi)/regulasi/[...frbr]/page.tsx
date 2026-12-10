@@ -5,16 +5,17 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getOptionalWorkspaceUser } from "@/app/(workspace)/_data";
 import { JuriscopePageFrame } from "@/components/juriscope-landing";
-import { OfficialArticleWorkspace } from "@/components/regulasi/official-article-workspace";
+import { OfficialReaderWorkspace } from "@/components/regulasi/official-reader";
 import { getDb } from "@/db";
 import { collectionItems } from "@/db/schema";
+import { getOfficialDocument } from "@/lib/official-document";
+import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "@/lib/official-document/types";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
-import { readOfficialRegulation } from "@/lib/official-regulation";
 import { RegulationBreadcrumb } from "../../regulation-breadcrumb";
-import { RegulationPdf } from "../../regulation-pdf";
 import styles from "../../discovery.module.css";
 
 export const metadata: Metadata = { title: "Detail regulasi | Juriscope" };
+export const maxDuration = 120;
 
 const statusLabels = new Map([
   ["berlaku", "Berlaku"],
@@ -22,11 +23,42 @@ const statusLabels = new Map([
   ["dicabut", "Dicabut"],
 ]);
 
-const readerMessages = {
-  "too-large": "Naskah ini terlalu besar untuk ditampilkan sebagai teks.",
-  unreadable: "Teks pasal tidak dapat dibaca dari PDF ini.",
-  unavailable: "Naskah resmi belum tersedia untuk ditampilkan di sini.",
-  offline: "Naskah resmi gagal dimuat. Coba muat ulang halaman.",
+type FailedReason = Extract<OfficialDocumentResult, { state: "failed" }>["reason"];
+
+const FAILED_REASON_COPY: Record<FailedReason, { heading: string; message: string }> = {
+  "scanned-needs-ocr": {
+    heading: "Naskah pindaian sedang disiapkan",
+    message: "Naskah resmi berupa hasil pindaian; teks sedang disiapkan.",
+  },
+  "needs-ingestion": {
+    heading: "Naskah sangat panjang sedang disiapkan",
+    message:
+      "Naskah ini sangat besar sehingga perlu diproses terlebih dahulu agar tampil lengkap tanpa terpotong. Sementara itu, buka naskah resmi lewat tautan sumber.",
+  },
+  "no-source": {
+    heading: "Naskah resmi belum tersedia",
+    message: "Tautan berkas naskah resmi untuk peraturan ini belum tersedia di sumber rujukan.",
+  },
+  "source-unreachable": {
+    heading: "Sumber naskah sedang tidak dapat dijangkau",
+    message: "Peladen naskah resmi sedang tidak merespons. Coba muat ulang halaman atau buka tautan sumber.",
+  },
+  "not-pdf": {
+    heading: "Format berkas sumber bukan PDF",
+    message: "Tautan sumber tidak menyediakan berkas PDF peraturan yang dapat diekstrak menjadi teks.",
+  },
+  timeout: {
+    heading: "Waktu muat naskah habis",
+    message: "Pengunduhan atau pemrosesan naskah resmi melebihi batas waktu. Silakan muat ulang halaman.",
+  },
+  "rate-limited": {
+    heading: "Permintaan ke sumber sedang dibatasi",
+    message: "Sumber naskah resmi membatasi akses sementara. Coba muat ulang beberapa saat lagi.",
+  },
+  "parse-error": {
+    heading: "Struktur naskah belum dapat diproses",
+    message: "Teks pada naskah resmi belum dapat dipetakan secara otomatis ke struktur pasal.",
+  },
 };
 
 async function isRegulationSaved(userId: string | undefined, path: string): Promise<boolean> {
@@ -49,112 +81,212 @@ async function isRegulationSaved(userId: string | undefined, path: string): Prom
   return rows.length > 0;
 }
 
+const INITIAL_READER_BYTE_BUDGET = 300_000;
+
+function toStubRootNode(node: OfficialNode): OfficialNode {
+  return {
+    id: node.id,
+    kind: node.kind,
+    label: node.label,
+    ...(node.labelSource ? { labelSource: node.labelSource } : {}),
+    heading: node.heading,
+    lines: [],
+    pageStart: node.pageStart,
+    pageEnd: node.pageEnd,
+    children: [],
+  };
+}
+
+function buildInitialReaderDocument(
+  document: OfficialDocument,
+  byteBudget = INITIAL_READER_BYTE_BUDGET,
+): OfficialDocument {
+  let usedBytes = 0;
+  let budgetExceeded = false;
+  let keptAny = false;
+
+  const nodes = document.nodes.map((node) => {
+    if (budgetExceeded) {
+      return toStubRootNode(node);
+    }
+    const nodeBytes = Buffer.byteLength(JSON.stringify(node), "utf8");
+    if (keptAny && usedBytes + nodeBytes > byteBudget) {
+      budgetExceeded = true;
+      // Split oversized container attachments (e.g. UU Cipta Kerja Lampiran I) into per-chapter stubs
+      if (node.kind === "attachment" && node.children.length > 0 && node.lines.length <= 50) {
+        const headerBytes = Buffer.byteLength(JSON.stringify({ ...node, children: [] }), "utf8");
+        usedBytes += headerBytes;
+        let childExceeded = false;
+        const chunkedChildren = node.children.map((child) => {
+          if (childExceeded) return toStubRootNode(child);
+          const childBytes = Buffer.byteLength(JSON.stringify(child), "utf8");
+          if (usedBytes + childBytes > byteBudget) {
+            childExceeded = true;
+            return toStubRootNode(child);
+          }
+          usedBytes += childBytes;
+          return child;
+        });
+        return { ...node, children: chunkedChildren };
+      }
+      return toStubRootNode(node);
+    }
+    usedBytes += nodeBytes;
+    keptAny = true;
+    return node;
+  });
+
+  return budgetExceeded ? { ...document, nodes } : document;
+}
+
 async function OfficialText({
-  source,
+  sourceFallback,
   path,
   title,
   subtitle,
 }: {
-  source: string | null;
+  sourceFallback: string | null;
   path: string;
   title: string;
   subtitle?: string;
 }) {
   const [result, user] = await Promise.all([
-    readOfficialRegulation(source, path),
+    getOfficialDocument(path),
     getOptionalWorkspaceUser(),
   ]);
   const initialSaved = result.state === "ready" ? await isRegulationSaved(user?.id, path) : false;
-  const sourcePage = source && !/\.pdf$/i.test(new URL(source).pathname) ? source : null;
-  const previewUrl = result.state === "too-large" || result.state === "unreadable" ? result.pdfUrl : null;
+
+  if (result.state === "failed") {
+    const copy = FAILED_REASON_COPY[result.reason];
+    const officialLink = result.sourceUrl ?? sourceFallback;
+    return (
+      <section aria-labelledby="regulation-text">
+        <div className={styles.readerHeading}>
+          <h2 id="regulation-text">Isi peraturan</h2>
+        </div>
+        <div className={styles.failedCard} role="status">
+          <h3 className={styles.failedTitle}>{copy.heading}</h3>
+          <p className={styles.failedMessage}>{copy.message}</p>
+          {officialLink ? (
+            <div className={styles.failedActions}>
+              <a
+                href={officialLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.failedActionLink}
+                aria-label="Buka naskah resmi (buka di tab baru)"
+              >
+                <span>Buka naskah resmi</span>
+                <ExternalLink size={15} aria-hidden="true" />
+              </a>
+            </div>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+
+  const sourcePage = result.document.sources[0]?.url ?? sourceFallback;
+  const initialDocument = buildInitialReaderDocument(result.document);
 
   return (
     <section aria-labelledby="regulation-text">
       <div className={styles.readerHeading}>
         <h2 id="regulation-text">Isi peraturan</h2>
-        {result.state !== "ready" && sourcePage && (
-          <a className={styles.sourcePageLink} href={sourcePage} target="_blank" rel="noopener noreferrer"
-            aria-label="Naskah resmi (buka di tab baru)">
-            Naskah resmi <ExternalLink size={14} aria-hidden="true" />
-          </a>
-        )}
       </div>
-      {result.state === "ready" ? (
-        <OfficialArticleWorkspace
-          regulationPath={path}
-          regulationTitle={title}
-          regulationSubtitle={subtitle}
-          sourcePage={sourcePage}
-          partial={result.partial}
-          articles={result.articles}
-          isLoggedIn={Boolean(user)}
-          initialSaved={initialSaved}
-        />
-      ) : result.state === "text" ? (
-        <>
-          <p className={styles.readerNote}>
-            Hasil ekstraksi naskah resmi{result.partial ? ", ditampilkan sebagian" : ""}.
-          </p>
-          <div className={styles.passage}>
-            <h3>Teks yang terbaca</h3>
-            <p className={styles.passageText}>{result.text}</p>
-          </div>
-        </>
-      ) : (
-        <>
-          <p>{readerMessages[result.state]}</p>
-          {previewUrl && <RegulationPdf key={previewUrl} url={previewUrl} />}
-        </>
-      )}
+      <OfficialReaderWorkspace
+        document={initialDocument}
+        outline={result.outline}
+        regulationPath={path}
+        regulationTitle={title}
+        regulationSubtitle={subtitle}
+        sourcePage={sourcePage}
+        isLoggedIn={Boolean(user)}
+        initialSaved={initialSaved}
+      />
     </section>
   );
 }
 
-export default async function RegulationPage({ params }: {
+export default async function RegulationPage({
+  params,
+}: {
   params: Promise<{ frbr: string[] }>;
 }) {
   const { frbr } = await params;
   const path = regulationPath(frbr.join("/"));
   if (!path) notFound();
 
-  const result = await getRegulation(path);
-  if (result.state === "not-found") notFound();
+  // Warm/deduplicate extraction in the server pending map without passing the 4+ MB promise as an RSC prop
+  void getOfficialDocument(path);
+  const regResult = await getRegulation(path);
+
+  if (regResult.state === "not-found") {
+    notFound();
+  }
+
+  const work = regResult.state === "ready" ? regResult.work : null;
+  const pageTitle = work?.title ?? "Detail regulasi";
+  const category = work ? work.type_name ?? work.type : "Regulasi";
+  const shortTitle =
+    work?.number && work?.year
+      ? `${work.type} Nomor ${work.number} Tahun ${work.year}`
+      : pageTitle;
+  const sourceFallback = regResult.state === "ready" ? regResult.sourceUrl : null;
 
   return (
     <JuriscopePageFrame>
-      <article className={styles.page}>
-        {result.state === "offline" ? (
-          <>
-            <RegulationBreadcrumb category="Regulasi" title="Detail regulasi" />
-            <h1>Detail regulasi belum tersedia</h1>
-            <p>Coba muat ulang halaman ini sebentar lagi.</p>
-          </>
+      <article className={styles.page} data-regulation-detail="true">
+        <RegulationBreadcrumb category={category} title={shortTitle} />
+        <h1>{pageTitle}</h1>
+
+        {work ? (
+          <dl className={styles.details}>
+            <div>
+              <dt>Jenis</dt>
+              <dd>{work.type_name ?? work.type}</dd>
+            </div>
+            {work.number ? (
+              <div>
+                <dt>Nomor</dt>
+                <dd>{work.number}</dd>
+              </div>
+            ) : null}
+            {work.year ? (
+              <div>
+                <dt>Tahun</dt>
+                <dd>{work.year}</dd>
+              </div>
+            ) : null}
+            {work.issuing_body ? (
+              <div>
+                <dt>Penerbit</dt>
+                <dd>{work.issuing_body.name}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Status</dt>
+              <dd>
+                {work.status_uncertain
+                  ? "Belum dapat dipastikan"
+                  : statusLabels.get(work.status ?? "") ?? "Belum tersedia"}
+              </dd>
+            </div>
+          </dl>
         ) : (
-          <>
-            <RegulationBreadcrumb category={result.work.type_name ?? result.work.type}
-              title={result.work.number && result.work.year
-                ? result.work.type + " Nomor " + result.work.number + " Tahun " + result.work.year
-                : result.work.title} />
-            <h1>{result.work.title}</h1>
-            <dl className={styles.details}>
-              <div><dt>Jenis</dt><dd>{result.work.type_name ?? result.work.type}</dd></div>
-              {result.work.number && <div><dt>Nomor</dt><dd>{result.work.number}</dd></div>}
-              {result.work.year && <div><dt>Tahun</dt><dd>{result.work.year}</dd></div>}
-              {result.work.issuing_body && <div><dt>Penerbit</dt><dd>{result.work.issuing_body.name}</dd></div>}
-              <div><dt>Status</dt><dd>{result.work.status_uncertain ? "Belum dapat dipastikan" : statusLabels.get(result.work.status ?? "") ?? "Belum tersedia"}</dd></div>
-            </dl>
-            <Suspense fallback={<p role="status">Memuat isi peraturan…</p>}>
-              <OfficialText
-                source={result.sourceUrl}
-                path={path}
-                title={result.work.title}
-                subtitle={result.work.number && result.work.year
-                  ? `${result.work.type} Nomor ${result.work.number} Tahun ${result.work.year}`
-                  : result.work.type_name ?? result.work.type}
-              />
-            </Suspense>
-          </>
+          <p className={styles.readerNote}>
+            Metadata katalog sedang tidak tersedia; mencoba memuat naskah resmi secara langsung.
+          </p>
         )}
+
+        <Suspense fallback={<p role="status">Memuat isi peraturan…</p>}>
+          <OfficialText
+            sourceFallback={sourceFallback}
+            path={path}
+            title={pageTitle}
+            subtitle={shortTitle}
+          />
+        </Suspense>
       </article>
     </JuriscopePageFrame>
   );

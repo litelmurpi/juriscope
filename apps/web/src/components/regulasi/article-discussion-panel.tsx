@@ -119,7 +119,10 @@ export function ArticleDiscussionPanel({
   const [publishedNotice, setPublishedNotice] = useState<string | null>(null);
 
   const resumedRef = useRef(false);
-  const returnUrl = `/regulasi/${regulationPath}?tab=diskusi#pasal-${articleNumber.toLowerCase()}`;
+  const articleAnchor = articleRef.includes("#")
+    ? articleRef.slice(articleRef.indexOf("#") + 1)
+    : `pasal-${articleNumber.toLowerCase()}`;
+  const returnUrl = `/regulasi/${regulationPath}?tab=diskusi#${articleAnchor}`;
 
   const loadThread = useCallback(async () => {
     setLoadingThread(true);
