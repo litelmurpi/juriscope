@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -38,7 +39,16 @@ import {
 import type { z } from "zod";
 import { FactCardPngButton, RdpuPdfButton } from "@/components/export/download-buttons";
 import { ArticleDiscussionPanel } from "@/components/regulasi/article-discussion-panel";
-import { CitationGraphPanel } from "@/components/regulasi/citation-graph-panel";
+const CitationGraphPanel = dynamic(
+  () =>
+    import("@/components/regulasi/citation-graph-panel").then(
+      (mod) => mod.CitationGraphPanel,
+    ),
+  {
+    ssr: false,
+    loading: () => <p className={styles.personaBody}>Memuat peta keterkaitan...</p>,
+  },
+);
 import {
   collectStubNodeIds,
   deriveTitleFromDocument,
@@ -475,7 +485,7 @@ function OfficialPaperNode({
       <section
         id={node.id}
         data-stub-root-id={node.id}
-        className={styles.officialStubCard}
+        className={`${styles.officialStubCard} ${styles.officialAnchorTarget}`}
         aria-label={node.label ?? "Bagian peraturan"}
       >
         <div>
@@ -511,7 +521,7 @@ function OfficialPaperNode({
 
   if (node.kind === "title") {
     return (
-      <header id={node.id} className={styles.officialTitleBlock}>
+      <header id={node.id} className={`${styles.officialTitleBlock} ${styles.officialAnchorTarget}`}>
         {renderScaledLines(node.lines, {
           ownNumber: null,
           articleAnchorByNumber,
@@ -527,7 +537,7 @@ function OfficialPaperNode({
 
   if (node.kind === "approval") {
     return (
-      <div id={node.id} className={styles.officialApprovalBlock}>
+      <div id={node.id} className={`${styles.officialApprovalBlock} ${styles.officialAnchorTarget}`}>
         {renderScaledLines(node.lines, {
           ownNumber: null,
           articleAnchorByNumber,
@@ -542,7 +552,11 @@ function OfficialPaperNode({
 
   if (node.kind === "closing") {
     return (
-      <section id={node.id} className={styles.officialCollapsible} aria-label="Penutup peraturan">
+      <section
+        id={node.id}
+        className={`${styles.officialCollapsible} ${styles.officialAnchorTarget}`}
+        aria-label="Penutup peraturan"
+      >
         <button
           type="button"
           aria-expanded={penutupOpen}
@@ -581,7 +595,7 @@ function OfficialPaperNode({
         line.text.trim() !== (node.heading ?? "").trim(),
     );
     return (
-      <section id={node.id} className={styles.officialChapter}>
+      <section id={node.id} className={`${styles.officialChapter} ${styles.officialAnchorTarget}`}>
         <div className={styles.officialChapterHeader}>
           {node.label ? <span className={styles.officialChapterLabel}>{node.label}</span> : null}
           {node.heading ? (
@@ -607,7 +621,7 @@ function OfficialPaperNode({
         line.text.trim() !== (node.heading ?? "").trim(),
     );
     return (
-      <section id={node.id} className={styles.officialPartSection}>
+      <section id={node.id} className={`${styles.officialPartSection} ${styles.officialAnchorTarget}`}>
         <div className={styles.officialPartHeader}>
           <h4
             className={
@@ -631,7 +645,7 @@ function OfficialPaperNode({
 
   if (node.kind === "amendment-item") {
     return (
-      <section id={node.id} className={styles.officialAmendmentItem}>
+      <section id={node.id} className={`${styles.officialAmendmentItem} ${styles.officialAnchorTarget}`}>
         {node.label ? (
           <span className={styles.officialAmendmentKicker}>{node.label}</span>
         ) : null}
@@ -668,9 +682,9 @@ function OfficialPaperNode({
         id={node.id}
         data-article-id={node.id}
         data-article-number={articleNumber}
-        className={`${styles.officialArticle} ${isFlagged ? styles.officialArticleFlagged : ""} ${
-          isActive ? styles.officialArticleFocused : ""
-        }`}
+        className={`${styles.officialArticle} ${styles.officialAnchorTarget} ${
+          isFlagged ? styles.officialArticleFlagged : ""
+        } ${isActive ? styles.officialArticleFocused : ""}`}
       >
         <header className={styles.officialArticleHeader}>
           <h4 className={styles.officialArticleTitle}>{articleHeading}</h4>
@@ -786,7 +800,7 @@ function OfficialPaperNode({
 
   if (node.kind === "elucidation") {
     return (
-      <section id={node.id} className={styles.officialChapter}>
+      <section id={node.id} className={`${styles.officialChapter} ${styles.officialAnchorTarget}`}>
         <div className={styles.officialChapterHeader}>
           <span className={styles.officialChapterLabel}>Penjelasan Resmi</span>
           <h3 className={styles.officialChapterHeading}>{node.label ?? "PENJELASAN"}</h3>
@@ -812,7 +826,7 @@ function OfficialPaperNode({
         ? node.lines.slice(1)
         : node.lines;
     return (
-      <section id={node.id} className={styles.officialPartSection}>
+      <section id={node.id} className={`${styles.officialPartSection} ${styles.officialAnchorTarget}`}>
         {node.label ? <h4 className={styles.officialParagraphHeading}>{node.label}</h4> : null}
         <div className={styles.officialArticleBody}>
           {renderScaledLines(bodyLines, {
@@ -836,7 +850,7 @@ function OfficialPaperNode({
     );
     const blocks = groupAttachmentLines(filteredLines);
     return (
-      <section id={node.id} className={styles.officialChapter}>
+      <section id={node.id} className={`${styles.officialChapter} ${styles.officialAnchorTarget}`}>
         <div className={styles.officialChapterHeader}>
           <span className={styles.officialChapterLabel}>Lampiran</span>
           <h3 className={styles.officialChapterHeading}>
@@ -890,7 +904,7 @@ function OfficialPaperNode({
   }
 
   return (
-    <section id={node.id} className={styles.officialArticleBody}>
+    <section id={node.id} className={`${styles.officialArticleBody} ${styles.officialAnchorTarget}`}>
       {renderScaledLines(node.lines, {
         ownNumber: null,
         articleAnchorByNumber,
@@ -925,16 +939,12 @@ function treeMatchesFilter(
   query: string,
   riskOnly: boolean,
   risksByNodeId: Map<string, OfficialArticleRisk[]>,
-  amendmentIds: Set<string>,
 ): boolean {
-  const isFlagged =
-    node.item.kind === "amendment-item" ||
-    (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 ||
-    amendmentIds.has(node.item.id);
-  const selfMatch = nodeSelfMatchesQuery(node, query) && (!riskOnly || isFlagged);
+  const hasRisk = (risksByNodeId.get(node.item.id)?.length ?? 0) > 0;
+  const selfMatch = nodeSelfMatchesQuery(node, query) && (!riskOnly || hasRisk);
   if (selfMatch) return true;
   return node.children.some((child) =>
-    treeMatchesFilter(child, query, riskOnly, risksByNodeId, amendmentIds),
+    treeMatchesFilter(child, query, riskOnly, risksByNodeId),
   );
 }
 
@@ -1102,7 +1112,7 @@ export function OfficialPasalView({
   const [selectedPersona, setSelectedPersona] = React.useState<PersonaKey>("warga");
   const [impactCache, setImpactCache] = React.useState<Record<string, ExplainResponse>>({});
   const [impactLoadingKey, setImpactLoadingKey] = React.useState<string | null>(null);
-  const [impactErrorKey, setImpactErrorKey] = React.useState<string | null>(null);
+  const [impactErrorKeys, setImpactErrorKeys] = React.useState<Record<string, boolean>>({});
   const [requestedExplainRefs, setRequestedExplainRefs] = React.useState<Set<string>>(() => new Set());
   const [activeInitialDraft, setActiveInitialDraft] = React.useState<string | undefined>(initialDraft);
   const [draftTargetId, setDraftTargetId] = React.useState<string | null>(null);
@@ -1117,6 +1127,9 @@ export function OfficialPasalView({
   const [chatError, setChatError] = React.useState<string | null>(null);
   const [clipboardError, setClipboardError] = React.useState<string | null>(null);
   const [hasActiveDiscussionDraft, setHasActiveDiscussionDraft] = React.useState(false);
+  const [pendingDiscussionSwitchId, setPendingDiscussionSwitchId] = React.useState<string | null>(
+    null,
+  );
   const [discussionMounted, setDiscussionMounted] = React.useState(
     () => resolveInitialTab(initialTab) === "diskusi",
   );
@@ -1207,14 +1220,6 @@ export function OfficialPasalView({
     [articles, risksByNodeId],
   );
 
-  const flaggedArticleCount = React.useMemo(
-    () =>
-      articles.filter(
-        (art) => (risksByNodeId.get(art.id)?.length ?? 0) > 0 || amendmentArticleIds.has(art.id),
-      ).length,
-    [amendmentArticleIds, articles, risksByNodeId],
-  );
-
   const activeRisks = React.useMemo(
     () => (activeArticle ? risksByNodeId.get(activeArticle.id) ?? [] : []),
     [activeArticle, risksByNodeId],
@@ -1225,22 +1230,50 @@ export function OfficialPasalView({
     [articles],
   );
 
-  const activeConnections = React.useMemo(
-    () =>
-      activeArticle
-        ? getOfficialArticleConnections(activeArticle.number, analysisArticleItems)
-        : [],
-    [activeArticle, analysisArticleItems],
-  );
+  const outlineArticleNumberByKey = React.useMemo(() => {
+    const map = new Map<string, { id: string; number: string }>();
+    for (const item of outline) {
+      if (item.kind !== "article") continue;
+      const number = extractArticleNumber(item.label, item.id);
+      const key = number.replace(/\s+/g, "").toUpperCase();
+      if (key && key !== "—" && !map.has(key)) {
+        map.set(key, { id: item.id, number });
+      }
+    }
+    return map;
+  }, [outline]);
+
+  const activeConnections = React.useMemo(() => {
+    if (!activeArticle) return [];
+    const base = getOfficialArticleConnections(activeArticle.number, analysisArticleItems);
+    return base.map((conn) => {
+      if (conn.relationType !== "explicit" || conn.targetNumber !== null) {
+        return conn;
+      }
+      const match = /^Pasal\s+(.+)$/i.exec(conn.targetLabel.trim());
+      if (!match) return conn;
+      const key = match[1].replace(/\s+/g, "").toUpperCase();
+      const outlineTarget = outlineArticleNumberByKey.get(key);
+      if (!outlineTarget) return conn;
+      return {
+        ...conn,
+        targetNumber: outlineTarget.number,
+        targetLabel: `Pasal ${outlineTarget.number}`,
+      };
+    });
+  }, [activeArticle, analysisArticleItems, outlineArticleNumberByKey]);
 
   const articleAnchorByNumber = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const art of articles) {
-      const key = art.number.toUpperCase();
+      const key = art.number.replace(/\s+/g, "").toUpperCase();
       if (!map.has(key)) map.set(key, art.id);
     }
+    for (const [key, entry] of outlineArticleNumberByKey) {
+      if (!map.has(key)) map.set(key, entry.id);
+    }
     return map;
-  }, [articles]);
+  }, [articles, outlineArticleNumberByKey]);
 
   const unloadedRootIds = React.useMemo(
     () => collectStubNodeIds(nodes, fetchedNodeIds),
@@ -1277,7 +1310,10 @@ export function OfficialPasalView({
     return outlineCount > 0 ? outlineCount : articles.length;
   }, [articles.length, outline]);
   const pageCount = initialDoc?.pageCount ?? 0;
-  const officialSourceHref = initialDoc?.sources[0]?.url ?? sourceFallback ?? null;
+  const officialSourceHref =
+    documentResult.state === "failed"
+      ? (documentResult.sourceUrl ?? sourceFallback ?? null)
+      : (initialDoc?.sources[0]?.url ?? sourceFallback ?? null);
   const officialStatus = formatOfficialStatus(work?.status, work?.status_uncertain);
   const sourceHostLabel = React.useMemo(() => {
     if (!officialSourceHref) return "Portal JDIH / Pasal.id";
@@ -1733,7 +1769,6 @@ export function OfficialPasalView({
       inFlightExplainKeyRef.current = key;
 
       setImpactLoadingKey(key);
-      setImpactErrorKey(null);
       try {
         const response = await fetch("/api/ai/explain", {
           method: "POST",
@@ -1746,6 +1781,12 @@ export function OfficialPasalView({
         }
         const payload = (await response.json()) as ExplainResponse;
         setImpactCache((prev) => ({ ...prev, [key]: payload }));
+        setImpactErrorKeys((prev) => {
+          if (!prev[key]) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
         if (inFlightExplainKeyRef.current === key) {
           inFlightExplainKeyRef.current = null;
         }
@@ -1760,7 +1801,7 @@ export function OfficialPasalView({
         if (inFlightExplainKeyRef.current === key) {
           inFlightExplainKeyRef.current = null;
         }
-        setImpactErrorKey(key);
+        setImpactErrorKeys((prev) => ({ ...prev, [key]: true }));
         setImpactLoadingKey((prev) => (prev === key ? null : prev));
         setImpactCache((prev) => ({
           ...prev,
@@ -1963,6 +2004,28 @@ export function OfficialPasalView({
     [writeClipboardText],
   );
 
+  React.useEffect(() => {
+    if (!hasActiveDiscussionDraft) {
+      setPendingDiscussionSwitchId(null);
+    }
+  }, [hasActiveDiscussionDraft]);
+
+  const applyDiscussionArticleChange = React.useCallback((nextId: string) => {
+    setPendingDiscussionSwitchId(null);
+    setActiveInitialDraft(undefined);
+    setHasActiveDiscussionDraft(false);
+    setDiscussionArticleId(nextId);
+    setActiveArticleId(nextId);
+    setActiveOutlineId(nextId);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}#${nextId}`,
+      );
+    }
+  }, []);
+
   const openDiscussionTab = React.useCallback(() => {
     setDiscussionMounted(true);
     if (!hasActiveDiscussionDraft && activeArticleId) {
@@ -2146,7 +2209,7 @@ export function OfficialPasalView({
     return grouped;
   }, [outline]);
 
-  const hasFlaggedOutlineItems = flaggedArticleCount > 0 || amendmentNodes.length > 0;
+  const hasRiskOutlineItems = riskArticleCount > 0;
   const normalizedTreeQuery = treeQuery.trim().toLowerCase();
   const isTreeFiltering = normalizedTreeQuery.length > 0 || outlineRiskOnly;
   const filteredTree = React.useMemo(() => {
@@ -2157,11 +2220,9 @@ export function OfficialPasalView({
         normalizedTreeQuery,
         outlineRiskOnly,
         risksByNodeId,
-        amendmentArticleIds,
       ),
     );
   }, [
-    amendmentArticleIds,
     isTreeFiltering,
     normalizedTreeQuery,
     outlineRiskOnly,
@@ -2180,12 +2241,9 @@ export function OfficialPasalView({
     ancestorMatched = false,
   ): React.ReactNode =>
     items.map((node) => {
-      const isNodeFlagged =
-        node.item.kind === "amendment-item" ||
-        (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 ||
-        amendmentArticleIds.has(node.item.id);
+      const hasRisk = (risksByNodeId.get(node.item.id)?.length ?? 0) > 0;
       const selfMatches =
-        nodeSelfMatchesQuery(node, normalizedTreeQuery) && (!outlineRiskOnly || isNodeFlagged);
+        nodeSelfMatchesQuery(node, normalizedTreeQuery) && (!outlineRiskOnly || hasRisk);
       if (
         isTreeFiltering &&
         !ancestorMatched &&
@@ -2194,7 +2252,6 @@ export function OfficialPasalView({
           normalizedTreeQuery,
           outlineRiskOnly,
           risksByNodeId,
-          amendmentArticleIds,
         )
       ) {
         return null;
@@ -2207,6 +2264,7 @@ export function OfficialPasalView({
       const isActive = activeOutlineId === node.item.id;
       const riskCount = risksByNodeId.get(node.item.id)?.length ?? 0;
       const isAmended = amendmentArticleIds.has(node.item.id);
+      const showAmendedBadge = !outlineRiskOnly && isAmended;
 
       if (hasChildren || isChapter) {
         const isCollapsed = isTreeFiltering ? false : Boolean(collapsedChapters[node.item.id]);
@@ -2220,7 +2278,6 @@ export function OfficialPasalView({
                   normalizedTreeQuery,
                   outlineRiskOnly,
                   risksByNodeId,
-                  amendmentArticleIds,
                 ),
               )
             : node.children;
@@ -2253,14 +2310,14 @@ export function OfficialPasalView({
                 <span className="truncate">
                   {node.item.heading ? `${displayLabel} — ${node.item.heading}` : displayLabel}
                 </span>
-                {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
+                {pageMode === "perubahan" && (riskCount > 0 || showAmendedBadge) ? (
                   <span className={styles.articleDiffMeta}>
                     {riskCount > 0 && (
                       <span className={styles.badgeM} title="Perlu Diwaspadai">
                         W{riskCount}
                       </span>
                     )}
-                    {isAmended && (
+                    {showAmendedBadge && (
                       <span className={styles.badgeM} title="Ketentuan Perubahan">
                         M
                       </span>
@@ -2302,14 +2359,14 @@ export function OfficialPasalView({
             <span className={styles.articleLabel}>
               {node.item.heading ? `${displayLabel} · ${node.item.heading}` : displayLabel}
             </span>
-            {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
+            {pageMode === "perubahan" && (riskCount > 0 || showAmendedBadge) ? (
               <span className={styles.articleDiffMeta}>
                 {riskCount > 0 && (
                   <span className={styles.badgeM} title="Perlu Diwaspadai">
                     W{riskCount}
                   </span>
                 )}
-                {isAmended && (
+                {showAmendedBadge && (
                   <span className={styles.badgeM} title="Ketentuan Perubahan">
                     M
                   </span>
@@ -2379,7 +2436,7 @@ export function OfficialPasalView({
   );
 
   const renderOutlineFilterControls = () =>
-    hasFlaggedOutlineItems ? (
+    hasRiskOutlineItems ? (
       <div className={styles.outlineFilterRow} role="group" aria-label="Filter daftar pasal">
         <button
           type="button"
@@ -2400,11 +2457,7 @@ export function OfficialPasalView({
           }`}
         >
           <AlertTriangle size={11} aria-hidden="true" />
-          <span>
-            {flaggedArticleCount > 0
-              ? `Perlu Diwaspadai (${flaggedArticleCount})`
-              : "Perlu Diwaspadai"}
-          </span>
+          <span>{`Perlu Diwaspadai (${riskArticleCount})`}</span>
         </button>
       </div>
     ) : null;
@@ -2482,15 +2535,22 @@ export function OfficialPasalView({
                 ))}
               </ul>
             ) : null}
-            {impactErrorKey === currentExplainKey ? (
+            {currentExplainKey && impactErrorKeys[currentExplainKey] ? (
               <div className={styles.personaStatusBox}>
                 <button
                   type="button"
                   className={styles.actionBtn}
+                  disabled={impactLoadingKey === currentExplainKey}
                   onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
                 >
-                  <RotateCw size={12} aria-hidden="true" />
-                  <span>Muat ulang AI</span>
+                  {impactLoadingKey === currentExplainKey ? (
+                    <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RotateCw size={12} aria-hidden="true" />
+                  )}
+                  <span>
+                    {impactLoadingKey === currentExplainKey ? "Memuat ulang..." : "Muat ulang AI"}
+                  </span>
                 </button>
               </div>
             ) : null}
@@ -2822,14 +2882,14 @@ export function OfficialPasalView({
                   </span>
                   {pageMode === "perubahan" && (
                     <span className={styles.treeDiffTotals}>
-                      <span className={styles.badgeM}>{flaggedArticleCount} sorot</span>
+                      <span className={styles.badgeM}>{riskArticleCount} berisiko</span>
                     </span>
                   )}
                 </div>
                 <p className={styles.treeSubtitle}>
                   {pageMode === "baca"
                     ? `${shortCode} · ${totalArticlesCount} Pasal · ${pageCount} Hal.`
-                    : `${flaggedArticleCount} pasal disorot · ${totalRiskFindings} catatan`}
+                    : `${riskArticleCount} pasal berisiko · ${totalRiskFindings} catatan`}
                 </p>
 
                 {renderTreeSearchControls("official-tree-search-desktop")}
@@ -2953,10 +3013,10 @@ export function OfficialPasalView({
                         <p className={styles.officialFailedMsg}>
                           {FAILED_REASON_COPY[documentResult.reason].message}
                         </p>
-                        {(documentResult.sourceUrl ?? officialSourceHref) ? (
+                        {officialSourceHref ? (
                           <div className={styles.pdfInfoActions}>
                             <a
-                              href={documentResult.sourceUrl ?? officialSourceHref ?? "#"}
+                              href={officialSourceHref}
                               target="_blank"
                               rel="noopener noreferrer"
                               className={styles.actionBtnPrimary}
@@ -3003,6 +3063,46 @@ export function OfficialPasalView({
                           </div>
                         )}
 
+                        {initialDoc &&
+                          (initialDoc.extraction.method === "ocr" ||
+                            initialDoc.extraction.issues.length > 0) && (
+                            <div className={styles.officialExtractionBanner} role="note">
+                              <div className={styles.officialExtractionTop}>
+                                <div className={styles.officialExtractionText}>
+                                  <AlertCircle size={15} aria-hidden="true" />
+                                  <span>
+                                    {initialDoc.extraction.method === "ocr"
+                                      ? "Teks naskah ini dibaca otomatis menggunakan pengenalan karakter (OCR) dari PDF pindaian, sehingga ejaan atau tanda baca tertentu mungkin perlu dicocokkan."
+                                      : "Teks naskah ini diekstrak otomatis dari PDF resmi dengan beberapa catatan teknis pembacaan."}
+                                  </span>
+                                </div>
+                                {officialSourceHref ? (
+                                  <a
+                                    href={officialSourceHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={styles.officialExtractionLink}
+                                  >
+                                    <span>Bandingkan dengan naskah resmi</span>
+                                    <ExternalLink size={12} aria-hidden="true" />
+                                  </a>
+                                ) : null}
+                              </div>
+                              {initialDoc.extraction.issues.length > 0 ? (
+                                <details className={styles.officialExtractionDetails}>
+                                  <summary className={styles.officialExtractionSummary}>
+                                    Lihat catatan teknis ekstraksi ({initialDoc.extraction.issues.length})
+                                  </summary>
+                                  <ul className={styles.officialExtractionIssues}>
+                                    {initialDoc.extraction.issues.map((issue, idx) => (
+                                      <li key={idx}>{issue}</li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              ) : null}
+                            </div>
+                          )}
+
                         <div ref={streamRef} className={styles.officialStream}>
                           {streamBlocks.map((block, idx) => {
                             if (block.type === "pembukaan") {
@@ -3011,7 +3111,7 @@ export function OfficialPasalView({
                                 <section
                                   key={`pembukaan-${idx}`}
                                   id="pembukaan"
-                                  className={styles.officialCollapsible}
+                                  className={`${styles.officialCollapsible} ${styles.officialAnchorTarget}`}
                                   aria-label="Pembukaan: Menimbang dan Mengingat"
                                 >
                                   <button
@@ -3391,66 +3491,96 @@ export function OfficialPasalView({
             aria-label="Diskusi publik pasal"
             hidden={activeTab !== "diskusi"}
           >
-            {discussionArticle && discussionArticleRef ? (
-              <div className={`ws-embedded ${styles.summaryCard}`}>
-                <div className={styles.discussionArticleBar}>
-                  <div>
-                    <span className={styles.cardHeading}>PASAL YANG DIDISKUSIKAN</span>
-                    <p className={styles.discussionArticleSubtitle}>
-                      {shortCode} · Pasal {discussionArticle.number}
-                    </p>
+            {discussionArticle && discussionArticleRef ? (() => {
+              const pendingDiscussionArticle = pendingDiscussionSwitchId
+                ? articles.find((a) => a.id === pendingDiscussionSwitchId) ?? null
+                : null;
+              return (
+                <div className={`ws-embedded ${styles.summaryCard}`}>
+                  <div className={styles.discussionArticleBar}>
+                    <div>
+                      <span className={styles.cardHeading}>PASAL YANG DIDISKUSIKAN</span>
+                      <p className={styles.discussionArticleSubtitle}>
+                        {shortCode} · Pasal {discussionArticle.number}
+                      </p>
+                    </div>
+                    {articles.length > 1 ? (
+                      <div className={styles.discussionPickerWrap}>
+                        <label htmlFor="official-discussion-article-select" className={styles.discussionPickerLabel}>
+                          Pilih pasal:
+                        </label>
+                        <select
+                          id="official-discussion-article-select"
+                          value={discussionArticle.id}
+                          onChange={(event) => {
+                            const nextId = event.target.value;
+                            if (nextId === discussionArticle.id) {
+                              setPendingDiscussionSwitchId(null);
+                              return;
+                            }
+                            if (hasActiveDiscussionDraft) {
+                              setPendingDiscussionSwitchId(nextId);
+                              return;
+                            }
+                            applyDiscussionArticleChange(nextId);
+                          }}
+                          className={styles.discussionSelect}
+                        >
+                          {articles.map((art) => (
+                            <option key={art.id} value={art.id}>
+                              Pasal {art.number} (Hlm. {art.page})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
                   </div>
-                  {articles.length > 1 ? (
-                    <div className={styles.discussionPickerWrap}>
-                      <label htmlFor="official-discussion-article-select" className={styles.discussionPickerLabel}>
-                        Pilih pasal:
-                      </label>
-                      <select
-                        id="official-discussion-article-select"
-                        value={discussionArticle.id}
-                        onChange={(event) => {
-                          const nextId = event.target.value;
-                          setActiveInitialDraft(undefined);
-                          setHasActiveDiscussionDraft(false);
-                          setDiscussionArticleId(nextId);
-                          setActiveArticleId(nextId);
-                          setActiveOutlineId(nextId);
-                          if (typeof window !== "undefined") {
-                            window.history.replaceState(
-                              null,
-                              "",
-                              `${window.location.pathname}${window.location.search}#${nextId}`,
-                            );
-                          }
-                        }}
-                        className={styles.discussionSelect}
-                      >
-                        {articles.map((art) => (
-                          <option key={art.id} value={art.id}>
-                            Pasal {art.number} (Hlm. {art.page})
-                          </option>
-                        ))}
-                      </select>
+
+                  {pendingDiscussionArticle ? (
+                    <div role="alert" className={styles.discussionSwitchConfirm}>
+                      <div className={styles.discussionSwitchConfirmText}>
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>
+                          Ada draf komentar yang belum disimpan pada Pasal {discussionArticle.number}.
+                          Pindah ke Pasal {pendingDiscussionArticle.number} dan buang ketikan sementara?
+                        </span>
+                      </div>
+                      <div className={styles.discussionSwitchConfirmActions}>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={() => setPendingDiscussionSwitchId(null)}
+                        >
+                          Tetap di Pasal {discussionArticle.number}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.actionBtnPrimary}
+                          onClick={() => applyDiscussionArticleChange(pendingDiscussionArticle.id)}
+                        >
+                          Buang &amp; Pindah
+                        </button>
+                      </div>
                     </div>
                   ) : null}
-                </div>
 
-                <ArticleDiscussionPanel
-                  key={discussionArticleRef}
-                  articleRef={discussionArticleRef}
-                  articleNumber={discussionArticle.number}
-                  regulationPath={frbrPath}
-                  isLoggedIn={isLoggedIn}
-                  initialDraftId={
-                    draftTargetId && discussionArticle.id === draftTargetId
-                      ? activeInitialDraft
-                      : undefined
-                  }
-                  returnPathPrefix="/pasal"
-                  onDraftStateChange={setHasActiveDiscussionDraft}
-                />
-              </div>
-            ) : (
+                  <ArticleDiscussionPanel
+                    key={discussionArticleRef}
+                    articleRef={discussionArticleRef}
+                    articleNumber={discussionArticle.number}
+                    regulationPath={frbrPath}
+                    isLoggedIn={isLoggedIn}
+                    initialDraftId={
+                      draftTargetId && discussionArticle.id === draftTargetId
+                        ? activeInitialDraft
+                        : undefined
+                    }
+                    returnPathPrefix="/pasal"
+                    onDraftStateChange={setHasActiveDiscussionDraft}
+                  />
+                </div>
+              );
+            })() : (
               <div className={styles.summaryCard}>
                 <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
                 <p className={styles.personaBody}>

@@ -1581,6 +1581,79 @@
   color: var(--ink-mute);
 }
 
+.officialAnchorTarget {
+  scroll-margin-top: 96px;
+}
+
+.officialExtractionBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 18px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line-border);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.officialExtractionTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.officialExtractionText {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.officialExtractionText svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ink-mute);
+}
+
+.shell .officialExtractionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.shell .officialExtractionLink:hover {
+  opacity: 0.78;
+}
+
+.officialExtractionDetails {
+  font-size: 12px;
+  color: var(--ink-mute);
+}
+
+.officialExtractionSummary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.officialExtractionIssues {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .officialStream {
   padding: calc(24px * var(--doc-scale)) calc(26px * var(--doc-scale));
   display: flex;
@@ -2224,6 +2297,43 @@
   color: var(--ink-primary);
   font-size: 13px;
   font-weight: 500;
+}
+
+.discussionSwitchConfirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--diff-mod-ink) 35%, transparent);
+  background: var(--diff-mod-bg);
+  color: var(--ink-primary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.discussionSwitchConfirmText {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.discussionSwitchConfirmText svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--diff-mod-ink);
+}
+
+.discussionSwitchConfirmActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Mobile Sticky Bottom Bar & Drawers (< 1024px) */
