@@ -15,6 +15,8 @@ describe("official-reader-utils self-reference detection", () => {
       { text: "Merujuk pada Pasal 8 Peraturan Presiden ini.", target: "8" },
       { text: "Diatur lebih lanjut dalam Pasal 9 Peraturan Menteri ini.", target: "9" },
       { text: "Sebagaimana dimaksud pada Pasal 10 Perppu ini.", target: "10" },
+      { text: "Sebagaimana dimaksud dalam Pasal 5 Peraturan Menteri Keuangan ini.", target: "5" },
+      { text: "Ketentuan Pasal 4 Peraturan Daerah Provinsi Lampung ini.", target: "4" },
     ];
 
     for (const { text, target } of cases) {
@@ -32,6 +34,8 @@ describe("official-reader-utils self-reference detection", () => {
       { text: "Mengacu pada Pasal 5 Peraturan Pemerintah Nomor 10 Tahun 2020.", target: "5" },
       { text: "Sesuai Pasal 12 ayat (2) Undang-Undang Nomor 1 Tahun 2023.", target: "12" },
       { text: "Ketentuan Pasal 3 Peraturan Daerah Nomor 4 Tahun 2022.", target: "3" },
+      { text: "Merujuk Pasal 5 Peraturan Menteri Keuangan Nomor 12 Tahun 2024.", target: "5" },
+      { text: "Merujuk Pasal 5 Peraturan Menteri Keuangan Nomor 12 Tahun 2024 ini.", target: "5" },
     ];
 
     for (const { text, target } of cases) {

@@ -114,6 +114,45 @@ describe("unified /pasal search routing", () => {
     expect(result.state).toBe("ready");
     if (result.state === "ready") {
       expect(result.sourceUrl).toBe("https://peraturan.bpk.go.id/Download/12345/uu-19-2016.pdf");
+      expect(result.sourceCandidates).toEqual([
+        "https://peraturan.bpk.go.id/Download/12345/uu-19-2016.pdf",
+      ]);
+    }
+  });
+
+  it("prioritizes work.source_url and retains both valid government sourceCandidates in order", async () => {
+    vi.stubEnv("PASAL_ID_TOKEN", "test-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            source_url: "https://peraturan.go.id/files/uu-19-2016.pdf",
+            work: {
+              frbr_uri: "/akn/id/act/uu/2016/19",
+              title: "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan atas UU ITE",
+              type: "uu",
+              type_name: "Undang-Undang",
+              number: "19",
+              year: 2016,
+              status: "berlaku",
+              issuing_body: { name: "DPR RI" },
+              source_url: "https://peraturan.bpk.go.id/Download/12345/uu-19-2016.pdf",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const result = await getRegulation("akn/id/act/uu/2016/19-dual");
+    expect(result.state).toBe("ready");
+    if (result.state === "ready") {
+      expect(result.sourceUrl).toBe("https://peraturan.bpk.go.id/Download/12345/uu-19-2016.pdf");
+      expect(result.sourceCandidates).toEqual([
+        "https://peraturan.bpk.go.id/Download/12345/uu-19-2016.pdf",
+        "https://peraturan.go.id/files/uu-19-2016.pdf",
+      ]);
     }
   });
 

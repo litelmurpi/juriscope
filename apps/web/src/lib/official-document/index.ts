@@ -45,20 +45,47 @@ async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise
 
 async function fetchOfficialDocument(frbr: string, officialPdf?: string): Promise<OfficialDocumentResult> {
   const signal = AbortSignal.timeout(85_000);
-  let source = officialPdf;
-  if (!source) {
+  let candidates: string[] = [];
+  if (officialPdf) {
+    candidates = [officialPdf];
+  } else {
     const metadata = await getRegulation(frbr);
-    if (metadata.state !== "ready" || !metadata.sourceUrl) {
+    if (metadata.state !== "ready") {
       return { state: "failed", reason: metadata.state === "offline" ? metadata.reason : "no-source", sourceUrl: null };
     }
-    source = metadata.sourceUrl;
+    if (metadata.sourceCandidates.length > 0) {
+      candidates = metadata.sourceCandidates;
+    } else if (metadata.sourceUrl) {
+      candidates = [metadata.sourceUrl];
+    } else {
+      return { state: "failed", reason: "no-source", sourceUrl: null };
+    }
   }
-  try { validateSource(source); }
-  catch (error) {
-    if (error instanceof SourceFailure) return { state: "failed", reason: error.reason, sourceUrl: null, detail: error.message };
-    throw error;
+
+  let lastFailure: Extract<OfficialDocumentResult, { state: "failed" }> | null = null;
+  for (const source of candidates) {
+    try {
+      validateSource(source);
+    } catch (error) {
+      if (error instanceof SourceFailure) {
+        lastFailure = { state: "failed", reason: error.reason, sourceUrl: null, detail: error.message };
+        continue;
+      }
+      throw error;
+    }
+    const result = await extractOfficialDocument(frbr, source, undefined, signal);
+    if (result.state === "ready") return result;
+    lastFailure = result;
+    if (
+      result.reason === "scanned-needs-ocr" ||
+      result.reason === "needs-ingestion" ||
+      signal.aborted
+    ) {
+      return result;
+    }
   }
-  return extractOfficialDocument(frbr, source, undefined, signal);
+
+  return lastFailure ?? { state: "failed", reason: "no-source", sourceUrl: null };
 }
 
 export async function lookupOfficialNodes(frbrPath: string, nodeIds: string[]) {

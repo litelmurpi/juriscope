@@ -11,7 +11,11 @@ import { getOfficialDocument } from "@/lib/official-document";
 import { buildInitialReaderDocument } from "@/lib/official-document/initial-document";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import { findPreviewBySlug } from "@/lib/regulation-preview-data";
-import { OfficialPasalView, type OfficialWorkMetadata } from "./official-pasal-view";
+import {
+  OfficialPasalView,
+  type OfficialWorkMetadata,
+  type StreamedOfficialMetadata,
+} from "./official-pasal-view";
 import { RegulationPreviewView } from "./preview-view";
 import styles from "./pasal.module.css";
 
@@ -129,26 +133,25 @@ async function OfficialPasalLoader({
     getOptionalWorkspaceUser(),
   ]);
 
-  let regResult: Awaited<typeof regPromise> | null = null;
+  let work: OfficialWorkMetadata | null = null;
+  let sourceFallback: string | null = null;
+  let metadataPromise: Promise<StreamedOfficialMetadata | null> | undefined;
+
   if (docResult.state === "ready") {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    regResult = await Promise.race([
-      regPromise,
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), 250);
-      }),
-    ]).finally(() => {
-      if (timer) clearTimeout(timer);
-    });
+    metadataPromise = regPromise.then((r) =>
+      r.state === "ready" ? { work: r.work, sourceFallback: r.sourceUrl } : null,
+    );
   } else {
-    regResult = await regPromise;
+    const regResult = await regPromise;
     if (regResult.state === "not-found") {
       notFound();
     }
+    if (regResult.state === "ready") {
+      work = regResult.work;
+      sourceFallback = regResult.sourceUrl;
+    }
   }
 
-  const work: OfficialWorkMetadata | null = regResult?.state === "ready" ? regResult.work : null;
-  const sourceFallback = regResult?.state === "ready" ? regResult.sourceUrl : null;
   const initialSaved = await isRegulationSaved(user?.id, frbrPath);
 
   const preparedResult =
@@ -165,6 +168,7 @@ async function OfficialPasalLoader({
       frbrPath={frbrPath}
       work={work}
       sourceFallback={sourceFallback}
+      metadataPromise={metadataPromise}
       documentResult={preparedResult}
       initialUserId={user?.id ?? null}
       initialSaved={initialSaved}

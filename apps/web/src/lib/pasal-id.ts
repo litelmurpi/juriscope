@@ -156,14 +156,21 @@ const getRegulationCached = requestCache(async (normalizedPath: string) => {
   }
 
   const work = parsed.data.work;
-  const officialCandidate = [parsed.data.source_url, work.source_url]
-    .map((candidate) => (candidate ? officialSourceUrl(candidate) : null))
-    .find((url): url is string => url !== null);
+  const sourceCandidates = Array.from(
+    new Set(
+      [work.source_url, parsed.data.source_url]
+        .map((candidate) => (candidate ? officialSourceUrl(candidate) : null))
+        .filter((url): url is string => url !== null),
+    ),
+  );
+  const primaryUrl =
+    sourceCandidates[0] ?? httpsLink(work.source_url) ?? httpsLink(parsed.data.source_url);
 
   return {
     state: "ready" as const,
     work,
-    sourceUrl: officialCandidate ?? httpsLink(parsed.data.source_url) ?? httpsLink(work.source_url),
+    sourceUrl: primaryUrl,
+    sourceCandidates,
   };
 });
 

@@ -472,8 +472,9 @@ const EXTERNAL_PASAL_INSTRUMENT_PREFIX_RE = new RegExp(
   `^(?:\\s*(?:,|dan|atau)?\\s*${EXTERNAL_PASAL_LOCATOR})*\\s+(?=(?:UU|Undang-Undang|PP|Peraturan|Perpres|Permen|Perda|Perppu)\\b)`,
   "i",
 );
+const INSTRUMENT_NUMBER_MARKER_RE = /\b(?:Nomor|No\.?)\s+\d+|\bTahun\s+\d{4}|\/\d{4}\b/i;
 const SELF_REFERENTIAL_INSTRUMENT_RE =
-  /^(?:Peraturan(?:\s+(?:Pemerintah(?:\s+Pengganti\s+Undang-Undang)?|Presiden|Menteri|Daerah))?|Undang-Undang|Perppu|UU|PP|Perpres|Permen|Perda)\s+ini\b/i;
+  /^(?:Peraturan|Undang-Undang|Perppu|UU|PP|Perpres|Permen|Perda)(?:\s+(?!Nomor\b|No\.?\b|Tahun\b|\d{4}\b)[A-Za-zÀ-ÿ0-9/&-]+){0,8}\s+ini\b/i;
 
 /**
  * Menentukan apakah kemunculan "Pasal X" diikuti penyebutan instrumen hukum eksternal
@@ -484,7 +485,11 @@ export function isExternalPasalMatch(text: string, matchEndIndex: number): boole
   const prefixMatch = EXTERNAL_PASAL_INSTRUMENT_PREFIX_RE.exec(tail);
   if (!prefixMatch) return false;
   const instrumentTail = tail.slice(prefixMatch[0].length);
-  return !SELF_REFERENTIAL_INSTRUMENT_RE.test(instrumentTail);
+  const numberMarkerMatch = INSTRUMENT_NUMBER_MARKER_RE.exec(instrumentTail);
+  const beforeNumberMarker = numberMarkerMatch
+    ? instrumentTail.slice(0, numberMarkerMatch.index)
+    : instrumentTail;
+  return !SELF_REFERENTIAL_INSTRUMENT_RE.test(beforeNumberMarker);
 }
 
 /**
