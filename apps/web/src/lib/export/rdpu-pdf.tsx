@@ -59,7 +59,14 @@ export function renderRdpuPdf({ regulation, summary, articles }: ExportData) {
                 <Text key={code + index} style={styles.item}>{severity[level]} · {message}</Text>
               ))}
               <Text style={styles.label} minPresenceAhead={24}>Sebelum</Text>
-              <Text>{article.before ?? (article.articleRef ? "Versi sebelumnya belum dipilih." : "Unit ini belum tercantum.")}</Text>
+              <Text>
+                {article.before ??
+                  (regulation.beforeLabel
+                    ? "Belum ada pada versi sebelumnya (baru ditambahkan)."
+                    : article.articleRef
+                      ? "Versi sebelumnya belum dipilih."
+                      : "Unit ini belum tercantum.")}
+              </Text>
               <Text style={styles.label} minPresenceAhead={24}>Sesudah</Text>
               <Text>{article.after ?? "Unit ini dihapus."}</Text>
               {article.articleRef && (

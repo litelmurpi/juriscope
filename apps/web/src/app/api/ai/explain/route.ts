@@ -8,7 +8,7 @@ import {
   checkedCitations, evidenceSchema, excerptCitations, fallbackNotice, generateGrounded, readingNotice, summarizeSources,
   type GroundingSource,
 } from "@/lib/ai";
-import { resolveArticlePair } from "@/lib/workspace/article-source";
+import { resolveArticleDiffContext } from "@/lib/workspace/article-source";
 import { aiExplainRequestSchema, aiExplanationSchema, type aiExplainResponseSchema, type CachedAiExplanation } from "@/lib/workspace/contract";
 import { parseJson, workspaceError, workspaceJson } from "@/lib/workspace/http";
 
@@ -39,22 +39,25 @@ function exampleSources(ref: string) {
 export async function POST(request: Request) {
   const input = await parseJson(request, aiExplainRequestSchema);
   if (input instanceof Response) return input;
-  const { articleRef, beforeArticleRef, persona } = input;
+  const { articleRef, beforeArticleRef, diffStatus, persona } = input;
   const example = !articleRef.includes("#");
   const preview = example ? exampleSources(articleRef) : undefined;
-  const resolved = preview ?? await resolveArticlePair(articleRef, beforeArticleRef);
+  const resolved = preview ?? await resolveArticleDiffContext(articleRef, beforeArticleRef, diffStatus);
   if (resolved instanceof Response) return resolved;
   const { sources } = resolved;
   const { summary, changes, risks } = summarizeSources(sources);
   const sourceKind = example ? "example" as const : "official" as const;
   const notice = (example ? "Ini contoh simulasi. " : "") + readingNotice;
   const perspective = preview && !(preview instanceof Response) ? preview.perspectives[persona] : undefined;
-  const fingerprint = createHash("sha256").update(JSON.stringify({ sources, perspective })).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify({ sources, perspective, diffStatus })).digest("hex");
+  const cacheArticleId = (beforeArticleRef || diffStatus)
+    ? `${articleRef}::${diffStatus ?? "compare"}::${beforeArticleRef ?? ""}`
+    : articleRef;
   const db = getDb();
 
   if (db) {
     const rows = await db.select({ explanation: aiAnalyses.structuredExplanation }).from(aiAnalyses).where(and(
-      eq(aiAnalyses.articleId, articleRef), eq(aiAnalyses.persona, persona), eq(aiAnalyses.contextHash, fingerprint),
+      eq(aiAnalyses.articleId, cacheArticleId), eq(aiAnalyses.persona, persona), eq(aiAnalyses.contextHash, fingerprint),
     )).catch(() => []);
     const row = rows[0]?.explanation;
     const cached = aiExplanationSchema.safeParse(row);
@@ -66,11 +69,17 @@ export async function POST(request: Request) {
     }
   }
 
-  const output = await generateGrounded(resultSchema,
-    "Isi summary dengan inti teks atau perubahan yang terbukti, impact dengan dampak bagi persona, " +
-      "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung. " +
-      "Jika hanya ada satu versi, jangan menyimpulkan ada perubahan.",
-    sources, { persona: personas[persona] });
+  const promptGuidance = diffStatus === "deleted"
+    ? "Pasal ini DIHAPUS pada versi terbaru. Ringkas ketentuan lama yang dihapus, jelaskan dampak penghapusannya bagi persona, " +
+      "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung dari naskah sebelum dihapus."
+    : diffStatus === "added"
+      ? "Pasal ini BARU DITAMBAHKAN pada versi terbaru (belum ada di versi sebelumnya). Ringkas ketentuan baru dan dampaknya bagi persona, " +
+        "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung."
+      : "Isi summary dengan inti teks atau perubahan yang terbukti, impact dengan dampak bagi persona, " +
+        "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung. " +
+        "Jika hanya ada satu versi, jangan menyimpulkan ada perubahan.";
+
+  const output = await generateGrounded(resultSchema, promptGuidance, sources, { persona: personas[persona] });
   const citations = output && checkedCitations(sources, output.evidence);
   const structuredExplanation: CachedAiExplanation = output && citations
     ? { summary: output.summary, impact: output.impact, watchOut: output.watchOut, citations, mode: "ai" }
@@ -80,7 +89,7 @@ export async function POST(request: Request) {
       watchOut: risks.map(({ message }) => message), citations: excerptCitations(sources),
     };
   if (db && (structuredExplanation.mode === "ai" || example && !process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim())) {
-    await db.insert(aiAnalyses).values({ articleId: articleRef, persona, contextHash: fingerprint, structuredExplanation })
+    await db.insert(aiAnalyses).values({ articleId: cacheArticleId, persona, contextHash: fingerprint, structuredExplanation })
       .onConflictDoUpdate({
         target: [aiAnalyses.articleId, aiAnalyses.persona],
         set: { contextHash: fingerprint, structuredExplanation, cachedAt: new Date() },

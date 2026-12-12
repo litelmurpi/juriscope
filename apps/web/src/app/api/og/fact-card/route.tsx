@@ -2,13 +2,15 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { diffArticleText } from "@juriscope/legal-engine";
 import { ImageResponse } from "next/og";
-import { resolveArticlePair } from "@/lib/workspace/article-source";
-import { articleRefSchema } from "@/lib/workspace/contract";
+import { resolveArticleDiffContext } from "@/lib/workspace/article-source";
+import { articleRefSchema, diffContextStatusSchema } from "@/lib/workspace/contract";
 import { workspaceError } from "@/lib/workspace/http";
 
 export const runtime = "nodejs";
 
-type Article = Exclude<Awaited<ReturnType<typeof resolveArticlePair>>, Response>["after"];
+type Article = NonNullable<
+  Exclude<Awaited<ReturnType<typeof resolveArticleDiffContext>>, Response>["after"]
+>;
 
 const lineClamp = { display: "-webkit-box", WebkitBoxOrient: "vertical", textOverflow: "ellipsis", overflow: "hidden" } as const;
 
@@ -34,22 +36,37 @@ function Version({ label, article, quote, width }: { label: string; article: Art
   );
 }
 
+function EmptyVersion({ label, subtitle, message, width }: { label: string; subtitle: string; message: string; width: number }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", width, height: 380, padding: 24, border: "1px dashed #c8c8c8", borderRadius: 14, background: "#fafafa" }}>
+      <div style={{ display: "flex", flexDirection: "column", height: 88, flexShrink: 0, gap: 7 }}>
+        <div style={{ color: "#555555", fontSize: 17 }}>{label}</div>
+        <div style={{ ...lineClamp, fontSize: 18, lineHeight: 1.2, WebkitLineClamp: 2, color: "#444444" }}>{subtitle}</div>
+      </div>
+      <div style={{ fontSize: 22, lineHeight: 1.35, color: "#666666" }}>{message}</div>
+    </div>
+  );
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const ref = articleRefSchema.safeParse(params.get("ref"));
   const beforeRef = articleRefSchema.optional().safeParse(params.get("before") ?? undefined);
-  if (!ref.success || !beforeRef.success || params.getAll("ref").length !== 1
-    || params.getAll("before").length > 1 || [...params.keys()].some((key) => key !== "ref" && key !== "before")) {
+  const diffStatus = diffContextStatusSchema.optional().safeParse(params.get("diffStatus") ?? undefined);
+  if (!ref.success || !beforeRef.success || !diffStatus.success || params.getAll("ref").length !== 1
+    || params.getAll("before").length > 1 || params.getAll("diffStatus").length > 1
+    || [...params.keys()].some((key) => key !== "ref" && key !== "before" && key !== "diffStatus")) {
     return workspaceError("invalid_request", 400);
   }
 
   try {
-    const pair = await resolveArticlePair(ref.data, beforeRef.data);
+    const pair = await resolveArticleDiffContext(ref.data, beforeRef.data, diffStatus.data);
     if (pair instanceof Response) return pair;
     const { after, before } = pair;
-    const afterText = after.text.replace(/\s+/g, " ").trim();
+    const headingLabel = after?.label ?? before?.label ?? "Pasal";
+    const afterText = after?.text.replace(/\s+/g, " ").trim() ?? "";
     const beforeText = before?.text.replace(/\s+/g, " ").trim() ?? "";
-    const changes = beforeText ? diffArticleText(beforeText, afterText) : [];
+    const changes = beforeText && afterText ? diffArticleText(beforeText, afterText) : [];
     const prefix = changes.length > 1 && changes[0].type === "equal" ? changes[0].value.length : 0;
     const start = Math.max(0, prefix - 55);
     const [newsreader, instrumentSans] = await Promise.all([
@@ -57,20 +74,49 @@ export async function GET(request: Request) {
       readFile(join(process.cwd(), "src/lib/export/fonts/instrument-sans.ttf")),
     ]);
 
+    const showAddedEmptyBefore = diffStatus.data === "added" && !before && !!after;
+    const showDeletedEmptyAfter = diffStatus.data === "deleted" && !!before && !after;
+    const isTwoColumn = Boolean(before || showAddedEmptyBefore || showDeletedEmptyAfter);
+
     const image = new ImageResponse(
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", padding: 56, color: "#171717", background: "#f7f7f7", fontFamily: "Instrument Sans" }}>
         <div style={{ display: "flex", fontSize: 20, color: "#555555" }}>Juriscope · Kartu fakta</div>
         <div style={{ display: "flex", fontFamily: "Newsreader", fontSize: 65, lineHeight: 1.12, marginTop: 23, marginBottom: 27, letterSpacing: "-0.04em" }}>
-          {after.label}
+          {headingLabel}
         </div>
         <div style={{ display: "flex", gap: 28 }}>
-          {before && <Version label="Sebelum" article={before} quote={excerpt(beforeText, start, 255)} width={530} />}
-          <Version
-            label={before ? "Sesudah" : "Versi yang ditinjau"}
-            article={after}
-            quote={excerpt(afterText, start, before ? 255 : 430)}
-            width={before ? 530 : 1088}
-          />
+          {before && (
+            <Version
+              label={showDeletedEmptyAfter ? "Sebelum (Dihapus)" : "Sebelum"}
+              article={before}
+              quote={excerpt(beforeText, showDeletedEmptyAfter ? 0 : start, 255)}
+              width={530}
+            />
+          )}
+          {showAddedEmptyBefore && (
+            <EmptyVersion
+              label="Sebelum"
+              subtitle="Versi terdahulu"
+              message="Belum ada pada versi sebelumnya (pasal baru ditambahkan)."
+              width={530}
+            />
+          )}
+          {after && (
+            <Version
+              label={isTwoColumn ? (showAddedEmptyBefore ? "Sesudah (Baru)" : "Sesudah") : "Versi yang ditinjau"}
+              article={after}
+              quote={excerpt(afterText, start, isTwoColumn ? 255 : 430)}
+              width={isTwoColumn ? 530 : 1088}
+            />
+          )}
+          {showDeletedEmptyAfter && (
+            <EmptyVersion
+              label="Sesudah"
+              subtitle="Versi terbaru"
+              message="Pasal ini dihapus pada versi terbaru."
+              width={530}
+            />
+          )}
         </div>
       </div>,
       {

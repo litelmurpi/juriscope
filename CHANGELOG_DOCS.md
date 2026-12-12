@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-12 18:10 WIB] — `PRD.md` & `FEATURES.md` (v1.7 → v1.8)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Memperbarui [PRD.md](PRD.md) §7 dan [FEATURES.md](FEATURES.md) untuk mendokumentasikan `/api/regulasi/diff` (snapshot multi-tahap, inversi arah kanonik, rekonsiliasi nomor pasal OCR, penjagaan ukuran payload `< 3,5 MB`), dukungan `diffStatus` dan isolasi cache pada `/api/ai/explain`, `/api/export/rdpu`, `/api/og/fact-card`, serta label UI berbahasa Indonesia (`Pasal yang Berubah`, `Tampilan Gabungan`, `Berdampingan` sejajar per baris pada ≥ 1024px).
+- **Alasan:** Menindaklanjuti temuan QA Fase 2 agar spesifikasi kontrak API dan perilaku antarmuka sinkron dengan kode.
+
 ### [2026-12-12 17:23 WIB] — `FEATURES.md` (v1.6 → v1.7)
 - **Pelaku:** AI Agent (Antigravity)
 - **Perubahan:** Memperbarui deskripsi route `/pasal/[...slug]` dan tabel API pendukung pada [FEATURES.md](FEATURES.md) untuk mendokumentasikan **Automated Legislative Git Diff** (`GET /api/regulasi/diff` dengan *auto-pairing* peraturan induk ↔ perubahan secara kronologis, *Working Tree* perubahan + filter risiko, mode `Unified View` / `Split View` / `Naskah Asli`, *Pemilih Versi / Ganti Pembanding* inline + `?pembanding=...`, serta integrasi dua-versi pada `Perlu Diwaspadai`, `Dampaknya Buat Saya`, dan ekspor RDPU PDF / Kartu Fakta PNG).

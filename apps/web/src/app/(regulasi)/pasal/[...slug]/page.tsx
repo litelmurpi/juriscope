@@ -225,7 +225,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function UnifiedPasalPage({ params, searchParams }: Props) {
   const [{ slug }, { mode, tab, draft, pembanding }] = await Promise.all([params, searchParams]);
   const initialMode = mode === "baca" ? "baca" : "perubahan";
-  const initialCompareFrbr = pembanding ? regulationPath(pembanding)?.toLowerCase() ?? null : null;
+  const pembandingParam = Array.isArray(pembanding) ? pembanding[0] : pembanding;
+  const initialCompareFrbr = pembandingParam ? regulationPath(pembandingParam)?.toLowerCase() ?? null : null;
 
   // Jalur 1: Katalog Lokal 1-segmen
   if (slug.length === 1) {

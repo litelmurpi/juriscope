@@ -52,6 +52,10 @@ export interface VersionPairingDiscovery {
   beforeFrbr: string | null;
   afterFrbr: string | null;
   candidates: VersionCandidate[];
+  chainFrbrs: string[];
+  chainStatus: "complete" | "incomplete" | "single";
+  chainWarning: string | null;
+  metadataStatus?: "ready" | "busy" | "offline";
   pairingReason: string;
   currentWork: VersionPairingCurrentWork | null;
 }
@@ -78,6 +82,181 @@ const KIND_FULL_NAME_MAP: Record<SupportedPairingKind, string> = {
   permen: "Peraturan Menteri",
   perda: "Peraturan Daerah",
 };
+
+const ORDINAL_WORD_BY_ORDER: Record<number, string> = {
+  1: "Pertama",
+  2: "Kedua",
+  3: "Ketiga",
+  4: "Keempat",
+  5: "Kelima",
+  6: "Keenam",
+  7: "Ketujuh",
+  8: "Kedelapan",
+  9: "Kesembilan",
+  10: "Kesepuluh",
+};
+
+const JUDICIAL_REVIEW_TYPES = new Set(["putusan", "mk", "ma"]);
+
+export function isJudicialReviewCandidate(candidate: {
+  frbr: string;
+  title: string;
+  type?: string | null;
+}): boolean {
+  const lowerType = (candidate.type ?? "").trim().toLowerCase();
+  if (JUDICIAL_REVIEW_TYPES.has(lowerType)) return true;
+  const lowerFrbr = candidate.frbr.toLowerCase();
+  if (
+    lowerFrbr.includes("/putusan/") ||
+    lowerFrbr.includes("/mk/") ||
+    lowerFrbr.includes("/ma/")
+  ) {
+    return true;
+  }
+  const cleanTitle = candidate.title.trim();
+  if (/^(?:putusan|penetapan)\b/i.test(cleanTitle)) return true;
+  if (/\bPUU[-\s]?[IVXLCDM\d]+\/\d{4}\b/i.test(cleanTitle)) return true;
+  if (/\b(?:mahkamah\s+konstitusi|mahkamah\s+agung)\b/i.test(cleanTitle) && /\bputusan\b/i.test(cleanTitle)) {
+    return true;
+  }
+  return false;
+}
+
+function isCompatibleAmendmentCandidate(
+  candidate: { frbr: string; title: string; type?: string | null },
+  expectedType: string,
+): boolean {
+  if (isJudicialReviewCandidate(candidate)) return false;
+  const parts = parseFrbrParts(candidate.frbr);
+  const candidateType = (candidate.type || parts.type).toLowerCase();
+  return candidateType === expectedType.toLowerCase();
+}
+
+export function isLegalAmendmentRelationship(
+  frbrA: string,
+  titleA: string,
+  frbrB: string,
+  titleB: string,
+): boolean {
+  const normA = frbrA.replace(/^\//, "").toLowerCase();
+  const normB = frbrB.replace(/^\//, "").toLowerCase();
+  const targetA = parseAmendmentTarget(titleA);
+  const targetB = parseAmendmentTarget(titleB);
+  if (targetB?.parentFrbr === normA || targetA?.parentFrbr === normB) {
+    return true;
+  }
+  if (targetA && targetB && targetA.parentFrbr === targetB.parentFrbr) {
+    return true;
+  }
+  return false;
+}
+
+function findMissingIntermediateOrders(
+  candidates: VersionCandidate[],
+  maxOrder: number,
+): number[] {
+  if (maxOrder <= 1) return [];
+  const presentOrders = new Set(
+    candidates.map((c) => c.amendmentOrder).filter((order) => order > 0),
+  );
+  const missing: number[] = [];
+  for (let order = 1; order < maxOrder; order++) {
+    if (!presentOrders.has(order)) missing.push(order);
+  }
+  return missing;
+}
+
+async function resolveMissingIntermediateCandidates(params: {
+  candidates: VersionCandidate[];
+  maxOrder: number;
+  parentType: SupportedPairingKind;
+  parentNumber: string;
+  parentYear: number;
+}): Promise<{
+  candidates: VersionCandidate[];
+  chainStatus: "complete" | "incomplete";
+  chainWarning: string | null;
+}> {
+  let current = params.candidates;
+  let missingOrders = findMissingIntermediateOrders(current, params.maxOrder);
+
+  if (missingOrders.length > 0) {
+    const kindName = KIND_FULL_NAME_MAP[params.parentType];
+    const baseCite = `${kindName} Nomor ${params.parentNumber} Tahun ${params.parentYear}`;
+    const targetedQueries = missingOrders.slice(0, 3).map((order) => {
+      const ordWord = ORDINAL_WORD_BY_ORDER[order];
+      if (order === 1) {
+        return `Perubahan atas ${baseCite}`.slice(0, 120);
+      }
+      return ordWord
+        ? `Perubahan ${ordWord} atas ${baseCite}`.slice(0, 120)
+        : `Perubahan ke-${order} atas ${baseCite}`.slice(0, 120);
+    });
+
+    const searches = await Promise.all(
+      targetedQueries.map((q) =>
+        withBudget(searchRegulations(q, 10), { state: "offline", results: [] }),
+      ),
+    );
+
+    const extra: VersionCandidate[] = [];
+    for (const search of searches) {
+      for (const hit of search.results) {
+        const validId = hit.id ? regulationPath(hit.id)?.toLowerCase() : null;
+        if (!validId) continue;
+        if (
+          !isCompatibleAmendmentCandidate(
+            { frbr: validId, title: hit.title, type: hit.kind },
+            params.parentType,
+          )
+        ) {
+          continue;
+        }
+        if (
+          matchesParentReference(hit.title, {
+            parentType: params.parentType,
+            parentNumber: params.parentNumber,
+            parentYear: params.parentYear,
+          })
+        ) {
+          extra.push(
+            toCandidate({
+              frbr: validId,
+              title: hit.title,
+              type: hit.kind,
+              year: hit.year,
+              status: hit.status,
+            }),
+          );
+        }
+      }
+    }
+
+    if (extra.length > 0) {
+      current = mergeCandidates([...current, ...extra]);
+      missingOrders = findMissingIntermediateOrders(current, params.maxOrder);
+    }
+  }
+
+  if (missingOrders.length > 0) {
+    const parentShort = formatVersionShortCode(
+      params.parentType,
+      params.parentNumber,
+      params.parentYear,
+    );
+    return {
+      candidates: current,
+      chainStatus: "incomplete",
+      chainWarning: `Rantai perubahan belum lengkap: versi Perubahan ke-${missingOrders.join(", ")} atas ${parentShort} tidak ditemukan otomatis. Kamu tetap dapat memilih peraturan pembanding secara manual.`,
+    };
+  }
+
+  return {
+    candidates: current,
+    chainStatus: "complete",
+    chainWarning: null,
+  };
+}
 
 const VALID_KINDS = new Set<SupportedPairingKind>([
   "uu",
@@ -308,18 +487,25 @@ function toCurrentWorkSummary(
 export async function discoverVersionPair(
   frbrPath: string,
   providedWork?: PairingWorkMeta | null,
+  providedMetaStatus?: "ready" | "busy" | "offline",
 ): Promise<VersionPairingDiscovery> {
   const normalizedFrbr = (regulationPath(frbrPath) ?? frbrPath.replace(/^\//, "")).toLowerCase();
   const frbrParts = parseFrbrParts(normalizedFrbr);
 
   let work: PairingWorkMeta | null = providedWork ?? null;
-  if (!work) {
+  let metadataStatus: "ready" | "busy" | "offline" = work ? "ready" : (providedMetaStatus ?? "ready");
+  if (!work && metadataStatus === "ready") {
     const regResult = await withBudget(getRegulation(normalizedFrbr), {
       state: "offline" as const,
       reason: "source-unreachable" as const,
     });
     if (regResult.state === "ready") {
       work = regResult.work;
+      metadataStatus = "ready";
+    } else if (regResult.state === "offline") {
+      metadataStatus = regResult.reason === "rate-limited" ? "busy" : "offline";
+    } else {
+      metadataStatus = "offline";
     }
   }
 
@@ -342,8 +528,14 @@ export async function discoverVersionPair(
       beforeFrbr: null,
       afterFrbr: null,
       candidates: [fallbackCandidate],
+      chainFrbrs: [normalizedFrbr],
+      chainStatus: "single",
+      chainWarning: null,
+      metadataStatus,
       pairingReason:
-        "Metadata peraturan tidak tersedia saat ini. Pilih peraturan pembanding secara manual.",
+        metadataStatus === "busy"
+          ? "Layanan metadata Pasal.id sedang sibuk (rate limit). Silakan coba lagi sebentar."
+          : "Metadata peraturan tidak tersedia saat ini. Pilih peraturan pembanding secara manual.",
       currentWork: null,
     };
   }
@@ -405,6 +597,9 @@ export async function discoverVersionPair(
     for (const hit of [...searchA.results, ...searchB.results]) {
       const validId = hit.id ? regulationPath(hit.id)?.toLowerCase() : null;
       if (!validId) continue;
+      if (isJudicialReviewCandidate({ frbr: validId, title: hit.title, type: hit.kind })) {
+        continue;
+      }
       if (validId === amendmentTarget.parentFrbr) {
         discovered.push(
           toCandidate({
@@ -417,7 +612,13 @@ export async function discoverVersionPair(
         );
         continue;
       }
-      if (matchesParentReference(hit.title, amendmentTarget)) {
+      if (
+        isCompatibleAmendmentCandidate(
+          { frbr: validId, title: hit.title, type: hit.kind },
+          amendmentTarget.parentType,
+        ) &&
+        matchesParentReference(hit.title, amendmentTarget)
+      ) {
         discovered.push(
           toCandidate({
             frbr: validId,
@@ -430,7 +631,19 @@ export async function discoverVersionPair(
       }
     }
 
-    const candidates = mergeCandidates(discovered);
+    const merged = mergeCandidates(discovered);
+    const maxOrder = Math.max(
+      amendmentTarget.amendmentOrder,
+      ...merged.map((c) => c.amendmentOrder),
+    );
+    const { candidates, chainStatus, chainWarning } = await resolveMissingIntermediateCandidates({
+      candidates: merged,
+      maxOrder,
+      parentType: amendmentTarget.parentType,
+      parentNumber: amendmentTarget.parentNumber,
+      parentYear: amendmentTarget.parentYear,
+    });
+
     const currentIdx = candidates.findIndex((c) => c.frbr === normalizedFrbr);
     const predecessor =
       currentIdx > 0
@@ -443,10 +656,16 @@ export async function discoverVersionPair(
         beforeFrbr: predecessor.frbr,
         afterFrbr: normalizedFrbr,
         candidates,
+        chainFrbrs: candidates.map((c) => c.frbr),
+        chainStatus,
+        chainWarning,
+        metadataStatus: "ready",
         pairingReason:
-          predecessor.frbr === amendmentTarget.parentFrbr
-            ? `Dipasangkan otomatis dengan peraturan induk (${predecessor.shortCode}) berdasarkan judul perubahan.`
-            : `Dipasangkan otomatis dengan versi perubahan sebelumnya (${predecessor.shortCode}).`,
+          chainStatus === "incomplete" && chainWarning
+            ? chainWarning
+            : predecessor.frbr === amendmentTarget.parentFrbr
+              ? `Dipasangkan otomatis dengan peraturan induk (${predecessor.shortCode}) berdasarkan judul perubahan.`
+              : `Dipasangkan otomatis dengan versi perubahan sebelumnya (${predecessor.shortCode}).`,
         currentWork,
       };
     }
@@ -456,6 +675,10 @@ export async function discoverVersionPair(
       beforeFrbr: null,
       afterFrbr: null,
       candidates,
+      chainFrbrs: candidates.map((c) => c.frbr),
+      chainStatus,
+      chainWarning,
+      metadataStatus: "ready",
       pairingReason: "Peraturan pembanding belum berhasil ditemukan.",
       currentWork,
     };
@@ -483,6 +706,10 @@ export async function discoverVersionPair(
       const validId = hit.id ? regulationPath(hit.id)?.toLowerCase() : null;
       if (!validId || validId === normalizedFrbr) continue;
       if (
+        isCompatibleAmendmentCandidate(
+          { frbr: validId, title: hit.title, type: hit.kind },
+          baseType,
+        ) &&
         matchesParentReference(hit.title, {
           parentType: baseType,
           parentNumber: baseNumber,
@@ -501,7 +728,15 @@ export async function discoverVersionPair(
       }
     }
 
-    const candidates = mergeCandidates([currentCandidate, ...amendments]);
+    const merged = mergeCandidates([currentCandidate, ...amendments]);
+    const maxOrder = Math.max(0, ...merged.map((c) => c.amendmentOrder));
+    const { candidates, chainStatus, chainWarning } = await resolveMissingIntermediateCandidates({
+      candidates: merged,
+      maxOrder,
+      parentType: baseType,
+      parentNumber: baseNumber,
+      parentYear: baseYear,
+    });
     const amendmentCandidates = candidates.filter((c) => c.frbr !== normalizedFrbr);
     const latestAmendment = amendmentCandidates.at(-1) ?? null;
 
@@ -511,7 +746,14 @@ export async function discoverVersionPair(
         beforeFrbr: normalizedFrbr,
         afterFrbr: latestAmendment.frbr,
         candidates,
-        pairingReason: `Ditemukan ${amendmentCandidates.length} peraturan perubahan atas ${currentWork.shortCode}; menampilkan perbandingan dengan ${latestAmendment.shortCode}.`,
+        chainFrbrs: candidates.map((c) => c.frbr),
+        chainStatus,
+        chainWarning,
+        metadataStatus: "ready",
+        pairingReason:
+          chainStatus === "incomplete" && chainWarning
+            ? chainWarning
+            : `Ditemukan ${amendmentCandidates.length} peraturan perubahan atas ${currentWork.shortCode}; menampilkan perbandingan dengan ${latestAmendment.shortCode}.`,
         currentWork,
       };
     }
@@ -523,6 +765,10 @@ export async function discoverVersionPair(
     beforeFrbr: null,
     afterFrbr: null,
     candidates: [currentCandidate],
+    chainFrbrs: [normalizedFrbr],
+    chainStatus: "single",
+    chainWarning: null,
+    metadataStatus: "ready",
     pairingReason:
       "Belum ditemukan peraturan perubahan otomatis untuk naskah ini. Kamu dapat memilih peraturan pembanding secara manual.",
     currentWork,

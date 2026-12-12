@@ -4,10 +4,15 @@ import type { OfficialDiffApiResponse, OfficialDiffWorkSummary } from "@/lib/off
 import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
 import type { OfficialDocument, OfficialDocumentResult } from "@/lib/official-document/types";
 import { officialSourceUrl } from "@/lib/official-document/source";
-import { diffOfficialDocuments } from "@/lib/official-document/version-diff";
+import {
+  diffOfficialDocumentChain,
+  diffOfficialDocuments,
+} from "@/lib/official-document/version-diff";
 import {
   discoverVersionPair,
   formatVersionShortCode,
+  isLegalAmendmentRelationship,
+  parseAmendmentTarget,
   parseFrbrParts,
   type VersionCandidate,
 } from "@/lib/official-document/version-pairing";
@@ -108,6 +113,9 @@ export async function GET(request: Request) {
   let beforeFrbr = "";
   let afterFrbr = "";
   let candidates: VersionCandidate[] = [];
+  let chainFrbrs: string[] = [];
+  let chainStatus: "complete" | "incomplete" | "single" = "complete";
+  let chainWarning: string | null = null;
   let pairingReason = "";
   let discoverRegResult: RegulationLookupResult | null = null;
 
@@ -131,18 +139,39 @@ export async function GET(request: Request) {
       );
     }
 
+    const metaStatus =
+      discoverRegResult.state === "ready"
+        ? "ready"
+        : discoverRegResult.reason === "rate-limited"
+          ? "busy"
+          : "offline";
+
     const pairing = await discoverVersionPair(
       validDiscover,
       discoverRegResult.state === "ready" ? discoverRegResult.work : null,
+      metaStatus,
     );
-    candidates = pairing.candidates;
+    candidates = pairing.candidates ?? [];
+    chainFrbrs = pairing.chainFrbrs ?? [];
+    chainStatus = pairing.chainStatus ?? "complete";
+    chainWarning = pairing.chainWarning ?? null;
     pairingReason = pairing.pairingReason;
 
     if (pairing.status === "unpaired" || !pairing.beforeFrbr || !pairing.afterFrbr) {
+      const unpairedReason = pairing.currentWork
+        ? "no_amendment_found"
+        : pairing.metadataStatus === "busy"
+          ? "metadata_busy"
+          : pairing.metadataStatus === "offline"
+            ? "metadata_offline"
+            : "metadata_unavailable";
+
       const payload: OfficialDiffApiResponse = {
         state: "unpaired",
-        reason: pairing.currentWork ? "no_amendment_found" : "metadata_unavailable",
+        reason: unpairedReason,
         pairingReason: pairing.pairingReason,
+        chainStatus: pairing.chainStatus,
+        chainWarning: pairing.chainWarning,
         currentFrbr: validDiscover,
         currentWork: pairing.currentWork
           ? {
@@ -189,15 +218,123 @@ export async function GET(request: Request) {
     );
   };
 
-  const [beforeReg, afterReg, beforeDocResult, afterDocResult] = await Promise.all([
+  const [beforeReg, afterReg] = await Promise.all([
     safeRegFetch(beforeFrbr),
     safeRegFetch(afterFrbr),
-    getOfficialDocument(beforeFrbr, beforePdf),
-    getOfficialDocument(afterFrbr, afterPdf),
   ]);
+
+  if (beforeReg.state === "not-found" || afterReg.state === "not-found") {
+    return NextResponse.json(
+      { error: "Peraturan tidak ditemukan di katalog resmi." },
+      { status: 404 },
+    );
+  }
+
+  const isOverrideAllowedForReg = (overrideUrl: string, reg: RegulationLookupResult) => {
+    if (reg.state !== "ready") return false;
+    return reg.sourceCandidates.includes(overrideUrl) || reg.sourceUrl === overrideUrl;
+  };
+
+  if (beforePdf && !isOverrideAllowedForReg(beforePdf, beforeReg)) {
+    return NextResponse.json(
+      { error: "URL 'beforePdf' tidak cocok dengan sumber resmi peraturan 'before'." },
+      { status: 400 },
+    );
+  }
+  if (afterPdf && !isOverrideAllowedForReg(afterPdf, afterReg)) {
+    return NextResponse.json(
+      { error: "URL 'afterPdf' tidak cocok dengan sumber resmi peraturan 'after'." },
+      { status: 400 },
+    );
+  }
 
   const beforeCandidate = candidates.find((c) => c.frbr === beforeFrbr) ?? null;
   const afterCandidate = candidates.find((c) => c.frbr === afterFrbr) ?? null;
+
+  const beforeTitle =
+    (beforeReg.state === "ready" ? beforeReg.work.title : null) ??
+    beforeCandidate?.title ??
+    beforeFrbr;
+  const afterTitle =
+    (afterReg.state === "ready" ? afterReg.work.title : null) ??
+    afterCandidate?.title ??
+    afterFrbr;
+
+  const isLegalAmendmentPair =
+    mode === "auto" ||
+    isLegalAmendmentRelationship(beforeFrbr, beforeTitle, afterFrbr, afterTitle);
+
+  const beforeParts = parseFrbrParts(beforeFrbr);
+  const afterParts = parseFrbrParts(afterFrbr);
+  const beforeYear =
+    (beforeReg.state === "ready" ? beforeReg.work.year : null) ??
+    beforeCandidate?.year ??
+    beforeParts.year ??
+    0;
+  const afterYear =
+    (afterReg.state === "ready" ? afterReg.work.year : null) ??
+    afterCandidate?.year ??
+    afterParts.year ??
+    0;
+  const beforeOrder = parseAmendmentTarget(beforeTitle)?.amendmentOrder ?? 0;
+  const afterOrder = parseAmendmentTarget(afterTitle)?.amendmentOrder ?? 0;
+
+  const isReverseDirection =
+    isLegalAmendmentPair &&
+    ((beforeYear > 0 && afterYear > 0 && beforeYear > afterYear) ||
+      (beforeYear === afterYear && beforeOrder > afterOrder));
+
+  const canonicalBefore = isReverseDirection ? afterFrbr : beforeFrbr;
+  const canonicalAfter = isReverseDirection ? beforeFrbr : afterFrbr;
+
+  // In manual mode for multi-stage amendment pairs, discover intermediate stages if needed
+  if (!rawDiscover && isLegalAmendmentPair && chainFrbrs.length === 0) {
+    const canonicalAfterWork =
+      canonicalAfter === afterFrbr
+        ? afterReg.state === "ready"
+          ? afterReg.work
+          : null
+        : beforeReg.state === "ready"
+          ? beforeReg.work
+          : null;
+    const canonicalAfterOrder = isReverseDirection ? beforeOrder : afterOrder;
+    if (canonicalAfterOrder >= 2) {
+      const chainDiscovery = await discoverVersionPair(canonicalAfter, canonicalAfterWork);
+      if (chainDiscovery.chainFrbrs.length > 0) {
+        chainFrbrs = chainDiscovery.chainFrbrs;
+        chainStatus = chainDiscovery.chainStatus;
+        chainWarning = chainDiscovery.chainWarning;
+      }
+    }
+  }
+
+  let beforeChainFrbrs = [canonicalBefore];
+  let afterChainFrbrs = [canonicalBefore, canonicalAfter];
+  if (isLegalAmendmentPair && chainFrbrs.length >= 2) {
+    const bIdx = chainFrbrs.indexOf(canonicalBefore);
+    const aIdx = chainFrbrs.indexOf(canonicalAfter);
+    if (bIdx !== -1 && aIdx !== -1 && bIdx < aIdx) {
+      beforeChainFrbrs = chainFrbrs.slice(0, bIdx + 1);
+      afterChainFrbrs = chainFrbrs.slice(0, aIdx + 1);
+    }
+  }
+
+  const allStageFrbrs = Array.from(new Set([...beforeChainFrbrs, ...afterChainFrbrs]));
+  const docResultsList = await Promise.all(
+    allStageFrbrs.map((frbr) =>
+      getOfficialDocument(
+        frbr,
+        frbr === beforeFrbr ? beforePdf : frbr === afterFrbr ? afterPdf : undefined,
+      ),
+    ),
+  );
+  const docResultByFrbr = new Map<string, OfficialDocumentResult>();
+  allStageFrbrs.forEach((frbr, idx) => {
+    docResultByFrbr.set(frbr, docResultsList[idx]!);
+  });
+
+  const beforeDocResult = docResultByFrbr.get(beforeFrbr)!;
+  const afterDocResult = docResultByFrbr.get(afterFrbr)!;
 
   const beforeWork = buildWorkSummary(beforeFrbr, beforeReg, beforeDocResult, beforeCandidate);
   const afterWork = buildWorkSummary(afterFrbr, afterReg, afterDocResult, afterCandidate);
@@ -246,12 +383,45 @@ export async function GET(request: Request) {
     return NextResponse.json(payload);
   }
 
-  const diff = diffOfficialDocuments(beforeDocResult.document, afterDocResult.document);
+  const allChainDocsReady =
+    isLegalAmendmentPair &&
+    afterChainFrbrs.length > 2 &&
+    allStageFrbrs.every((frbr) => docResultByFrbr.get(frbr)?.state === "ready");
 
-  const payload: OfficialDiffApiResponse = {
+  const diff = allChainDocsReady
+    ? diffOfficialDocumentChain({
+        beforeFrbr: canonicalBefore,
+        afterFrbr: canonicalAfter,
+        beforeChainDocs: beforeChainFrbrs.map(
+          (frbr) => (docResultByFrbr.get(frbr) as Extract<OfficialDocumentResult, { state: "ready" }>).document,
+        ),
+        afterChainDocs: afterChainFrbrs.map(
+          (frbr) => (docResultByFrbr.get(frbr) as Extract<OfficialDocumentResult, { state: "ready" }>).document,
+        ),
+        comparisonStrategy: "amendment",
+        invertResult: isReverseDirection,
+      })
+    : diffOfficialDocuments(
+        isReverseDirection ? afterDocResult.document : beforeDocResult.document,
+        isReverseDirection ? beforeDocResult.document : afterDocResult.document,
+        {
+          comparisonStrategy: isLegalAmendmentPair ? "auto" : "consolidated",
+          invertResult: isReverseDirection,
+        },
+      );
+
+  const MAX_RESPONSE_BYTES = 3_500_000;
+  let units = diff.units;
+  let truncated = false;
+  let truncationNotice: string | null = null;
+
+  const buildReadyPayload = (unitSlice: typeof diff.units): OfficialDiffApiResponse => ({
     state: "ready",
     mode,
     pairingReason,
+    chainStatus,
+    chainWarning,
+    ...(chainFrbrs.length > 0 ? { chainFrbrs } : {}),
     candidates,
     beforeFrbr,
     afterFrbr,
@@ -259,7 +429,36 @@ export async function GET(request: Request) {
     afterWork,
     comparisonMode: diff.comparisonMode,
     summary: diff.summary,
-    units: diff.units,
-  };
+    units: unitSlice,
+    ...(truncated
+      ? {
+          truncated: true,
+          totalUnitsCount: diff.units.length,
+          truncationNotice,
+        }
+      : {}),
+  });
+
+  let payload = buildReadyPayload(units);
+  if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_RESPONSE_BYTES) {
+    let low = 1;
+    let high = units.length;
+    let best = 1;
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const probe = buildReadyPayload(units.slice(0, mid));
+      if (Buffer.byteLength(JSON.stringify(probe), "utf8") <= 3_400_000) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    truncated = true;
+    truncationNotice = `Menampilkan ${best} dari ${diff.units.length} pasal perubahan agar respons tetap di bawah batas ukuran.`;
+    units = units.slice(0, best);
+    payload = buildReadyPayload(units);
+  }
+
   return NextResponse.json(payload);
 }

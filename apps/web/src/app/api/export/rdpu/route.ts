@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { getDb } from "@/db";
 import { excerptCitations, summarizeSources } from "@/lib/ai";
-import { resolveArticlePair } from "@/lib/workspace/article-source";
+import { resolveArticleDiffContext } from "@/lib/workspace/article-source";
 import { rdpuExportQuerySchema, type rdpuExportResponseSchema } from "@/lib/workspace/contract";
 import { withUser, workspaceError, workspaceJson } from "@/lib/workspace/http";
 import { getCommentThread } from "@/lib/workspace/participation";
@@ -13,9 +13,14 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const targets = params.getAll("target");
   const before = params.get("before") ?? undefined;
+  const diffStatus = params.get("diffStatus") ?? undefined;
   const comparisonId = params.get("comparisonId");
-  if (comparisonId !== null && (targets.length || before !== undefined)) return workspaceError("invalid_request", 400);
-  const query = rdpuExportQuerySchema.safeParse(comparisonId === null ? { targets, before } : { comparisonId });
+  if (comparisonId !== null && (targets.length || before !== undefined || diffStatus !== undefined)) {
+    return workspaceError("invalid_request", 400);
+  }
+  const query = rdpuExportQuerySchema.safeParse(
+    comparisonId === null ? { targets, before, diffStatus } : { comparisonId },
+  );
   if (!query.success) return workspaceError("invalid_request", 400);
 
   if ("comparisonId" in query.data) {
@@ -45,9 +50,9 @@ export async function GET(request: Request) {
   try {
     const db = getDb();
     if (!db) return workspaceError("storage_unavailable", 503);
-    const { before } = query.data;
+    const { before, diffStatus: targetDiffStatus } = query.data;
     const results = await Promise.all(query.data.targets.map(async (ref) => {
-      const source = await resolveArticlePair(ref, before);
+      const source = await resolveArticleDiffContext(ref, before, targetDiffStatus);
       if (source instanceof Response) return source;
       const thread = await getCommentThread(db, ref);
       return { source, thread };
@@ -58,15 +63,26 @@ export async function GET(request: Request) {
       if (result instanceof Response) return result;
       const { source, thread } = result;
       const { after, before, sources } = source;
+      const primary = after ?? before;
+      if (!primary) return workspaceError("not_found", 404);
       regulation ??= {
-        title: after.title, ref: after.regulationRef, status: after.status, sourceUrl: after.sourceUrl,
-        beforeLabel: before?.title ?? null, afterLabel: after.title,
+        title: primary.title,
+        ref: primary.regulationRef,
+        status: primary.status,
+        sourceUrl: primary.sourceUrl,
+        beforeLabel: before?.title ?? (targetDiffStatus === "added" ? "Belum ada versi pembanding" : null),
+        afterLabel: after ? after.title : "Pasal dihapus pada versi terbaru",
       };
       articles.push({
-        unitId: after.ref, label: after.label, href: after.href, articleRef: after.ref,
-        before: before?.text ?? null, after: after.text,
+        unitId: primary.ref,
+        label: primary.label,
+        href: primary.href,
+        articleRef: primary.ref,
+        before: before?.text ?? null,
+        after: after?.text ?? null,
         risks: summarizeSources(sources).risks,
-        clusters: thread.clusters, hasMoreComments: thread.hasMore,
+        clusters: thread.clusters,
+        hasMoreComments: thread.hasMore,
         proposals: thread.items.flatMap(({ id, proposedText }) => proposedText ? [{ commentId: id, text: proposedText }] : []),
         citations: excerptCitations(sources),
       });

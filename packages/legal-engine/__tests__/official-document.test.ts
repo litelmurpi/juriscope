@@ -296,4 +296,31 @@ describe("official document structure", () => {
       Array(14).fill(undefined),
     );
   });
+
+  it("reconciles OCR glyph misreads (Pasal 168 -> Pasal 16B) inside amendment-item instructions", () => {
+    const parser = createOfficialParser();
+    parser.push(
+      [
+        { text: "Pasal I", align: "center", page: 1, indent: 0 },
+        {
+          text: "1. Di antara Pasal 16A dan Pasal 17 disisipkan 1 (satu) pasal, yakni Pasal 16B sehingga berbunyi sebagai berikut:",
+          align: "left",
+          page: 1,
+          indent: 0,
+        },
+        { text: "Pasal 168", align: "center", page: 1, indent: 0 },
+        { text: "Ketentuan ini berlaku bagi penyelenggara sistem elektronik.", align: "left", page: 1, indent: 0 },
+      ],
+      "body",
+    );
+    const nodes = parser.finish();
+    const pasalI = nodes.find((n) => n.kind === "article");
+    const item = pasalI?.children.find((n) => n.kind === "amendment-item");
+    const childArticle = item?.children.find((n) => n.kind === "article");
+
+    expect(childArticle?.label).toBe("Pasal 16B");
+    expect(childArticle?.labelSource).toBe("normalized");
+    expect(childArticle?.id).toContain("pasal-168");
+    expect(parser.issues.some((msg) => msg.includes("Pasal 168") && msg.includes("Pasal 16B"))).toBe(true);
+  });
 });

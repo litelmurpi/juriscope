@@ -63,3 +63,23 @@ export async function resolveArticlePair(ref: string, beforeRef?: string) {
   });
   return { after, before, sources: [...(before ? [source(before, "before")] : []), source(after, "after")] };
 }
+
+export async function resolveArticleDiffContext(
+  ref: string,
+  beforeRef?: string,
+  diffStatus?: "modified" | "added" | "deleted",
+) {
+  if (diffStatus === "deleted") {
+    const deletedBefore = await resolveOfficialArticle(beforeRef ?? ref);
+    if (deletedBefore instanceof Response) return deletedBefore;
+    const source: GroundingSource = {
+      unitId: deletedBefore.ref,
+      label: deletedBefore.label,
+      href: deletedBefore.href,
+      side: "before",
+      text: deletedBefore.text,
+    };
+    return { after: null, before: deletedBefore, sources: [source] };
+  }
+  return resolveArticlePair(ref, beforeRef);
+}

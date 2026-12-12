@@ -37,6 +37,9 @@ export interface OfficialDiffUnit {
   removedLines: number;
   lines: OfficialDiffLine[];
   riskFlags: RiskFlag[];
+  identityCorrected?: boolean;
+  labelSource?: "raw" | "normalized";
+  partialWarning?: string | null;
 }
 
 export interface OfficialVersionDiffResult {
@@ -65,6 +68,14 @@ interface ExtractedArticleEntry {
   logicalLines: string[];
   plainText: string;
   insideAttachment: boolean;
+  identityCorrected?: boolean;
+  labelSource?: "raw" | "normalized";
+  partialWarning?: string | null;
+}
+
+interface ConsolidatedArticleEntry extends ExtractedArticleEntry {
+  sourceFrbr: string;
+  amendmentInstruction: string | null;
 }
 
 interface ExtractedAmendmentItem {
@@ -77,10 +88,76 @@ interface ExtractedAmendmentItem {
 const NEW_LOGICAL_LINE_RE =
   /^(?:\(\d+[a-z]?\)\s|[a-z]{1,2}\.\s|\d{1,3}[a-z]?\.\s|[-•]\s|Pasal\s|BAB\s|Bagian\s|Paragraf\s)/i;
 const ABBREV_END_RE = /\b(?:No|a\.l|dkk|dsb|dst|ayat|Pasal|Huruf|s\.d|UU|PP)\.$/i;
-const DELETED_PASAL_INSTRUCTION_RE =
-  /\b(?:Ketentuan\s+)?Pasal\s+(\d{1,4}(?:\s*[A-Za-z])?)\s+dihapus\b/gi;
 const AMENDMENT_PAIR_MAX_CELLS = 90_000;
 const SEGMENT_GAP_MAX_LINES = 60;
+
+function isOcrGlyphSimilar(ocrNumber: string, officialNumber: string): boolean {
+  const a = ocrNumber.trim().toUpperCase();
+  const b = officialNumber.trim().toUpperCase();
+  if (!a || !b || a === b || a.length !== b.length) return false;
+  const pairs = new Set([
+    "8:B", "B:8",
+    "5:S", "S:5",
+    "0:O", "O:0",
+    "0:D", "D:0",
+    "0:Q", "Q:0",
+    "1:I", "I:1",
+    "1:L", "L:1",
+    "2:Z", "Z:2",
+    "6:G", "G:6",
+  ]);
+  let diffCount = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) continue;
+    if (!pairs.has(`${a[i]}:${b[i]}`)) return false;
+    diffCount++;
+  }
+  return diffCount > 0;
+}
+
+function extractInstructionTargetArticle(instruction: string): string | null {
+  const clean = instruction.replace(/\s+/g, " ").trim();
+  const yakniMatch = /\byakni\s+Pasal\s+(\d+[A-Za-z]?)\b/i.exec(clean);
+  if (yakniMatch) return normalizeArticleNumberKey(yakniMatch[1]);
+  const ketentuanMatch = /\bKetentuan\s+Pasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah|disisipkan)\b/i.exec(clean);
+  if (ketentuanMatch) return normalizeArticleNumberKey(ketentuanMatch[1]);
+  const directMatch = /\bPasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah)\b/i.exec(clean);
+  if (directMatch) return normalizeArticleNumberKey(directMatch[1]);
+  return null;
+}
+
+export function extractDeletedPasalKeysFromInstruction(instruction: string): string[] {
+  if (!instruction || !/\bdihapus\b/i.test(instruction)) return [];
+  const clauses = instruction.split(/[.;:]+/);
+  const deletedKeys: string[] = [];
+  const seen = new Set<string>();
+  const listDeleteRe =
+    /\b(?:Ketentuan\s+)?((?:Pasal\s+\d{1,4}(?:\s*[A-Za-z])?(?:\s*(?:,|dan)\s*Pasal\s+\d{1,4}(?:\s*[A-Za-z])?)*))\s+dihapus\b/gi;
+
+  for (const rawClause of clauses) {
+    const clause = rawClause.replace(/\s+/g, " ").trim();
+    if (!clause || !/\bdihapus\b/i.test(clause)) continue;
+    if (/\btetap\b/i.test(clause) || /\bpenjelasan\b/i.test(clause)) continue;
+
+    listDeleteRe.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = listDeleteRe.exec(clause)) !== null) {
+      const prefix = clause.slice(0, match.index);
+      if (/\b(?:ayat\s*\([^)]+\)|huruf\s+[a-z0-9]+|angka\s+\d+|penjelasan)\s*$/i.test(prefix)) {
+        continue;
+      }
+      const pasalMatches = match[1].matchAll(/\bPasal\s+(\d{1,4}(?:\s*[A-Za-z])?)\b/gi);
+      for (const pMatch of pasalMatches) {
+        const key = normalizeArticleNumberKey(pMatch[1]);
+        if (!seen.has(key)) {
+          seen.add(key);
+          deletedKeys.push(key);
+        }
+      }
+    }
+  }
+  return deletedKeys;
+}
 
 export function normalizeArticleNumberKey(raw: string): string {
   return raw.replace(/^Pasal\s+/i, "").replace(/\s+/g, "").toUpperCase();
@@ -236,6 +313,16 @@ function collectAmendmentItems(doc: OfficialDocument): ExtractedAmendmentItem[] 
           .replace(/([A-Za-z0-9])-\s+([a-z])/g, "$1-$2");
         const articles: ExtractedArticleEntry[] = [];
         walkArticlesInsideItem(node.children, null, articles);
+        const instructionTarget = extractInstructionTargetArticle(instruction);
+        if (instructionTarget && articles.length === 1) {
+          const entry = articles[0]!;
+          if (entry.key !== instructionTarget && isOcrGlyphSimilar(entry.key, instructionTarget)) {
+            entry.number = instructionTarget;
+            entry.key = instructionTarget;
+            entry.identityCorrected = true;
+            entry.labelSource = "normalized";
+          }
+        }
         items.push({
           id: node.id.toLowerCase(),
           label: node.label,
@@ -431,13 +518,6 @@ export function buildLineDiff(oldLines: string[], newLines: string[]): {
     const adds = addIndices.map((nIdx) => newLines[nIdx]!);
     const pairs = pairGapLines(dels, adds);
 
-    const pairedDelToAdd = new Map<number, number>();
-    const pairedAddToDel = new Map<number, number>();
-    for (const [dPos, aPos] of pairs) {
-      pairedDelToAdd.set(dPos, aPos);
-      pairedAddToDel.set(aPos, dPos);
-    }
-
     const delSegmentMap = new Map<number, OfficialInlineSegment[]>();
     const addSegmentMap = new Map<number, OfficialInlineSegment[]>();
     for (const [dPos, aPos] of pairs) {
@@ -489,6 +569,9 @@ function makeDiffUnit(params: {
   amendmentInstruction: string | null;
   oldLines: string[];
   newLines: string[];
+  identityCorrected?: boolean;
+  labelSource?: "raw" | "normalized";
+  partialWarning?: string | null;
 }): OfficialDiffUnit {
   const oldText = params.oldLines.join("\n");
   const newText = params.newLines.join("\n");
@@ -512,19 +595,289 @@ function makeDiffUnit(params: {
     removedLines,
     lines,
     riskFlags,
+    ...(params.identityCorrected ? { identityCorrected: true } : {}),
+    ...(params.labelSource ? { labelSource: params.labelSource } : {}),
+    ...(params.partialWarning ? { partialWarning: params.partialWarning } : {}),
   };
+}
+
+export interface OfficialDiffOptions {
+  comparisonStrategy?: "auto" | "amendment" | "consolidated";
+  invertResult?: boolean;
+}
+
+function summarizeUnits(units: OfficialDiffUnit[], unchangedCount: number) {
+  let modifiedCount = 0;
+  let addedCount = 0;
+  let deletedCount = 0;
+  let addedLines = 0;
+  let removedLines = 0;
+  let riskyUnitCount = 0;
+  let totalRiskFlags = 0;
+
+  for (const unit of units) {
+    if (unit.status === "modified") modifiedCount++;
+    else if (unit.status === "added") addedCount++;
+    else deletedCount++;
+
+    addedLines += unit.addedLines;
+    removedLines += unit.removedLines;
+    if (unit.riskFlags.length > 0) {
+      riskyUnitCount++;
+      totalRiskFlags += unit.riskFlags.length;
+    }
+  }
+
+  return {
+    modifiedCount,
+    addedCount,
+    deletedCount,
+    unchangedCount,
+    addedLines,
+    removedLines,
+    riskyUnitCount,
+    totalRiskFlags,
+  };
+}
+
+export function buildConsolidatedSnapshot(
+  docs: OfficialDocument[],
+): Map<string, ConsolidatedArticleEntry> {
+  const snapshot = new Map<string, ConsolidatedArticleEntry>();
+  if (docs.length === 0) return snapshot;
+
+  const baseDoc = docs[0]!;
+  const baseFrbr = baseDoc.frbr.replace(/^\//, "").toLowerCase();
+  const baseArticles = collectSubstantiveArticles(baseDoc);
+  for (const art of baseArticles) {
+    const existing = snapshot.get(art.key);
+    if (!existing || (existing.insideAttachment && !art.insideAttachment)) {
+      snapshot.set(art.key, {
+        ...art,
+        sourceFrbr: baseFrbr,
+        amendmentInstruction: null,
+      });
+    }
+  }
+
+  for (let i = 1; i < docs.length; i++) {
+    const stageDoc = docs[i]!;
+    const stageFrbr = stageDoc.frbr.replace(/^\//, "").toLowerCase();
+    if (hasAmendmentItems(stageDoc)) {
+      const items = collectAmendmentItems(stageDoc);
+      for (const item of items) {
+        const emittedKeys = new Set<string>();
+        for (const art of item.articles) {
+          emittedKeys.add(art.key);
+          snapshot.set(art.key, {
+            ...art,
+            sourceFrbr: stageFrbr,
+            amendmentInstruction: item.instruction || null,
+          });
+        }
+        for (const deletedKey of extractDeletedPasalKeysFromInstruction(item.instruction)) {
+          if (!emittedKeys.has(deletedKey)) {
+            snapshot.delete(deletedKey);
+          }
+        }
+      }
+    } else {
+      const stageArticles = collectSubstantiveArticles(stageDoc);
+      snapshot.clear();
+      for (const art of stageArticles) {
+        const existing = snapshot.get(art.key);
+        if (!existing || (existing.insideAttachment && !art.insideAttachment)) {
+          snapshot.set(art.key, {
+            ...art,
+            sourceFrbr: stageFrbr,
+            amendmentInstruction: null,
+          });
+        }
+      }
+    }
+  }
+
+  return snapshot;
+}
+
+export function invertOfficialDiffResult(
+  result: OfficialVersionDiffResult,
+): OfficialVersionDiffResult {
+  const invertedUnits: OfficialDiffUnit[] = result.units.map((unit) => {
+    const invertedStatus: OfficialDiffStatus =
+      unit.status === "added"
+        ? "deleted"
+        : unit.status === "deleted"
+          ? "added"
+          : "modified";
+
+    const invertedLines: OfficialDiffLine[] = unit.lines.map((line) => ({
+      type: line.type === "add" ? "del" : line.type === "del" ? "add" : "context",
+      oldLineNumber: line.newLineNumber,
+      newLineNumber: line.oldLineNumber,
+      segments: line.segments.map((seg) => ({
+        type: seg.type === "add" ? "del" : seg.type === "del" ? "add" : "equal",
+        text: seg.text,
+      })),
+      text: line.text,
+    }));
+
+    const oldText = unit.newText;
+    const newText = unit.oldText;
+
+    return {
+      ...unit,
+      status: invertedStatus,
+      beforeRef: unit.afterRef,
+      afterRef: unit.beforeRef,
+      beforePage: unit.afterPage,
+      afterPage: unit.beforePage,
+      oldText,
+      newText,
+      addedLines: unit.removedLines,
+      removedLines: unit.addedLines,
+      lines: invertedLines,
+      riskFlags: scanArticleRisks(oldText, newText),
+    };
+  });
+
+  return {
+    beforeFrbr: result.afterFrbr,
+    afterFrbr: result.beforeFrbr,
+    comparisonMode: result.comparisonMode,
+    summary: summarizeUnits(invertedUnits, result.summary.unchangedCount),
+    units: invertedUnits,
+  };
+}
+
+export function diffOfficialDocumentChain(params: {
+  beforeFrbr: string;
+  afterFrbr: string;
+  beforeChainDocs: OfficialDocument[];
+  afterChainDocs: OfficialDocument[];
+  comparisonStrategy?: "amendment" | "consolidated";
+  invertResult?: boolean;
+}): OfficialVersionDiffResult {
+  const beforeFrbr = params.beforeFrbr.replace(/^\//, "").toLowerCase();
+  const afterFrbr = params.afterFrbr.replace(/^\//, "").toLowerCase();
+
+  const beforeSnapshot = buildConsolidatedSnapshot(params.beforeChainDocs);
+  const afterSnapshot = buildConsolidatedSnapshot(params.afterChainDocs);
+
+  const units: OfficialDiffUnit[] = [];
+  const usedIds = new Set<string>();
+  const allocateUnitId = (base: string) => {
+    let candidate = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+    let idx = 2;
+    while (usedIds.has(candidate)) {
+      candidate = `${base}-${idx++}`.toLowerCase();
+    }
+    usedIds.add(candidate);
+    return candidate;
+  };
+
+  let unchangedCount = 0;
+  const matchedBeforeKeys = new Set<string>();
+
+  for (const [key, afterArt] of afterSnapshot) {
+    const beforeArt = beforeSnapshot.get(key);
+    if (beforeArt) {
+      matchedBeforeKeys.add(key);
+      if (beforeArt.plainText === afterArt.plainText) {
+        unchangedCount++;
+        continue;
+      }
+      units.push(
+        makeDiffUnit({
+          id: allocateUnitId(`pasal-${afterArt.key.toLowerCase()}`),
+          articleNumber: afterArt.number,
+          label: formatArticleLabel(afterArt.number),
+          chapter: afterArt.chapter ?? beforeArt.chapter,
+          status: "modified",
+          beforeRef: `${beforeArt.sourceFrbr}#${beforeArt.anchor}`,
+          afterRef: `${afterArt.sourceFrbr}#${afterArt.anchor}`,
+          beforePage: beforeArt.page,
+          afterPage: afterArt.page,
+          amendmentInstruction: afterArt.amendmentInstruction,
+          oldLines: beforeArt.logicalLines,
+          newLines: afterArt.logicalLines,
+          identityCorrected: afterArt.identityCorrected,
+          labelSource: afterArt.labelSource,
+          partialWarning: afterArt.partialWarning,
+        }),
+      );
+    } else {
+      units.push(
+        makeDiffUnit({
+          id: allocateUnitId(`pasal-${afterArt.key.toLowerCase()}`),
+          articleNumber: afterArt.number,
+          label: formatArticleLabel(afterArt.number),
+          chapter: afterArt.chapter,
+          status: "added",
+          beforeRef: null,
+          afterRef: `${afterArt.sourceFrbr}#${afterArt.anchor}`,
+          beforePage: null,
+          afterPage: afterArt.page,
+          amendmentInstruction: afterArt.amendmentInstruction,
+          oldLines: [],
+          newLines: afterArt.logicalLines,
+          identityCorrected: afterArt.identityCorrected,
+          labelSource: afterArt.labelSource,
+          partialWarning: afterArt.partialWarning,
+        }),
+      );
+    }
+  }
+
+  for (const [key, beforeArt] of beforeSnapshot) {
+    if (!matchedBeforeKeys.has(key)) {
+      units.push(
+        makeDiffUnit({
+          id: allocateUnitId(`pasal-${beforeArt.key.toLowerCase()}`),
+          articleNumber: beforeArt.number,
+          label: formatArticleLabel(beforeArt.number),
+          chapter: beforeArt.chapter,
+          status: "deleted",
+          beforeRef: `${beforeArt.sourceFrbr}#${beforeArt.anchor}`,
+          afterRef: null,
+          beforePage: beforeArt.page,
+          afterPage: null,
+          amendmentInstruction: beforeArt.amendmentInstruction,
+          oldLines: beforeArt.logicalLines,
+          newLines: [],
+        }),
+      );
+    }
+  }
+
+  const result: OfficialVersionDiffResult = {
+    beforeFrbr,
+    afterFrbr,
+    comparisonMode: params.comparisonStrategy ?? "amendment",
+    summary: summarizeUnits(units, unchangedCount),
+    units,
+  };
+
+  return params.invertResult ? invertOfficialDiffResult(result) : result;
 }
 
 export function diffOfficialDocuments(
   beforeDoc: OfficialDocument,
   afterDoc: OfficialDocument,
+  options: OfficialDiffOptions = {},
 ): OfficialVersionDiffResult {
   const beforeFrbr = beforeDoc.frbr.replace(/^\//, "").toLowerCase();
   const afterFrbr = afterDoc.frbr.replace(/^\//, "").toLowerCase();
 
   const beforeArticles = collectSubstantiveArticles(beforeDoc);
   const beforeByKey = buildBeforeLookup(beforeArticles);
-  const amendmentMode = hasAmendmentItems(afterDoc);
+  const strategy = options.comparisonStrategy ?? "auto";
+  const amendmentMode =
+    strategy === "amendment"
+      ? true
+      : strategy === "consolidated"
+        ? false
+        : hasAmendmentItems(afterDoc);
 
   const units: OfficialDiffUnit[] = [];
   const usedIds = new Set<string>();
@@ -545,84 +898,80 @@ export function diffOfficialDocuments(
     const touchedBeforeKeys = new Set<string>();
 
     for (const item of amendmentItems) {
-      if (item.articles.length > 0) {
-        for (const afterArt of item.articles) {
-          const beforeArt = beforeByKey.get(afterArt.key);
-          if (beforeArt) {
-            touchedBeforeKeys.add(beforeArt.key);
-            if (beforeArt.plainText === afterArt.plainText) {
-              unchangedCount++;
-              continue;
-            }
-            units.push(
-              makeDiffUnit({
-                id: allocateUnitId(`pasal-${afterArt.key.toLowerCase()}`),
-                articleNumber: afterArt.number,
-                label: formatArticleLabel(afterArt.number),
-                chapter: afterArt.chapter ?? beforeArt.chapter,
-                status: "modified",
-                beforeRef: `${beforeFrbr}#${beforeArt.anchor}`,
-                afterRef: `${afterFrbr}#${afterArt.anchor}`,
-                beforePage: beforeArt.page,
-                afterPage: afterArt.page,
-                amendmentInstruction: item.instruction || null,
-                oldLines: beforeArt.logicalLines,
-                newLines: afterArt.logicalLines,
-              }),
-            );
-          } else {
-            units.push(
-              makeDiffUnit({
-                id: allocateUnitId(`pasal-${afterArt.key.toLowerCase()}`),
-                articleNumber: afterArt.number,
-                label: formatArticleLabel(afterArt.number),
-                chapter: afterArt.chapter,
-                status: "added",
-                beforeRef: null,
-                afterRef: `${afterFrbr}#${afterArt.anchor}`,
-                beforePage: null,
-                afterPage: afterArt.page,
-                amendmentInstruction: item.instruction || null,
-                oldLines: [],
-                newLines: afterArt.logicalLines,
-              }),
-            );
+      const itemArticleKeys = new Set<string>();
+      for (const afterArt of item.articles) {
+        itemArticleKeys.add(afterArt.key);
+        const beforeArt = beforeByKey.get(afterArt.key);
+        if (beforeArt) {
+          touchedBeforeKeys.add(beforeArt.key);
+          if (beforeArt.plainText === afterArt.plainText) {
+            unchangedCount++;
+            continue;
           }
+          units.push(
+            makeDiffUnit({
+              id: allocateUnitId(`pasal-${afterArt.key.toLowerCase()}`),
+              articleNumber: afterArt.number,
+              label: formatArticleLabel(afterArt.number),
+              chapter: afterArt.chapter ?? beforeArt.chapter,
+              status: "modified",
+              beforeRef: `${beforeFrbr}#${beforeArt.anchor}`,
+              afterRef: `${afterFrbr}#${afterArt.anchor}`,
+              beforePage: beforeArt.page,
+              afterPage: afterArt.page,
+              amendmentInstruction: item.instruction || null,
+              oldLines: beforeArt.logicalLines,
+              newLines: afterArt.logicalLines,
+              identityCorrected: afterArt.identityCorrected,
+              labelSource: afterArt.labelSource,
+              partialWarning: afterArt.partialWarning,
+            }),
+          );
+        } else {
+          units.push(
+            makeDiffUnit({
+              id: allocateUnitId(`pasal-${afterArt.key.toLowerCase()}`),
+              articleNumber: afterArt.number,
+              label: formatArticleLabel(afterArt.number),
+              chapter: afterArt.chapter,
+              status: "added",
+              beforeRef: null,
+              afterRef: `${afterFrbr}#${afterArt.anchor}`,
+              beforePage: null,
+              afterPage: afterArt.page,
+              amendmentInstruction: item.instruction || null,
+              oldLines: [],
+              newLines: afterArt.logicalLines,
+              identityCorrected: afterArt.identityCorrected,
+              labelSource: afterArt.labelSource,
+              partialWarning: afterArt.partialWarning,
+            }),
+          );
         }
-        continue;
       }
 
-      // Check deletion instructions when amendment-item has no nested article nodes
-      if (
-        /\bdihapus\b/i.test(item.instruction) &&
-        !/\btetap\b/i.test(item.instruction) &&
-        !/\bpenjelasan\b/i.test(item.instruction)
-      ) {
-        DELETED_PASAL_INSTRUCTION_RE.lastIndex = 0;
-        let match: RegExpExecArray | null;
-        while ((match = DELETED_PASAL_INSTRUCTION_RE.exec(item.instruction)) !== null) {
-          const deletedKey = normalizeArticleNumberKey(match[1]);
-          if (touchedBeforeKeys.has(deletedKey)) continue;
-          const beforeArt = beforeByKey.get(deletedKey);
-          if (beforeArt) {
-            touchedBeforeKeys.add(deletedKey);
-            units.push(
-              makeDiffUnit({
-                id: allocateUnitId(`pasal-${beforeArt.key.toLowerCase()}`),
-                articleNumber: beforeArt.number,
-                label: formatArticleLabel(beforeArt.number),
-                chapter: beforeArt.chapter,
-                status: "deleted",
-                beforeRef: `${beforeFrbr}#${beforeArt.anchor}`,
-                afterRef: null,
-                beforePage: beforeArt.page,
-                afterPage: null,
-                amendmentInstruction: item.instruction,
-                oldLines: beforeArt.logicalLines,
-                newLines: [],
-              }),
-            );
-          }
+      // Check clause-based deletion instructions even when amendment-item also has article nodes
+      for (const deletedKey of extractDeletedPasalKeysFromInstruction(item.instruction)) {
+        if (itemArticleKeys.has(deletedKey) || touchedBeforeKeys.has(deletedKey)) continue;
+        const beforeArt = beforeByKey.get(deletedKey);
+        if (beforeArt) {
+          touchedBeforeKeys.add(deletedKey);
+          units.push(
+            makeDiffUnit({
+              id: allocateUnitId(`pasal-${beforeArt.key.toLowerCase()}`),
+              articleNumber: beforeArt.number,
+              label: formatArticleLabel(beforeArt.number),
+              chapter: beforeArt.chapter,
+              status: "deleted",
+              beforeRef: `${beforeFrbr}#${beforeArt.anchor}`,
+              afterRef: null,
+              beforePage: beforeArt.page,
+              afterPage: null,
+              amendmentInstruction: item.instruction,
+              oldLines: beforeArt.logicalLines,
+              newLines: [],
+            }),
+          );
         }
       }
     }
@@ -707,41 +1056,13 @@ export function diffOfficialDocuments(
     }
   }
 
-  let modifiedCount = 0;
-  let addedCount = 0;
-  let deletedCount = 0;
-  let addedLines = 0;
-  let removedLines = 0;
-  let riskyUnitCount = 0;
-  let totalRiskFlags = 0;
-
-  for (const unit of units) {
-    if (unit.status === "modified") modifiedCount++;
-    else if (unit.status === "added") addedCount++;
-    else deletedCount++;
-
-    addedLines += unit.addedLines;
-    removedLines += unit.removedLines;
-    if (unit.riskFlags.length > 0) {
-      riskyUnitCount++;
-      totalRiskFlags += unit.riskFlags.length;
-    }
-  }
-
-  return {
+  const result: OfficialVersionDiffResult = {
     beforeFrbr,
     afterFrbr,
     comparisonMode: amendmentMode ? "amendment" : "consolidated",
-    summary: {
-      modifiedCount,
-      addedCount,
-      deletedCount,
-      unchangedCount,
-      addedLines,
-      removedLines,
-      riskyUnitCount,
-      totalRiskFlags,
-    },
+    summary: summarizeUnits(units, unchangedCount),
     units,
   };
+
+  return options.invertResult ? invertOfficialDiffResult(result) : result;
 }

@@ -3,17 +3,23 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 
-type PdfProps = { className?: string } & (
+type PdfProps = { className?: string; diffStatus?: "modified" | "added" | "deleted" } & (
   | { targets: readonly string[]; before?: string; comparisonId?: never }
   | { comparisonId: string; targets?: never; before?: never }
 );
-type FactCardProps = { articleRef: string; before?: string; className?: string };
+type FactCardProps = {
+  articleRef: string;
+  before?: string;
+  diffStatus?: "modified" | "added" | "deleted";
+  className?: string;
+};
 
-export function RdpuPdfButton({ targets, before, comparisonId, className }: PdfProps) {
+export function RdpuPdfButton({ targets, before, comparisonId, diffStatus, className }: PdfProps) {
   const query = new URLSearchParams();
   if (comparisonId !== undefined) query.set("comparisonId", comparisonId);
   for (const target of targets ?? []) query.append("target", target);
   if (before !== undefined) query.set("before", before);
+  if (diffStatus !== undefined) query.set("diffStatus", diffStatus);
 
   return (
     <DownloadButton
@@ -25,9 +31,10 @@ export function RdpuPdfButton({ targets, before, comparisonId, className }: PdfP
   );
 }
 
-export function FactCardPngButton({ articleRef, before, className }: FactCardProps) {
+export function FactCardPngButton({ articleRef, before, diffStatus, className }: FactCardProps) {
   const query = new URLSearchParams({ ref: articleRef });
   if (before !== undefined) query.set("before", before);
+  if (diffStatus !== undefined) query.set("diffStatus", diffStatus);
 
   return (
     <DownloadButton

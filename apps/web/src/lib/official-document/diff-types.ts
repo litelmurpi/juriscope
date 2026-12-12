@@ -27,6 +27,7 @@ export interface OfficialDiffWorkSummary {
 }
 
 export type OfficialDiffStatus = "modified" | "added" | "deleted";
+export type OfficialDiffChainStatus = "complete" | "incomplete" | "single";
 
 export interface OfficialDiffInlineSegment {
   type: "equal" | "del" | "add";
@@ -58,6 +59,9 @@ export interface OfficialDiffUnitPayload {
   removedLines: number;
   lines: OfficialDiffLineRow[];
   riskFlags: RiskFlag[];
+  identityCorrected?: boolean;
+  labelSource?: "raw" | "normalized";
+  partialWarning?: string | null;
 }
 
 export interface OfficialDiffSummaryStats {
@@ -81,6 +85,9 @@ export type OfficialDiffApiResponse =
       state: "ready";
       mode: "auto" | "manual";
       pairingReason: string;
+      chainStatus?: OfficialDiffChainStatus;
+      chainWarning?: string | null;
+      chainFrbrs?: string[];
       candidates: OfficialDiffVersionCandidate[];
       beforeFrbr: string;
       afterFrbr: string;
@@ -89,11 +96,16 @@ export type OfficialDiffApiResponse =
       comparisonMode: "amendment" | "consolidated";
       summary: OfficialDiffSummaryStats;
       units: OfficialDiffUnitPayload[];
+      truncated?: boolean;
+      totalUnitsCount?: number;
+      truncationNotice?: string | null;
     }
   | {
       state: "unpaired";
-      reason: "no_amendment_found" | "metadata_unavailable";
+      reason: "no_amendment_found" | "metadata_unavailable" | "metadata_busy" | "metadata_offline";
       pairingReason: string;
+      chainStatus?: OfficialDiffChainStatus;
+      chainWarning?: string | null;
       currentFrbr: string;
       currentWork: OfficialDiffWorkSummary | null;
       candidates: OfficialDiffVersionCandidate[];

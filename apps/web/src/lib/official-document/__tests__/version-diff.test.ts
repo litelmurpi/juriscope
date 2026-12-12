@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import uu2008Raw from "../__fixtures__/uu-2008-11.json";
 import uu2016Raw from "../__fixtures__/uu-2016-19.json";
 import type { OfficialDocument, OfficialNode } from "../types";
-import { diffOfficialDocuments } from "../version-diff";
+import {
+  diffOfficialDocumentChain,
+  diffOfficialDocuments,
+  extractDeletedPasalKeysFromInstruction,
+} from "../version-diff";
 
 const uu2008Doc = uu2008Raw as OfficialDocument;
 const uu2016Doc = uu2016Raw as OfficialDocument;
@@ -151,5 +155,143 @@ describe("diffOfficialDocuments", () => {
     expect(result.comparisonMode).toBe("consolidated");
     expect(result.units).toHaveLength(0);
     expect(result.summary.unchangedCount).toBe(54);
+  });
+
+  it("handles multi-stage amendment snapshots (V0 -> V2 and V1 -> V2) accurately", () => {
+    const v0 = makeDoc("akn/id/act/uu/2008/11", [
+      makeArticleNode("pasal-5", "5", ["(1) Informasi Elektronik sah secara hukum."]),
+      makeArticleNode("pasal-26", "26", ["(1) Penggunaan data pribadi harus dengan persetujuan."]),
+      makeArticleNode("pasal-27", "27", ["(1) Larangan awal versi 2008."]),
+    ]);
+    const v1 = makeDoc("akn/id/act/uu/2016/19", [
+      {
+        id: "pasal-i",
+        kind: "article",
+        label: "Pasal I",
+        heading: null,
+        lines: [{ text: "Pasal I", align: "center", page: 1, indent: 0 }],
+        pageStart: 1,
+        pageEnd: 1,
+        children: [
+          {
+            id: "pasal-i-angka-1",
+            kind: "amendment-item",
+            label: "Angka 1",
+            heading: null,
+            lines: [{ text: "1. Ketentuan Pasal 26 diubah sehingga berbunyi sebagai berikut:", align: "left", page: 1, indent: 0 }],
+            pageStart: 1,
+            pageEnd: 1,
+            children: [makeArticleNode("pasal-i-angka-1-pasal-26", "26", ["(1) Penggunaan data pribadi wajib persetujuan; hak menghapus."])],
+          },
+        ],
+      },
+    ]);
+    const v2 = makeDoc("akn/id/act/uu/2024/1", [
+      {
+        id: "pasal-i",
+        kind: "article",
+        label: "Pasal I",
+        heading: null,
+        lines: [{ text: "Pasal I", align: "center", page: 1, indent: 0 }],
+        pageStart: 1,
+        pageEnd: 1,
+        children: [
+          {
+            id: "pasal-i-angka-1",
+            kind: "amendment-item",
+            label: "Angka 1",
+            heading: null,
+            lines: [{ text: "1. Ketentuan Pasal 27 diubah sehingga berbunyi sebagai berikut:", align: "left", page: 1, indent: 0 }],
+            pageStart: 1,
+            pageEnd: 1,
+            children: [makeArticleNode("pasal-i-angka-1-pasal-27", "27", ["(1) Larangan terbaru versi 2024."])],
+          },
+        ],
+      },
+    ]);
+
+    const v0ToV2 = diffOfficialDocumentChain({
+      beforeFrbr: "akn/id/act/uu/2008/11",
+      afterFrbr: "akn/id/act/uu/2024/1",
+      beforeChainDocs: [v0],
+      afterChainDocs: [v0, v1, v2],
+    });
+    expect(v0ToV2.summary.unchangedCount).toBe(1); // Pasal 5 untouched
+    expect(v0ToV2.summary.modifiedCount).toBe(2); // Pasal 26 (from V1) and Pasal 27 (from V2)
+    expect(v0ToV2.units.find((u) => u.articleNumber === "26")?.afterRef).toBe(
+      "akn/id/act/uu/2016/19#pasal-i-angka-1-pasal-26",
+    );
+
+    const v1ToV2 = diffOfficialDocumentChain({
+      beforeFrbr: "akn/id/act/uu/2016/19",
+      afterFrbr: "akn/id/act/uu/2024/1",
+      beforeChainDocs: [v0, v1],
+      afterChainDocs: [v0, v1, v2],
+    });
+    expect(v1ToV2.summary.modifiedCount).toBe(1);
+    expect(v1ToV2.summary.unchangedCount).toBe(2); // Pasal 5 and Pasal 26
+    expect(v1ToV2.units[0]?.articleNumber).toBe("27");
+  });
+
+  it("inverts canonical direction deterministically (UU 19/2016 -> UU 11/2008)", () => {
+    const inverted = diffOfficialDocuments(uu2008Doc, uu2016Doc, {
+      comparisonStrategy: "amendment",
+      invertResult: true,
+    });
+    expect(inverted.beforeFrbr).toBe("akn/id/act/uu/2016/19");
+    expect(inverted.afterFrbr).toBe("akn/id/act/uu/2008/11");
+    expect(inverted.summary.modifiedCount).toBe(6);
+    expect(inverted.summary.addedCount).toBe(0);
+    expect(inverted.summary.deletedCount).toBe(2);
+    expect(inverted.summary.unchangedCount).toBe(48);
+  });
+
+  it("reconciles OCR glyph errors in amendment-item child articles (Pasal 168 -> Pasal 16B)", () => {
+    const beforeDoc = makeDoc("akn/id/act/uu/2008/11", [
+      makeArticleNode("pasal-1", "1", ["(1) Ketentuan umum."]),
+    ]);
+    const afterDoc = makeDoc("akn/id/act/uu/2024/1", [
+      {
+        id: "pasal-i",
+        kind: "article",
+        label: "Pasal I",
+        heading: null,
+        lines: [{ text: "Pasal I", align: "center", page: 1, indent: 0 }],
+        pageStart: 1,
+        pageEnd: 1,
+        children: [
+          {
+            id: "pasal-i-angka-1",
+            kind: "amendment-item",
+            label: "Angka 1",
+            heading: null,
+            lines: [
+              {
+                text: "1. Di antara Pasal 16A dan Pasal 17 disisipkan 1 (satu) pasal, yakni Pasal 16B sehingga berbunyi sebagai berikut:",
+                align: "left",
+                page: 1,
+                indent: 0,
+              },
+            ],
+            pageStart: 1,
+            pageEnd: 1,
+            children: [makeArticleNode("pasal-i-angka-1-pasal-168", "168", ["(1) Perlindungan anak."])],
+          },
+        ],
+      },
+    ]);
+
+    const result = diffOfficialDocuments(beforeDoc, afterDoc);
+    expect(result.units[0]?.articleNumber).toBe("16B");
+    expect(result.units[0]?.label).toBe("Pasal 16B");
+    expect(result.units[0]?.identityCorrected).toBe(true);
+    expect(result.units[0]?.labelSource).toBe("normalized");
+    expect(result.units[0]?.afterRef).toBe("akn/id/act/uu/2024/1#pasal-i-angka-1-pasal-168");
+  });
+
+  it("extracts multi-article deletions and ignores ayat/penjelasan deletions", () => {
+    expect(extractDeletedPasalKeysFromInstruction("Pasal 5 dan Pasal 6 dihapus.")).toEqual(["5", "6"]);
+    expect(extractDeletedPasalKeysFromInstruction("Ketentuan ayat (1) Pasal 5 dihapus.")).toEqual([]);
+    expect(extractDeletedPasalKeysFromInstruction("Penjelasan Pasal 5 dihapus.")).toEqual([]);
   });
 });

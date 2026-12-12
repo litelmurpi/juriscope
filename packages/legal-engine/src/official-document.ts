@@ -118,7 +118,42 @@ export function createOfficialParser<Line extends LayoutLine = LayoutLine>() {
     stack = parent ? stack.slice(0, stack.indexOf(parent) + 1) : [];
   }
 
-  function append(line: Line) {
+  function isOcrGlyphSimilar(ocrNumber: string, officialNumber: string): boolean {
+  const a = ocrNumber.trim().toUpperCase();
+  const b = officialNumber.trim().toUpperCase();
+  if (!a || !b || a === b || a.length !== b.length) return false;
+  const pairs = new Set([
+    "8:B", "B:8",
+    "5:S", "S:5",
+    "0:O", "O:0",
+    "0:D", "D:0",
+    "0:Q", "Q:0",
+    "1:I", "I:1",
+    "1:L", "L:1",
+    "2:Z", "Z:2",
+    "6:G", "G:6",
+  ]);
+  let diffCount = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) continue;
+    if (!pairs.has(`${a[i]}:${b[i]}`)) return false;
+    diffCount++;
+  }
+  return diffCount > 0;
+}
+
+function extractInstructionTargetArticle(instruction: string): string | null {
+  const clean = instruction.replace(/\s+/g, " ").trim();
+  const yakniMatch = /\byakni\s+Pasal\s+(\d+[A-Za-z]?)\b/i.exec(clean);
+  if (yakniMatch) return yakniMatch[1].toUpperCase();
+  const ketentuanMatch = /\bKetentuan\s+Pasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah|disisipkan)\b/i.exec(clean);
+  if (ketentuanMatch) return ketentuanMatch[1].toUpperCase();
+  const directMatch = /\bPasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah)\b/i.exec(clean);
+  if (directMatch) return directMatch[1].toUpperCase();
+  return null;
+}
+
+function append(line: Line) {
     const current = stack.at(-1);
     if (!current) start(roots.length ? "text" : "title", roots.length ? "teks" : "judul", line);
     else if (current.children.length) start("text", current.id + "-teks", line);
@@ -264,7 +299,21 @@ export function createOfficialParser<Line extends LayoutLine = LayoutLine>() {
       } else if (article) {
         bodyStarted = true;
         through(activeParagraph ?? activePart ?? activeChapter ?? base);
-        const node = start("article", (base ? base.id + "-" : "") + "pasal-" + slug(article), line, "Pasal " + article);
+        let resolvedLabel = "Pasal " + article;
+        let normalizedFromOcr = false;
+        if (!exitCarrier && item) {
+          const instructionText = item.lines.map((itemLine) => itemLine.text.trim()).join(" ");
+          const target = extractInstructionTargetArticle(instructionText);
+          if (target && isOcrGlyphSimilar(article, target)) {
+            resolvedLabel = "Pasal " + target;
+            normalizedFromOcr = true;
+          }
+        }
+        const node = start("article", (base ? base.id + "-" : "") + "pasal-" + slug(article), line, resolvedLabel);
+        if (normalizedFromOcr) {
+          node.labelSource = "normalized";
+          issues.push(`Normalisasi nomor pasal OCR "Pasal ${article}" → "${resolvedLabel}" pada ${item?.label ?? item?.id}, hlm. ${line.page}.`);
+        }
         if (declaredCarrier) numericCarrier = node;
         if (/^\d+$/.test(article)) previousNumber = Number(article);
       } else append(line);

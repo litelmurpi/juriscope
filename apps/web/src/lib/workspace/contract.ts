@@ -270,11 +270,13 @@ export const chatMessageResponseSchema = chatAnswerMetadataSchema.extend({ messa
 export const chatDetailResponseSchema = z.object({ session: chatSessionSchema, messages: z.array(chatMessageSchema) });
 
 export const personaSchema = z.enum(["warga", "mahasiswa", "pekerja", "umkm"]);
+export const diffContextStatusSchema = z.enum(["modified", "added", "deleted"]);
 export const aiExplainRequestSchema = z.object({
   articleRef: z.union([articleRefSchema, z.string().regex(/^(?:ite|umkm|kerja)-\d+$/)]),
   beforeArticleRef: articleRefSchema.optional(),
+  diffStatus: diffContextStatusSchema.optional(),
   persona: personaSchema,
-}).strict().refine(({ articleRef, beforeArticleRef }) => !beforeArticleRef || articleRef.includes("#"));
+}).strict().refine(({ articleRef, beforeArticleRef, diffStatus }) => (!beforeArticleRef && !diffStatus) || articleRef.includes("#"));
 export const aiExplanationSchema = z.object({
   summary: z.string(),
   impact: z.string(),
@@ -300,7 +302,11 @@ export const aiPolishResponseSchema = z.object({
 
 // Repeat target for up to 10 units of one official regulation, or pass a saved comparisonId.
 export const rdpuExportQuerySchema = z.union([
-  z.object({ targets: z.array(articleRefSchema).min(1).max(10), before: articleRefSchema.optional() }).strict()
+  z.object({
+    targets: z.array(articleRefSchema).min(1).max(10),
+    before: articleRefSchema.optional(),
+    diffStatus: diffContextStatusSchema.optional(),
+  }).strict()
     .refine(({ targets, before }) => (!before || targets.length === 1)
       && new Set(targets).size === targets.length
       && new Set(targets.map((target) => target.split("#")[0])).size === 1),

@@ -285,4 +285,51 @@ describe("discoverVersionPair", () => {
     expect(pairing.afterFrbr).toBeNull();
     expect(pairing.candidates).toHaveLength(1);
   });
+
+  it("filters out Putusan MK / judicial review and marks incomplete multi-stage chains", async () => {
+    getRegulationMock.mockResolvedValueOnce({
+      state: "ready",
+      work: {
+        title: "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+        type: "uu",
+        number: "11",
+        year: 2008,
+      },
+      sourceUrl: null,
+      sourceCandidates: [],
+    });
+    searchRegulationsMock.mockResolvedValue({
+      state: "ready",
+      results: [
+        {
+          id: "akn/id/act/putusan/2023/puuxxi",
+          title: "Putusan Mahkamah Konstitusi Nomor 78/PUU-XXI/2023 tentang Perubahan atas Undang-Undang Nomor 11 Tahun 2008",
+          kind: "putusan",
+          year: 2023,
+        },
+      ],
+    });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2024/1", {
+      title: "Undang-Undang Nomor 1 Tahun 2024 tentang Perubahan Kedua Atas Undang-Undang Nomor 11 Tahun 2008",
+      type: "uu",
+      number: "1",
+      year: 2024,
+    });
+
+    expect(pairing.candidates.some((c) => c.frbr.includes("putusan"))).toBe(false);
+    expect(pairing.chainStatus).toBe("incomplete");
+    expect(pairing.chainWarning).toContain("Perubahan ke-1");
+  });
+
+  it("preserves busy vs offline metadata status when getRegulation fails", async () => {
+    getRegulationMock.mockResolvedValueOnce({
+      state: "offline",
+      reason: "rate-limited",
+    });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2024/1");
+    expect(pairing.status).toBe("unpaired");
+    expect(pairing.metadataStatus).toBe("busy");
+  });
 });

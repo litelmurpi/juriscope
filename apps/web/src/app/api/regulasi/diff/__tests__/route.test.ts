@@ -257,4 +257,67 @@ describe("GET /api/regulasi/diff", () => {
     expect(body.summary).toMatchObject({ modifiedCount: 6, addedCount: 2, deletedCount: 0 });
     expect(body.units.some((u) => u.articleNumber === "26")).toBe(true);
   });
+
+  it("returns 404 on manual before/after when a regulation is not-found without calling getOfficialDocument", async () => {
+    getRegulationMock
+      .mockResolvedValueOnce({ state: "not-found" })
+      .mockResolvedValueOnce({ state: "ready", work: { title: "UU 19/2016", type: "uu" }, sourceUrl: null, sourceCandidates: [] });
+
+    const res = await GET(
+      new Request("http://localhost/api/regulasi/diff?before=akn/id/act/uu/2099/1&after=akn/id/act/uu/2016/19"),
+    );
+    expect(res.status).toBe(404);
+    expect(getOfficialDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects beforePdf/afterPdf override that does not belong to target FRBR candidates", async () => {
+    getRegulationMock
+      .mockResolvedValueOnce({
+        state: "ready",
+        work: { title: "UU 11/2008", type: "uu", number: "11", year: 2008 },
+        sourceUrl: "https://peraturan.go.id/files/uu-11-2008.pdf",
+        sourceCandidates: ["https://peraturan.go.id/files/uu-11-2008.pdf"],
+      })
+      .mockResolvedValueOnce({
+        state: "ready",
+        work: { title: "UU 19/2016", type: "uu", number: "19", year: 2016 },
+        sourceUrl: "https://peraturan.go.id/files/uu-19-2016.pdf",
+        sourceCandidates: ["https://peraturan.go.id/files/uu-19-2016.pdf"],
+      });
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/regulasi/diff?before=akn/id/act/uu/2008/11&after=akn/id/act/uu/2016/19&afterPdf=https://peraturan.go.id/files/unrelated.pdf",
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(getOfficialDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("propagates metadata_busy when Pasal.id metadata lookup is rate-limited", async () => {
+    getRegulationMock.mockResolvedValueOnce({
+      state: "offline",
+      reason: "rate-limited",
+    });
+    discoverVersionPairMock.mockResolvedValueOnce({
+      status: "unpaired",
+      beforeFrbr: null,
+      afterFrbr: null,
+      candidates: [],
+      chainFrbrs: ["akn/id/act/uu/2016/19"],
+      chainStatus: "single",
+      chainWarning: null,
+      metadataStatus: "busy",
+      pairingReason: "Layanan metadata Pasal.id sedang sibuk (rate limit).",
+      currentWork: null,
+    });
+
+    const res = await GET(
+      new Request("http://localhost/api/regulasi/diff?discover=akn/id/act/uu/2016/19"),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { state: string; reason: string };
+    expect(body.state).toBe("unpaired");
+    expect(body.reason).toBe("metadata_busy");
+  });
 });

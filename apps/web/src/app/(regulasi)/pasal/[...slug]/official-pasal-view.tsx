@@ -1259,6 +1259,7 @@ export function OfficialPasalView({
   const resolvedInitialMode: PageMode = initialTab === "dampak" ? "perubahan" : initialMode;
   const [pageMode, setPageMode] = React.useState<PageMode>(resolvedInitialMode);
   const [diffViewMode, setDiffViewMode] = React.useState<DiffViewMode>("unified");
+  const [isNarrowViewport, setIsNarrowViewport] = React.useState(false);
   const [selectedCompareFrbr, setSelectedCompareFrbr] = React.useState<string | null>(
     () => (initialCompareFrbr ? initialCompareFrbr.replace(/^\//, "").toLowerCase() : null),
   );
@@ -1269,6 +1270,7 @@ export function OfficialPasalView({
   const [diffState, setDiffState] = React.useState<{
     status: "idle" | "loading" | "loaded" | "error";
     data: OfficialDiffApiResponse | null;
+    requestKey?: string;
     errorMessage?: string;
   }>({ status: "idle", data: null });
   const [discoveredCandidates, setDiscoveredCandidates] = React.useState<
@@ -1708,15 +1710,28 @@ export function OfficialPasalView({
     [frbrPath, router, selectedCompareFrbr],
   );
 
-  // Sync initialCompareFrbr if URL changes cleanly
+  // Auto-force Unified View on viewports < 1024px where Split View is unavailable
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const syncViewport = () => {
+      setIsNarrowViewport(mq.matches);
+      if (mq.matches) {
+        setDiffViewMode((prev) => (prev === "split" ? "unified" : prev));
+      }
+    };
+    syncViewport();
+    mq.addEventListener("change", syncViewport);
+    return () => mq.removeEventListener("change", syncViewport);
+  }, []);
+
+  // Sync initialCompareFrbr when URL changes (including when ?pembanding= is removed)
   React.useEffect(() => {
     const normalizedInitialCompare = initialCompareFrbr
       ? initialCompareFrbr.replace(/^\//, "").toLowerCase()
       : null;
-    if (normalizedInitialCompare) {
-      setSelectedCompareFrbr(normalizedInitialCompare);
-      setCustomSwapOrder(null);
-    }
+    setSelectedCompareFrbr(normalizedInitialCompare);
+    setCustomSwapOrder(null);
   }, [initialCompareFrbr]);
 
   const compareMetaMapRef = React.useRef(compareMetaMap);
@@ -1760,10 +1775,11 @@ export function OfficialPasalView({
       queryString = params.toString();
     }
 
-    setDiffState((prev) => ({
+    setDiffState({
       status: "loading",
-      data: prev.data,
-    }));
+      data: null,
+      requestKey: queryString,
+    });
 
     void (async () => {
       try {
@@ -1777,7 +1793,7 @@ export function OfficialPasalView({
         const payload = (await res.json()) as OfficialDiffApiResponse;
         if (controller.signal.aborted) return;
 
-        setDiffState({ status: "loaded", data: payload });
+        setDiffState({ status: "loaded", data: payload, requestKey: queryString });
 
         if (payload.candidates && payload.candidates.length > 0) {
           setDiscoveredCandidates(payload.candidates);
@@ -1893,9 +1909,11 @@ export function OfficialPasalView({
     };
   }, [compareSearchOpen, compareSearchQuery, frbrPath]);
 
-  const diffData = pageMode === "perubahan" ? diffState.data : null;
+  const effectiveDiffViewMode: DiffViewMode =
+    isNarrowViewport && diffViewMode === "split" ? "unified" : diffViewMode;
+  const diffData = pageMode === "perubahan" && diffState.status !== "loading" ? diffState.data : null;
   const isDiffReady = Boolean(pageMode === "perubahan" && diffData?.state === "ready");
-  const isDiffViewActive = Boolean(isDiffReady && diffViewMode !== "original");
+  const isDiffViewActive = Boolean(isDiffReady && effectiveDiffViewMode !== "original");
 
   const activeDiffUnit: OfficialDiffUnitPayload | null = React.useMemo(() => {
     if (!isDiffReady || diffData?.state !== "ready") return null;
@@ -2571,12 +2589,20 @@ export function OfficialPasalView({
     ? `${normalizedFrbr}#${discussionArticle.id.toLowerCase()}`
     : null;
 
-  const isUsingDiffSidebar = Boolean(pageMode === "perubahan" && isDiffReady && activeDiffUnit);
+  const isUsingDiffSidebar = Boolean(pageMode === "perubahan" && isDiffViewActive && activeDiffUnit);
+  const sidebarDiffStatus =
+    isUsingDiffSidebar && activeDiffUnit ? activeDiffUnit.status : undefined;
   const sidebarPrimaryRef = isUsingDiffSidebar && activeDiffUnit
-    ? (activeDiffUnit.afterRef ?? activeDiffUnit.beforeRef)
+    ? activeDiffUnit.status === "deleted"
+      ? activeDiffUnit.beforeRef
+      : (activeDiffUnit.afterRef ?? activeDiffUnit.beforeRef)
     : activeArticleRef;
   const sidebarBeforeRef =
-    isUsingDiffSidebar && activeDiffUnit && activeDiffUnit.afterRef && activeDiffUnit.beforeRef
+    isUsingDiffSidebar &&
+    activeDiffUnit &&
+    activeDiffUnit.status === "modified" &&
+    activeDiffUnit.afterRef &&
+    activeDiffUnit.beforeRef
       ? activeDiffUnit.beforeRef
       : undefined;
   const sidebarArticleLabel = isUsingDiffSidebar && activeDiffUnit
@@ -2594,7 +2620,7 @@ export function OfficialPasalView({
       (!sidebarBeforeRef || articleRefPattern.test(sidebarBeforeRef)),
   );
   const activeExplainScopeKey = sidebarPrimaryRef
-    ? `${sidebarBeforeRef ?? ""}:${sidebarPrimaryRef}`
+    ? `${sidebarDiffStatus ?? "single"}:${sidebarBeforeRef ?? ""}:${sidebarPrimaryRef}`
     : null;
   const currentExplainKey = activeExplainScopeKey
     ? `${activeExplainScopeKey}:${selectedPersona}`
@@ -2609,17 +2635,23 @@ export function OfficialPasalView({
       persona: PersonaKey,
       force = false,
     ) => {
+      const diffStatus = target.kind === "diff" ? target.unit.status : undefined;
       const ref =
         target.kind === "diff"
-          ? target.unit.afterRef ?? target.unit.beforeRef
+          ? target.unit.status === "deleted"
+            ? target.unit.beforeRef
+            : (target.unit.afterRef ?? target.unit.beforeRef)
           : `${normalizedFrbr}#${target.article.id.toLowerCase()}`;
       if (!ref) return;
       const beforeRef =
-        target.kind === "diff" && target.unit.afterRef && target.unit.beforeRef
+        target.kind === "diff" &&
+        target.unit.status === "modified" &&
+        target.unit.afterRef &&
+        target.unit.beforeRef
           ? target.unit.beforeRef
           : undefined;
 
-      const scopeKey = `${beforeRef ?? ""}:${ref}`;
+      const scopeKey = `${diffStatus ?? "single"}:${beforeRef ?? ""}:${ref}`;
       const key = `${scopeKey}:${persona}`;
       const existingController = explainControllersRef.current.get(key);
       if (existingController && !force) {
@@ -2667,6 +2699,7 @@ export function OfficialPasalView({
           body: JSON.stringify({
             articleRef: ref,
             ...(beforeRef ? { beforeArticleRef: beforeRef } : {}),
+            ...(diffStatus ? { diffStatus } : {}),
             persona,
           }),
           signal: controller.signal,
@@ -3681,8 +3714,16 @@ export function OfficialPasalView({
       >
         <h3 className={styles.cardHeading}>EKSPOR {sidebarArticleLabel.toUpperCase()}</h3>
         <div className={styles.exportActionsStack}>
-          <RdpuPdfButton targets={[sidebarPrimaryRef]} before={sidebarBeforeRef} />
-          <FactCardPngButton articleRef={sidebarPrimaryRef} before={sidebarBeforeRef} />
+          <RdpuPdfButton
+            targets={[sidebarPrimaryRef]}
+            before={sidebarBeforeRef}
+            diffStatus={sidebarDiffStatus}
+          />
+          <FactCardPngButton
+            articleRef={sidebarPrimaryRef}
+            before={sidebarBeforeRef}
+            diffStatus={sidebarDiffStatus}
+          />
         </div>
       </section>
     ) : isActiveArticleMissing ? (
@@ -3876,6 +3917,20 @@ export function OfficialPasalView({
             </div>
           </div>
 
+          {diffData.chainStatus === "incomplete" && diffData.chainWarning ? (
+            <div className={styles.diffChainWarning} role="status">
+              <span>{diffData.chainWarning}</span>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setCompareSearchOpen(true)}
+              >
+                <Search size={12} aria-hidden="true" />
+                <span>Pilih Pembanding Manual</span>
+              </button>
+            </div>
+          ) : null}
+
           {otherCandidates.length > 0 ? (
             <div className={styles.diffCandidateRow}>
               <span className={styles.diffCandidateLabel}>Rangkaian versi:</span>
@@ -4023,6 +4078,12 @@ export function OfficialPasalView({
             <span className={styles.statDel}>-{data.summary.removedLines} baris</span>
           </span>
         </div>
+
+        {data.truncated && data.truncationNotice ? (
+          <div className={styles.diffChainWarning} role="status">
+            <span>{data.truncationNotice}</span>
+          </div>
+        ) : null}
 
         {data.units.length === 0 ? (
           <div className={styles.diffEmptyBox}>
@@ -4175,128 +4236,95 @@ export function OfficialPasalView({
     const unitsToRender = filteredDiffUnits;
 
     return (
-      <div className={styles.splitSheetsGrid}>
-        <div className={styles.splitColumn}>
-          <div className={styles.splitColumnLabel}>
+      <div className={styles.splitAlignedWrap}>
+        <div className={styles.splitAlignedHeaderRow}>
+          <div className={styles.splitAlignedHeaderCell}>
             <span>Versi Lama</span>
-            <span>{data.beforeWork.shortCode}</span>
+            <span className={styles.diffVersionChip}>{data.beforeWork.shortCode}</span>
           </div>
-          <div className={styles.paperSheet}>
-            <div className={styles.paperHeader}>
-              <p className={styles.paperState}>NASKAH PEMBANDING</p>
-              <h2 className={styles.paperFormalTitle}>{data.beforeWork.title}</h2>
-              <p className={styles.paperFormalAbout}>{data.beforeWork.shortCode}</p>
-            </div>
-            <div className={styles.originalBody}>
-              {unitsToRender.map((unit) => {
-                const sideLines = unit.lines.filter((l) => l.type !== "add");
-                const isFocused = activeDiffUnit?.id === unit.id;
-                return (
-                  <div
-                    key={`old-${unit.id}`}
-                    id={`split-old-${unit.id}`}
-                    onClick={() => setActiveDiffUnitId(unit.id)}
-                    className={`${styles.originalSection} ${
-                      isFocused ? styles.hunkBlockFocused : ""
-                    }`}
-                  >
-                    <h3 className={styles.splitArticleHeading}>
-                      <span>{unit.label}</span>
-                      {unit.beforePage ? <span>(hlm. {unit.beforePage})</span> : null}
-                    </h3>
-                    {sideLines.length === 0 ? (
-                      <p className={styles.riskEmpty}>Pasal baru ditambahkan pada versi berikutnya.</p>
-                    ) : (
-                      sideLines.map((line, lIdx) => (
-                        <p
-                          key={lIdx}
-                          className={`${styles.originalParagraph} ${
-                            line.type === "del" ? styles.splitLineDel : ""
-                          }`}
-                        >
-                          {line.segments.map((seg, sIdx) =>
-                            seg.type === "del" ? (
-                              <span key={sIdx} className={styles.wordDel}>
-                                {seg.text}
-                              </span>
-                            ) : (
-                              <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
-                            ),
-                          )}
-                        </p>
-                      ))
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <footer className={styles.paperFooter}>
-              <span>Versi Lama</span>
-              <span>{data.beforeWork.shortCode}</span>
-            </footer>
+          <div className={styles.splitAlignedHeaderCell}>
+            <span>Versi Baru</span>
+            <span className={styles.diffVersionChip}>{data.afterWork.shortCode}</span>
           </div>
         </div>
 
-        <div className={styles.splitColumn}>
-          <div className={styles.splitColumnLabel}>
-            <span>Versi Baru</span>
-            <span>{data.afterWork.shortCode}</span>
-          </div>
-          <div ref={diffStreamRef} className={styles.paperSheet}>
-            <div className={styles.paperHeader}>
-              <p className={styles.paperState}>NASKAH TERKINI</p>
-              <h2 className={styles.paperFormalTitle}>{data.afterWork.title}</h2>
-              <p className={styles.paperFormalAbout}>{data.afterWork.shortCode}</p>
-            </div>
-            <div className={styles.originalBody}>
-              {unitsToRender.map((unit) => {
-                const sideLines = unit.lines.filter((l) => l.type !== "del");
-                const isFocused = activeDiffUnit?.id === unit.id;
-                return (
-                  <div
-                    key={`new-${unit.id}`}
-                    id={`split-${unit.id}`}
-                    data-diff-unit-id={unit.id}
-                    onClick={() => setActiveDiffUnitId(unit.id)}
-                    className={`${styles.originalSection} ${
-                      isFocused ? styles.hunkBlockFocused : ""
-                    }`}
-                  >
-                    <h3 className={styles.splitArticleHeading}>
-                      <span>{unit.label}</span>
-                      {unit.afterPage ? <span>(hlm. {unit.afterPage})</span> : null}
-                    </h3>
-                    {sideLines.length === 0 ? (
-                      <p className={styles.riskEmpty}>Pasal ini dihapus pada versi terbaru.</p>
-                    ) : (
-                      sideLines.map((line, lIdx) => (
-                        <p
-                          key={lIdx}
-                          className={`${styles.originalParagraph} ${
-                            line.type === "add" ? styles.splitLineAdd : ""
-                          }`}
-                        >
-                          {line.segments.map((seg, sIdx) =>
-                            seg.type === "add" ? (
-                              <span key={sIdx} className={styles.wordAdd}>
-                                {seg.text}
-                              </span>
-                            ) : (
-                              <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
-                            ),
-                          )}
-                        </p>
-                      ))
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <footer className={styles.paperFooter}>
-              <span>Versi Baru</span>
-              <span>{data.afterWork.shortCode}</span>
-            </footer>
-          </div>
+        <div ref={diffStreamRef}>
+          {unitsToRender.map((unit) => {
+            const oldSideLines = unit.lines.filter((l) => l.type !== "add");
+            const newSideLines = unit.lines.filter((l) => l.type !== "del");
+            const isFocused = activeDiffUnit?.id === unit.id;
+            return (
+              <div
+                key={`split-row-${unit.id}`}
+                id={`split-${unit.id}`}
+                data-diff-unit-id={unit.id}
+                onClick={() => setActiveDiffUnitId(unit.id)}
+                className={`${styles.splitAlignedRow} ${
+                  isFocused ? styles.hunkBlockFocused : ""
+                }`}
+              >
+                <div className={styles.splitAlignedCell} id={`split-old-${unit.id}`}>
+                  <h3 className={styles.splitArticleHeading}>
+                    <span>{unit.label}</span>
+                    {unit.beforePage ? <span>(hlm. {unit.beforePage})</span> : null}
+                  </h3>
+                  {oldSideLines.length === 0 ? (
+                    <p className={styles.riskEmpty}>
+                      Belum ada pada versi sebelumnya (pasal baru ditambahkan).
+                    </p>
+                  ) : (
+                    oldSideLines.map((line, lIdx) => (
+                      <p
+                        key={lIdx}
+                        className={`${styles.originalParagraph} ${
+                          line.type === "del" ? styles.splitLineDel : ""
+                        }`}
+                      >
+                        {line.segments.map((seg, sIdx) =>
+                          seg.type === "del" ? (
+                            <span key={sIdx} className={styles.wordDel}>
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                          ),
+                        )}
+                      </p>
+                    ))
+                  )}
+                </div>
+
+                <div className={styles.splitAlignedCell}>
+                  <h3 className={styles.splitArticleHeading}>
+                    <span>{unit.label}</span>
+                    {unit.afterPage ? <span>(hlm. {unit.afterPage})</span> : null}
+                  </h3>
+                  {newSideLines.length === 0 ? (
+                    <p className={styles.riskEmpty}>Pasal ini dihapus pada versi terbaru.</p>
+                  ) : (
+                    newSideLines.map((line, lIdx) => (
+                      <p
+                        key={lIdx}
+                        className={`${styles.originalParagraph} ${
+                          line.type === "add" ? styles.splitLineAdd : ""
+                        }`}
+                      >
+                        {line.segments.map((seg, sIdx) =>
+                          seg.type === "add" ? (
+                            <span key={sIdx} className={styles.wordAdd}>
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                          ),
+                        )}
+                      </p>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     );
@@ -4630,7 +4658,7 @@ export function OfficialPasalView({
         {activeTab === "isi" && (
           <div
             className={`${styles.workspaceGridOfficial} ${
-              isDiffViewActive && diffViewMode === "split" ? styles.workspaceGridSplit : ""
+              isDiffViewActive && effectiveDiffViewMode === "split" ? styles.workspaceGridSplit : ""
             }`}
           >
             {/* Left Sidebar (Desktop >= 1024px) */}
@@ -4641,7 +4669,7 @@ export function OfficialPasalView({
               <div className={styles.treeHeader}>
                 <div className={styles.treeHeaderTop}>
                   <span className={styles.cardHeading}>
-                    {pageMode === "baca" ? "DAFTAR PASAL" : "WORKING TREE"}
+                    {pageMode === "baca" ? "DAFTAR PASAL" : "PASAL YANG BERUBAH"}
                   </span>
                   {pageMode === "perubahan" &&
                     (isDiffViewActive && diffData?.state === "ready" ? (
@@ -4746,30 +4774,32 @@ export function OfficialPasalView({
                       <div className={styles.viewModeGroup} role="group" aria-label="Mode tampilan perbandingan">
                         <button
                           type="button"
-                          aria-pressed={diffViewMode === "unified"}
+                          aria-pressed={effectiveDiffViewMode === "unified"}
                           onClick={() => setDiffViewMode("unified")}
                           className={`${styles.docModeBtn} ${
-                            diffViewMode === "unified" ? styles.docModeBtnActive : ""
+                            effectiveDiffViewMode === "unified" ? styles.docModeBtnActive : ""
                           }`}
                         >
-                          Unified View
+                          Tampilan Gabungan
                         </button>
+                        {!isNarrowViewport && (
+                          <button
+                            type="button"
+                            aria-pressed={effectiveDiffViewMode === "split"}
+                            onClick={() => setDiffViewMode("split")}
+                            className={`${styles.docModeBtn} ${
+                              effectiveDiffViewMode === "split" ? styles.docModeBtnActive : ""
+                            }`}
+                          >
+                            Berdampingan
+                          </button>
+                        )}
                         <button
                           type="button"
-                          aria-pressed={diffViewMode === "split"}
-                          onClick={() => setDiffViewMode("split")}
-                          className={`${styles.docModeBtn} ${
-                            diffViewMode === "split" ? styles.docModeBtnActive : ""
-                          }`}
-                        >
-                          Split View
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={diffViewMode === "original"}
+                          aria-pressed={effectiveDiffViewMode === "original"}
                           onClick={() => setDiffViewMode("original")}
                           className={`${styles.docModeBtn} ${
-                            diffViewMode === "original" ? styles.docModeBtnActive : ""
+                            effectiveDiffViewMode === "original" ? styles.docModeBtnActive : ""
                           }`}
                         >
                           Naskah Asli
@@ -4846,7 +4876,7 @@ export function OfficialPasalView({
                     } as React.CSSProperties
                   }
                 >
-                  {isDiffViewActive && diffData?.state === "ready" && diffViewMode === "split" ? (
+                  {isDiffViewActive && diffData?.state === "ready" && effectiveDiffViewMode === "split" ? (
                     renderDiffSplitContent(diffData)
                   ) : (
                     <div className={styles.paperSheet}>
@@ -5580,8 +5610,16 @@ export function OfficialPasalView({
                   </Link>
                   {sidebarPrimaryRef && isValidExportRef ? (
                     <div className="ws-embedded flex flex-wrap gap-2">
-                      <RdpuPdfButton targets={[sidebarPrimaryRef]} before={sidebarBeforeRef} />
-                      <FactCardPngButton articleRef={sidebarPrimaryRef} before={sidebarBeforeRef} />
+                      <RdpuPdfButton
+                        targets={[sidebarPrimaryRef]}
+                        before={sidebarBeforeRef}
+                        diffStatus={sidebarDiffStatus}
+                      />
+                      <FactCardPngButton
+                        articleRef={sidebarPrimaryRef}
+                        before={sidebarBeforeRef}
+                        diffStatus={sidebarDiffStatus}
+                      />
                     </div>
                   ) : null}
                 </div>
@@ -5644,7 +5682,7 @@ export function OfficialPasalView({
             <div className={styles.mobileSheetHeader}>
               <div>
                 <span className={styles.cardHeading}>
-                  {isDiffViewActive ? "WORKING TREE" : "DAFTAR PASAL"}
+                  {isDiffViewActive ? "PASAL YANG BERUBAH" : "DAFTAR PASAL"}
                 </span>
                 <p className={styles.treeSubtitle}>
                   {isDiffViewActive && diffData?.state === "ready"
