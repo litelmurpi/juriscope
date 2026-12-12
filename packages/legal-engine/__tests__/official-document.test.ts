@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createOfficialParser, findQuotedArticleInstruction } from "../src/official-document";
+import {
+  createOfficialParser,
+  extractInstructionTargetArticles,
+  findQuotedArticleInstruction,
+} from "../src/official-document";
 import { markOfficialFurniture } from "../src/official-furniture";
 import type { LayoutLine } from "../src/official-document";
 
@@ -320,7 +324,81 @@ describe("official document structure", () => {
 
     expect(childArticle?.label).toBe("Pasal 16B");
     expect(childArticle?.labelSource).toBe("normalized");
-    expect(childArticle?.id).toContain("pasal-168");
+    expect(childArticle?.id).toContain("pasal-16b");
     expect(parser.issues.some((msg) => msg.includes("Pasal 168") && msg.includes("Pasal 16B"))).toBe(true);
+  });
+
+  it("extracts multi-target insertion instructions and reconciles Pasal 16B, 27B, 64B (64El), and 40 (4O)", () => {
+    expect(
+      extractInstructionTargetArticles(
+        "Di antara Pasal 16 dan Pasal 17 disisipkan 2 (dua) pasal, yakni Pasal 16A dan Pasal 168 sehingga berbunyi sebagai berikut:",
+      ),
+    ).toEqual(["16A", "16B"]);
+
+    expect(
+      extractInstructionTargetArticles(
+        "Di antara Pasal 27 dan Pasal 28 disisipkan 2 (dua) pasal, yakni Pasil 27A dan Pasal 27B sehingga berbunyi sebagai berikut:",
+      ),
+    ).toEqual(["27A", "27B"]);
+
+    expect(
+      extractInstructionTargetArticles(
+        "Di antara Pasal 64A dan Pasal 65 disisipkan 1 (satu) pasal, yakni Pasal 648 sehingga berbunyi sebagai berikut:",
+      ),
+    ).toEqual(["64B"]);
+
+    const parser = createOfficialParser();
+    parser.push(
+      [
+        { text: "Pasal I", align: "center", page: 6, indent: 0 },
+        {
+          text: "5. Di antara Pasal 16 dan Pasal 17 disisipkan 2 (dua) pasal, yakni Pasal 16A dan Pasal 168 sehingga berbunyi sebagai berikut:",
+          align: "left",
+          page: 6,
+          indent: 0,
+        },
+        { text: "Pasal 16A", align: "center", page: 6, indent: 0 },
+        { text: "(1) Ayat satu A.", align: "left", page: 6, indent: 0 },
+        { text: "Pasal 168", align: "center", page: 6, indent: 0 },
+        { text: "(1) Ayat satu B.", align: "left", page: 6, indent: 0 },
+        {
+          text: "9. Di antara Pasal 27 dan Pasal 28 disisipkan 2 (dua) pasal, yakni Pasil 27A dan Pasal 27B sehingga berbunyi sebagai berikut:",
+          align: "left",
+          page: 8,
+          indent: 0,
+        },
+        { text: "Pasal2TA", align: "center", page: 8, indent: 0 },
+        { text: "Ketentuan 27A.", align: "left", page: 8, indent: 0 },
+        { text: "Pasal 278", align: "center", page: 8, indent: 0 },
+        { text: "Ketentuan 27B.", align: "left", page: 8, indent: 0 },
+        {
+          text: "17. Ketentuan Pasal 40 diubah sehingga berbunyi sebagai berikut:",
+          align: "left",
+          page: 12,
+          indent: 0,
+        },
+        { text: "Pasal 4O", align: "center", page: 12, indent: 0 },
+        { text: "Ketentuan 40.", align: "left", page: 12, indent: 0 },
+        {
+          text: "22. Di antara Pasal 64A dan Pasal 65 disisipkan 1 (satu) pasal, yakni Pasal 648 sehingga berbunyi sebagai berikut:",
+          align: "left",
+          page: 32,
+          indent: 0,
+        },
+        { text: "Pasal 64El", align: "center", page: 32, indent: 0 },
+        { text: "Ketentuan 64B.", align: "left", page: 32, indent: 0 },
+      ],
+      "body",
+    );
+
+    const nodes = parser.finish();
+    const pasalI = nodes.find((n) => n.kind === "article");
+    const items = pasalI?.children.filter((n) => n.kind === "amendment-item") ?? [];
+    expect(items).toHaveLength(4);
+    expect(items[0]?.children.map((c) => c.label)).toEqual(["Pasal 16A", "Pasal 16B"]);
+    expect(items[1]?.children.map((c) => c.label)).toEqual(["Pasal 27A", "Pasal 27B"]);
+    expect(items[2]?.children.map((c) => c.label)).toEqual(["Pasal 40"]);
+    expect(items[2]?.children[0]?.id).toContain("pasal-40");
+    expect(items[3]?.children.map((c) => c.label)).toEqual(["Pasal 64B"]);
   });
 });

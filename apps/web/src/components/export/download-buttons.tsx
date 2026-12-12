@@ -3,23 +3,41 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 
-type PdfProps = { className?: string; diffStatus?: "modified" | "added" | "deleted" } & (
+type VersionContextProps = {
+  diffStatus?: "modified" | "added" | "deleted";
+  opponentFrbr?: string;
+  beforeVersion?: string;
+  afterVersion?: string;
+};
+
+type PdfProps = { className?: string } & VersionContextProps & (
   | { targets: readonly string[]; before?: string; comparisonId?: never }
   | { comparisonId: string; targets?: never; before?: never }
 );
 type FactCardProps = {
   articleRef: string;
   before?: string;
-  diffStatus?: "modified" | "added" | "deleted";
   className?: string;
-};
+} & VersionContextProps;
 
-export function RdpuPdfButton({ targets, before, comparisonId, diffStatus, className }: PdfProps) {
+export function RdpuPdfButton({
+  targets,
+  before,
+  comparisonId,
+  diffStatus,
+  opponentFrbr,
+  beforeVersion,
+  afterVersion,
+  className,
+}: PdfProps) {
   const query = new URLSearchParams();
   if (comparisonId !== undefined) query.set("comparisonId", comparisonId);
   for (const target of targets ?? []) query.append("target", target);
   if (before !== undefined) query.set("before", before);
   if (diffStatus !== undefined) query.set("diffStatus", diffStatus);
+  if (opponentFrbr !== undefined) query.set("opponentFrbr", opponentFrbr);
+  if (beforeVersion !== undefined) query.set("beforeVersion", beforeVersion);
+  if (afterVersion !== undefined) query.set("afterVersion", afterVersion);
 
   return (
     <DownloadButton
@@ -31,10 +49,21 @@ export function RdpuPdfButton({ targets, before, comparisonId, diffStatus, class
   );
 }
 
-export function FactCardPngButton({ articleRef, before, diffStatus, className }: FactCardProps) {
+export function FactCardPngButton({
+  articleRef,
+  before,
+  diffStatus,
+  opponentFrbr,
+  beforeVersion,
+  afterVersion,
+  className,
+}: FactCardProps) {
   const query = new URLSearchParams({ ref: articleRef });
   if (before !== undefined) query.set("before", before);
   if (diffStatus !== undefined) query.set("diffStatus", diffStatus);
+  if (opponentFrbr !== undefined) query.set("opponentFrbr", opponentFrbr);
+  if (beforeVersion !== undefined) query.set("beforeVersion", beforeVersion);
+  if (afterVersion !== undefined) query.set("afterVersion", afterVersion);
 
   return (
     <DownloadButton

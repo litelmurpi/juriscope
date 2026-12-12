@@ -34,6 +34,12 @@ vi.mock("@/lib/official-document/initial-document", async () => {
   );
 });
 
+vi.mock("@/lib/official-document/diff-route-helpers", async () => {
+  return vi.importActual<typeof import("../../../../../lib/official-document/diff-route-helpers")>(
+    "../../../../../lib/official-document/diff-route-helpers",
+  );
+});
+
 vi.mock("@/lib/official-document/source", async () => {
   return vi.importActual<typeof import("../../../../../lib/official-document/source")>(
     "../../../../../lib/official-document/source",

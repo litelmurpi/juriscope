@@ -275,8 +275,11 @@ export const aiExplainRequestSchema = z.object({
   articleRef: z.union([articleRefSchema, z.string().regex(/^(?:ite|umkm|kerja)-\d+$/)]),
   beforeArticleRef: articleRefSchema.optional(),
   diffStatus: diffContextStatusSchema.optional(),
+  opponentFrbr: frbrSchema.optional(),
+  beforeVersion: z.string().trim().max(120).optional(),
+  afterVersion: z.string().trim().max(120).optional(),
   persona: personaSchema,
-}).strict().refine(({ articleRef, beforeArticleRef, diffStatus }) => (!beforeArticleRef && !diffStatus) || articleRef.includes("#"));
+}).strict().refine(({ articleRef, beforeArticleRef, diffStatus, opponentFrbr }) => (!beforeArticleRef && !diffStatus && !opponentFrbr) || articleRef.includes("#"));
 export const aiExplanationSchema = z.object({
   summary: z.string(),
   impact: z.string(),
@@ -306,6 +309,9 @@ export const rdpuExportQuerySchema = z.union([
     targets: z.array(articleRefSchema).min(1).max(10),
     before: articleRefSchema.optional(),
     diffStatus: diffContextStatusSchema.optional(),
+    opponentFrbr: frbrSchema.optional(),
+    beforeVersion: z.string().trim().max(120).optional(),
+    afterVersion: z.string().trim().max(120).optional(),
   }).strict()
     .refine(({ targets, before }) => (!before || targets.length === 1)
       && new Set(targets).size === targets.length

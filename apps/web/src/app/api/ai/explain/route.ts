@@ -39,19 +39,25 @@ function exampleSources(ref: string) {
 export async function POST(request: Request) {
   const input = await parseJson(request, aiExplainRequestSchema);
   if (input instanceof Response) return input;
-  const { articleRef, beforeArticleRef, diffStatus, persona } = input;
+  const { articleRef, beforeArticleRef, diffStatus, opponentFrbr, beforeVersion, afterVersion, persona } = input;
   const example = !articleRef.includes("#");
   const preview = example ? exampleSources(articleRef) : undefined;
-  const resolved = preview ?? await resolveArticleDiffContext(articleRef, beforeArticleRef, diffStatus);
+  const resolved =
+    preview ??
+    (await resolveArticleDiffContext(articleRef, beforeArticleRef, diffStatus, opponentFrbr));
   if (resolved instanceof Response) return resolved;
   const { sources } = resolved;
-  const { summary, changes, risks } = summarizeSources(sources);
+  const opponentTitle =
+    "opponentMeta" in resolved && resolved.opponentMeta ? resolved.opponentMeta.title : null;
+  const { summary, changes, risks } = summarizeSources(sources, undefined, diffStatus);
   const sourceKind = example ? "example" as const : "official" as const;
   const notice = (example ? "Ini contoh simulasi. " : "") + readingNotice;
   const perspective = preview && !(preview instanceof Response) ? preview.perspectives[persona] : undefined;
-  const fingerprint = createHash("sha256").update(JSON.stringify({ sources, perspective, diffStatus })).digest("hex");
-  const cacheArticleId = (beforeArticleRef || diffStatus)
-    ? `${articleRef}::${diffStatus ?? "compare"}::${beforeArticleRef ?? ""}`
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify({ sources, perspective, diffStatus, opponentFrbr, beforeVersion, afterVersion }))
+    .digest("hex");
+  const cacheArticleId = (beforeArticleRef || diffStatus || opponentFrbr)
+    ? `${articleRef}::${diffStatus ?? "compare"}::${beforeArticleRef ?? ""}::${opponentFrbr ?? ""}`
     : articleRef;
   const db = getDb();
 
@@ -69,11 +75,13 @@ export async function POST(request: Request) {
     }
   }
 
+  const compareContextLabel = afterVersion ?? opponentTitle ?? "versi pembanding";
+  const priorContextLabel = beforeVersion ?? opponentTitle ?? "versi pembanding";
   const promptGuidance = diffStatus === "deleted"
-    ? "Pasal ini DIHAPUS pada versi terbaru. Ringkas ketentuan lama yang dihapus, jelaskan dampak penghapusannya bagi persona, " +
+    ? `Pasal ini tidak termuat / DIHAPUS pada ${compareContextLabel}. Ringkas ketentuan yang dihapus, jelaskan dampak penghapusannya bagi persona, ` +
       "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung dari naskah sebelum dihapus."
     : diffStatus === "added"
-      ? "Pasal ini BARU DITAMBAHKAN pada versi terbaru (belum ada di versi sebelumnya). Ringkas ketentuan baru dan dampaknya bagi persona, " +
+      ? `Pasal ini DITAMBAHKAN pada versi yang sedang dibuka (belum ada pada ${priorContextLabel}). Ringkas ketentuan baru dan dampaknya bagi persona, ` +
         "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung."
       : "Isi summary dengan inti teks atau perubahan yang terbukti, impact dengan dampak bagi persona, " +
         "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung. " +

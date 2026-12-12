@@ -1,3 +1,4 @@
+import type { OfficialDiffLineRow } from "@/lib/official-document/diff-types";
 import type {
   OfficialDocument,
   OfficialLine,
@@ -553,4 +554,48 @@ export function findInlinePasalRefs(
   }
 
   return segments;
+}
+
+export interface SplitDiffLinePair {
+  left: OfficialDiffLineRow | null;
+  right: OfficialDiffLineRow | null;
+}
+
+/**
+ * Pairs diff lines inside an article for horizontal alignment in Split View:
+ * - `context` lines stay aligned on both sides in the same row
+ * - consecutive `del` and `add` runs are paired side-by-side, with `null` placeholders
+ *   balancing any leftover deletions or additions.
+ */
+export function pairSplitDiffLines(lines: OfficialDiffLineRow[]): SplitDiffLinePair[] {
+  const pairs: SplitDiffLinePair[] = [];
+  let idx = 0;
+
+  while (idx < lines.length) {
+    const line = lines[idx]!;
+    if (line.type === "context") {
+      pairs.push({ left: line, right: line });
+      idx++;
+      continue;
+    }
+
+    const dels: OfficialDiffLineRow[] = [];
+    const adds: OfficialDiffLineRow[] = [];
+    while (idx < lines.length && lines[idx]!.type !== "context") {
+      const current = lines[idx]!;
+      if (current.type === "del") dels.push(current);
+      else if (current.type === "add") adds.push(current);
+      idx++;
+    }
+
+    const rowCount = Math.max(dels.length, adds.length);
+    for (let i = 0; i < rowCount; i++) {
+      pairs.push({
+        left: dels[i] ?? null,
+        right: adds[i] ?? null,
+      });
+    }
+  }
+
+  return pairs;
 }

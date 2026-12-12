@@ -68,7 +68,30 @@ export async function resolveArticleDiffContext(
   ref: string,
   beforeRef?: string,
   diffStatus?: "modified" | "added" | "deleted",
+  opponentFrbr?: string,
 ) {
+  let opponentMeta: { frbr: string; title: string } | null = null;
+  if (opponentFrbr && (diffStatus === "added" || diffStatus === "deleted")) {
+    const oppPath = regulationPath(opponentFrbr);
+    const anchor = articleRefParts(ref).href.split("#")[1] ?? "";
+    if (!oppPath) return workspaceError("invalid_request", 400);
+    const [oppReg, oppDoc] = await Promise.all([
+      getRegulation(oppPath),
+      getOfficialDocument(oppPath),
+    ]);
+    if (oppReg.state === "not-found") return workspaceError("not_found", 404);
+    if (oppReg.state !== "ready" || oppDoc.state !== "ready") {
+      return workspaceError("source_unavailable", 503);
+    }
+    if (diffStatus === "added" && anchor) {
+      const oppArticles = flattenArticles(oppDoc.document);
+      if (findReferencedArticle(oppArticles, anchor)) {
+        return workspaceError("invalid_request", 400);
+      }
+    }
+    opponentMeta = { frbr: oppPath, title: oppReg.work.title };
+  }
+
   if (diffStatus === "deleted") {
     const deletedBefore = await resolveOfficialArticle(beforeRef ?? ref);
     if (deletedBefore instanceof Response) return deletedBefore;
@@ -79,7 +102,9 @@ export async function resolveArticleDiffContext(
       side: "before",
       text: deletedBefore.text,
     };
-    return { after: null, before: deletedBefore, sources: [source] };
+    return { after: null, before: deletedBefore, sources: [source], opponentMeta };
   }
-  return resolveArticlePair(ref, beforeRef);
+  const pair = await resolveArticlePair(ref, beforeRef);
+  if (pair instanceof Response) return pair;
+  return { ...pair, opponentMeta };
 }

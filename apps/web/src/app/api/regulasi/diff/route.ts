@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { getOfficialDocument } from "@/lib/official-document";
+import {
+  fitDiffPayloadWithinBudget,
+  loadStageDocumentsInBatches,
+} from "@/lib/official-document/diff-route-helpers";
 import type { OfficialDiffApiResponse, OfficialDiffWorkSummary } from "@/lib/official-document/diff-types";
 import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
 import type { OfficialDocument, OfficialDocumentResult } from "@/lib/official-document/types";
@@ -11,6 +15,7 @@ import {
 import {
   discoverVersionPair,
   formatVersionShortCode,
+  isJudicialDecisionWork,
   isLegalAmendmentRelationship,
   parseAmendmentTarget,
   parseFrbrParts,
@@ -73,6 +78,14 @@ function buildWorkSummary(
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  for (const key of ["discover", "before", "after", "beforePdf", "afterPdf"] as const) {
+    if (url.searchParams.getAll(key).length > 1) {
+      return NextResponse.json(
+        { error: `Parameter '${key}' tidak boleh diulang.` },
+        { status: 400 },
+      );
+    }
+  }
   const rawDiscover = url.searchParams.get("discover")?.trim() ?? "";
   const rawBefore = url.searchParams.get("before")?.trim() ?? "";
   const rawAfter = url.searchParams.get("after")?.trim() ?? "";
@@ -158,13 +171,20 @@ export async function GET(request: Request) {
     pairingReason = pairing.pairingReason;
 
     if (pairing.status === "unpaired" || !pairing.beforeFrbr || !pairing.afterFrbr) {
-      const unpairedReason = pairing.currentWork
-        ? "no_amendment_found"
-        : pairing.metadataStatus === "busy"
-          ? "metadata_busy"
-          : pairing.metadataStatus === "offline"
-            ? "metadata_offline"
-            : "metadata_unavailable";
+      const unpairedReason =
+        pairing.unsupportedReason === "unsupported_document_type"
+          ? "unsupported_document_type"
+          : !pairing.currentWork
+            ? pairing.metadataStatus === "busy"
+              ? "metadata_busy"
+              : pairing.metadataStatus === "offline"
+                ? "metadata_offline"
+                : "metadata_unavailable"
+            : pairing.searchStatus === "busy"
+              ? "search_busy"
+              : pairing.searchStatus === "offline"
+                ? "search_offline"
+                : "no_amendment_found";
 
       const payload: OfficialDiffApiResponse = {
         state: "unpaired",
@@ -227,6 +247,26 @@ export async function GET(request: Request) {
     return NextResponse.json(
       { error: "Peraturan tidak ditemukan di katalog resmi." },
       { status: 404 },
+    );
+  }
+
+  const beforeMetaForTypeCheck = {
+    frbr: beforeFrbr,
+    title: (beforeReg.state === "ready" ? beforeReg.work.title : null) ?? beforeFrbr,
+    type: (beforeReg.state === "ready" ? beforeReg.work.type : null) ?? parseFrbrParts(beforeFrbr).type,
+  };
+  const afterMetaForTypeCheck = {
+    frbr: afterFrbr,
+    title: (afterReg.state === "ready" ? afterReg.work.title : null) ?? afterFrbr,
+    type: (afterReg.state === "ready" ? afterReg.work.type : null) ?? parseFrbrParts(afterFrbr).type,
+  };
+  if (isJudicialDecisionWork(beforeMetaForTypeCheck) || isJudicialDecisionWork(afterMetaForTypeCheck)) {
+    return NextResponse.json(
+      {
+        error:
+          "Putusan pengadilan atau Mahkamah Konstitusi tidak didukung sebagai pasangan perbandingan peraturan perundang-undangan.",
+      },
+      { status: 400 },
     );
   }
 
@@ -320,18 +360,16 @@ export async function GET(request: Request) {
   }
 
   const allStageFrbrs = Array.from(new Set([...beforeChainFrbrs, ...afterChainFrbrs]));
-  const docResultsList = await Promise.all(
-    allStageFrbrs.map((frbr) =>
-      getOfficialDocument(
-        frbr,
-        frbr === beforeFrbr ? beforePdf : frbr === afterFrbr ? afterPdf : undefined,
-      ),
-    ),
+  const docResultByFrbr = await loadStageDocumentsInBatches(
+    allStageFrbrs,
+    {
+      beforeFrbr,
+      afterFrbr,
+      beforePdf,
+      afterPdf,
+    },
+    getOfficialDocument,
   );
-  const docResultByFrbr = new Map<string, OfficialDocumentResult>();
-  allStageFrbrs.forEach((frbr, idx) => {
-    docResultByFrbr.set(frbr, docResultsList[idx]!);
-  });
 
   const beforeDocResult = docResultByFrbr.get(beforeFrbr)!;
   const afterDocResult = docResultByFrbr.get(afterFrbr)!;
@@ -383,6 +421,45 @@ export async function GET(request: Request) {
     return NextResponse.json(payload);
   }
 
+  const failedPrecursorStages = allStageFrbrs.filter((frbr) => {
+    if (frbr === beforeFrbr || frbr === afterFrbr) return false;
+    return docResultByFrbr.get(frbr)?.state === "failed";
+  });
+
+  if (isLegalAmendmentPair && afterChainFrbrs.length > 2 && failedPrecursorStages.length > 0) {
+    const busyStage = failedPrecursorStages.find((frbr) => {
+      const res = docResultByFrbr.get(frbr);
+      return res?.state === "failed" && res.reason === "rate-limited";
+    });
+    if (busyStage) {
+      const busyParts = parseFrbrParts(busyStage);
+      const busyCode = formatVersionShortCode(busyParts.type, busyParts.number, busyParts.year, busyStage);
+      const payload: OfficialDiffApiResponse = {
+        state: "unavailable",
+        failedSide: "both",
+        reason: "rate-limited",
+        pairingReason,
+        beforeFrbr,
+        afterFrbr,
+        beforeWork,
+        afterWork,
+        candidates,
+        sourceUrl: afterWork.sourceUrl ?? beforeWork.sourceUrl ?? null,
+        beforeSourceUrl: beforeWork.sourceUrl ?? null,
+        afterSourceUrl: afterWork.sourceUrl ?? null,
+        message: `Ekstraksi naskah tahap pendahulu (${busyCode}) sedang antre karena batas paralel server. Silakan muat ulang sebentar lagi agar rantai konsolidasi lengkap.`,
+      };
+      return NextResponse.json(payload, { status: 503 });
+    }
+
+    const failedStageLabels = failedPrecursorStages.map((frbr) => {
+      const parts = parseFrbrParts(frbr);
+      return formatVersionShortCode(parts.type, parts.number, parts.year, frbr);
+    });
+    chainStatus = "incomplete";
+    chainWarning = `Rantai perubahan belum lengkap karena naskah tahap pendahulu (${failedStageLabels.join(", ")}) gagal dimuat. Sebagian pasal induk mungkin belum terkonsolidasi.`;
+  }
+
   const allChainDocsReady =
     isLegalAmendmentPair &&
     afterChainFrbrs.length > 2 &&
@@ -410,55 +487,33 @@ export async function GET(request: Request) {
         },
       );
 
-  const MAX_RESPONSE_BYTES = 3_500_000;
-  let units = diff.units;
-  let truncated = false;
-  let truncationNotice: string | null = null;
-
-  const buildReadyPayload = (unitSlice: typeof diff.units): OfficialDiffApiResponse => ({
-    state: "ready",
-    mode,
-    pairingReason,
-    chainStatus,
-    chainWarning,
-    ...(chainFrbrs.length > 0 ? { chainFrbrs } : {}),
-    candidates,
-    beforeFrbr,
-    afterFrbr,
-    beforeWork,
-    afterWork,
-    comparisonMode: diff.comparisonMode,
-    summary: diff.summary,
-    units: unitSlice,
-    ...(truncated
-      ? {
-          truncated: true,
-          totalUnitsCount: diff.units.length,
-          truncationNotice,
-        }
-      : {}),
-  });
-
-  let payload = buildReadyPayload(units);
-  if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_RESPONSE_BYTES) {
-    let low = 1;
-    let high = units.length;
-    let best = 1;
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      const probe = buildReadyPayload(units.slice(0, mid));
-      if (Buffer.byteLength(JSON.stringify(probe), "utf8") <= 3_400_000) {
-        best = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-    truncated = true;
-    truncationNotice = `Menampilkan ${best} dari ${diff.units.length} pasal perubahan agar respons tetap di bawah batas ukuran.`;
-    units = units.slice(0, best);
-    payload = buildReadyPayload(units);
-  }
+  const payload = fitDiffPayloadWithinBudget(
+    (unitSlice, { truncated, truncationNotice }) => ({
+      state: "ready",
+      mode,
+      pairingReason,
+      chainStatus,
+      chainWarning,
+      ...(chainFrbrs.length > 0 ? { chainFrbrs } : {}),
+      candidates,
+      beforeFrbr,
+      afterFrbr,
+      beforeWork,
+      afterWork,
+      comparisonMode: diff.comparisonMode,
+      summary: diff.summary,
+      units: unitSlice,
+      ...(truncated
+        ? {
+            truncated: true,
+            totalUnitsCount: diff.units.length,
+            truncationNotice,
+          }
+        : {}),
+    }),
+    diff.units,
+    3_500_000,
+  );
 
   return NextResponse.json(payload);
 }

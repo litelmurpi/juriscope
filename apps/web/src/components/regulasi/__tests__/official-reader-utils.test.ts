@@ -4,6 +4,7 @@ import {
   hasInternalPasalMention,
   INLINE_PASAL_RE,
   isExternalPasalMatch,
+  pairSplitDiffLines,
 } from "../official-reader-utils";
 
 describe("official-reader-utils self-reference detection", () => {
@@ -93,5 +94,55 @@ describe("official-reader-utils self-reference detection", () => {
         targetId: "pasal-28b",
       },
     ]);
+  });
+
+  it("pairs split diff lines into horizontally aligned rows with null placeholders", () => {
+    const pairs = pairSplitDiffLines([
+      {
+        type: "context",
+        oldLineNumber: 1,
+        newLineNumber: 1,
+        segments: [{ type: "equal", text: "Ayat (1) tetap." }],
+        text: "Ayat (1) tetap.",
+      },
+      {
+        type: "del",
+        oldLineNumber: 2,
+        newLineNumber: null,
+        segments: [{ type: "del", text: "Kalimat lama 1." }],
+        text: "Kalimat lama 1.",
+      },
+      {
+        type: "del",
+        oldLineNumber: 3,
+        newLineNumber: null,
+        segments: [{ type: "del", text: "Kalimat lama 2." }],
+        text: "Kalimat lama 2.",
+      },
+      {
+        type: "add",
+        oldLineNumber: null,
+        newLineNumber: 2,
+        segments: [{ type: "add", text: "Kalimat baru 1." }],
+        text: "Kalimat baru 1.",
+      },
+      {
+        type: "context",
+        oldLineNumber: 4,
+        newLineNumber: 3,
+        segments: [{ type: "equal", text: "Ayat (3) tetap." }],
+        text: "Ayat (3) tetap.",
+      },
+    ]);
+
+    expect(pairs).toHaveLength(4);
+    expect(pairs[0]?.left?.text).toBe("Ayat (1) tetap.");
+    expect(pairs[0]?.right?.text).toBe("Ayat (1) tetap.");
+    expect(pairs[1]?.left?.text).toBe("Kalimat lama 1.");
+    expect(pairs[1]?.right?.text).toBe("Kalimat baru 1.");
+    expect(pairs[2]?.left?.text).toBe("Kalimat lama 2.");
+    expect(pairs[2]?.right).toBeNull();
+    expect(pairs[3]?.left?.text).toBe("Ayat (3) tetap.");
+    expect(pairs[3]?.right?.text).toBe("Ayat (3) tetap.");
   });
 });

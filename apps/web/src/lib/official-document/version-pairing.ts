@@ -56,6 +56,8 @@ export interface VersionPairingDiscovery {
   chainStatus: "complete" | "incomplete" | "single";
   chainWarning: string | null;
   metadataStatus?: "ready" | "busy" | "offline";
+  searchStatus?: "ready" | "busy" | "offline";
+  unsupportedReason?: "unsupported_document_type";
   pairingReason: string;
   currentWork: VersionPairingCurrentWork | null;
 }
@@ -96,7 +98,7 @@ const ORDINAL_WORD_BY_ORDER: Record<number, string> = {
   10: "Kesepuluh",
 };
 
-const JUDICIAL_REVIEW_TYPES = new Set(["putusan", "mk", "ma"]);
+const JUDICIAL_REVIEW_TYPES = new Set(["putusan", "putusan-mk", "putusan-ma", "mk", "ma"]);
 
 export function isJudicialReviewCandidate(candidate: {
   frbr: string;
@@ -108,6 +110,9 @@ export function isJudicialReviewCandidate(candidate: {
   const lowerFrbr = candidate.frbr.toLowerCase();
   if (
     lowerFrbr.includes("/putusan/") ||
+    lowerFrbr.includes("putusan-mk") ||
+    lowerFrbr.includes("putusan-ma") ||
+    lowerFrbr.includes("puu-") ||
     lowerFrbr.includes("/mk/") ||
     lowerFrbr.includes("/ma/")
   ) {
@@ -121,6 +126,8 @@ export function isJudicialReviewCandidate(candidate: {
   }
   return false;
 }
+
+export const isJudicialDecisionWork = isJudicialReviewCandidate;
 
 function isCompatibleAmendmentCandidate(
   candidate: { frbr: string; title: string; type?: string | null },
@@ -492,6 +499,29 @@ export async function discoverVersionPair(
   const normalizedFrbr = (regulationPath(frbrPath) ?? frbrPath.replace(/^\//, "")).toLowerCase();
   const frbrParts = parseFrbrParts(normalizedFrbr);
 
+  if (
+    isJudicialDecisionWork({
+      frbr: normalizedFrbr,
+      title: providedWork?.title ?? "",
+      type: providedWork?.type ?? frbrParts.type,
+    })
+  ) {
+    return {
+      status: "unpaired",
+      beforeFrbr: null,
+      afterFrbr: null,
+      candidates: [],
+      chainFrbrs: [],
+      chainStatus: "single",
+      chainWarning: null,
+      metadataStatus: providedMetaStatus ?? "ready",
+      unsupportedReason: "unsupported_document_type",
+      pairingReason:
+        "Putusan pengadilan atau Mahkamah Konstitusi tidak didukung untuk perbandingan naskah peraturan.",
+      currentWork: providedWork ? toCurrentWorkSummary(normalizedFrbr, providedWork) : null,
+    };
+  }
+
   let work: PairingWorkMeta | null = providedWork ?? null;
   let metadataStatus: "ready" | "busy" | "offline" = work ? "ready" : (providedMetaStatus ?? "ready");
   if (!work && metadataStatus === "ready") {
@@ -541,6 +571,28 @@ export async function discoverVersionPair(
   }
 
   const currentWork = toCurrentWorkSummary(normalizedFrbr, work);
+  if (
+    isJudicialDecisionWork({
+      frbr: normalizedFrbr,
+      title: work.title,
+      type: work.type,
+    })
+  ) {
+    return {
+      status: "unpaired",
+      beforeFrbr: null,
+      afterFrbr: null,
+      candidates: [],
+      chainFrbrs: [],
+      chainStatus: "single",
+      chainWarning: null,
+      metadataStatus: "ready",
+      unsupportedReason: "unsupported_document_type",
+      pairingReason:
+        "Putusan pengadilan atau Mahkamah Konstitusi tidak didukung untuk perbandingan naskah peraturan.",
+      currentWork,
+    };
+  }
   const currentCandidate = toCandidate({
     frbr: normalizedFrbr,
     title: work.title,
@@ -688,6 +740,7 @@ export async function discoverVersionPair(
   const baseType = (work.type || frbrParts.type).toLowerCase() as SupportedPairingKind;
   const baseNumber = (work.number ?? frbrParts.number)?.replace(/^0+(?=\d)/, "");
   const baseYear = work.year ?? frbrParts.year;
+  let searchStatus: "ready" | "busy" | "offline" = "ready";
 
   if (VALID_KINDS.has(baseType) && baseNumber && baseYear) {
     const kindName = KIND_FULL_NAME_MAP[baseType];
@@ -700,6 +753,12 @@ export async function discoverVersionPair(
       withBudget(searchRegulations(query1, 10), { state: "offline", results: [] }),
       withBudget(searchRegulations(query2, 10), { state: "offline", results: [] }),
     ]);
+
+    if (search1.state === "busy" || search2.state === "busy") {
+      searchStatus = "busy";
+    } else if (search1.state === "offline" && search2.state === "offline") {
+      searchStatus = "offline";
+    }
 
     const amendments: VersionCandidate[] = [];
     for (const hit of [...search1.results, ...search2.results]) {
@@ -769,8 +828,13 @@ export async function discoverVersionPair(
     chainStatus: "single",
     chainWarning: null,
     metadataStatus: "ready",
+    searchStatus,
     pairingReason:
-      "Belum ditemukan peraturan perubahan otomatis untuk naskah ini. Kamu dapat memilih peraturan pembanding secara manual.",
+      searchStatus === "busy"
+        ? "Pencarian peraturan pembanding sedang sibuk (rate limit). Silakan coba lagi sebentar atau pilih pembanding secara manual."
+        : searchStatus === "offline"
+          ? "Layanan pencarian peraturan pembanding sedang tidak tersedia. Kamu tetap dapat memilih peraturan pembanding secara manual."
+          : "Belum ditemukan peraturan perubahan otomatis untuk naskah ini. Kamu dapat memilih peraturan pembanding secara manual.",
     currentWork,
   };
 }

@@ -332,4 +332,35 @@ describe("discoverVersionPair", () => {
     expect(pairing.status).toBe("unpaired");
     expect(pairing.metadataStatus).toBe("busy");
   });
+
+  it("rejects Putusan MK as the primary document in discoverVersionPair", async () => {
+    const pairing = await discoverVersionPair("akn/id/act/putusan/2026/puu-xxiv-311", {
+      title: "Putusan Mahkamah Konstitusi Nomor 311/PUU-XXIV/2026",
+      type: "putusan",
+      number: "311",
+      year: 2026,
+    });
+
+    expect(pairing.status).toBe("unpaired");
+    expect(pairing.unsupportedReason).toBe("unsupported_document_type");
+    expect(pairing.chainFrbrs).toEqual([]);
+  });
+
+  it("propagates searchStatus busy when metadata succeeds (200) but searchRegulations is rate-limited", async () => {
+    searchRegulationsMock.mockResolvedValue({
+      state: "busy",
+      results: [],
+    });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2008/11", {
+      title: "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+      type: "uu",
+      number: "11",
+      year: 2008,
+    });
+
+    expect(pairing.status).toBe("unpaired");
+    expect(pairing.searchStatus).toBe("busy");
+    expect(pairing.pairingReason).toContain("rate limit");
+  });
 });

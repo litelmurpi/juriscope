@@ -572,18 +572,34 @@ export function buildChatReply(params: {
   return { metadata, answer: noSourceMessage };
 }
 
-export function summarizeSources(sources: GroundingSource[], compare = sources.length > 1) {
+export function summarizeSources(
+  sources: GroundingSource[],
+  compare = sources.length > 1,
+  diffStatus?: "modified" | "added" | "deleted",
+) {
   const before = sources.find(({ side }) => side === "before");
   const after = sources.find(({ side }) => side === "after");
-  const changes = compare
-    ? diffArticleText(before?.text ?? "", after?.text ?? "").filter(({ type }) => type !== "equal").slice(0, 12)
-    : [];
+  const isSingleSideDiff = (diffStatus === "added" && Boolean(after)) || (diffStatus === "deleted" && Boolean(before));
+  const changes = isSingleSideDiff
+    ? diffArticleText(
+        diffStatus === "deleted" ? (before?.text ?? "") : "",
+        diffStatus === "added" ? (after?.text ?? "") : "",
+      ).filter(({ type }) => type !== "equal").slice(0, 12)
+    : compare
+      ? diffArticleText(before?.text ?? "", after?.text ?? "").filter(({ type }) => type !== "equal").slice(0, 12)
+      : [];
   const risks = scanArticleRisks(before?.text ?? "", after?.text ?? "")
     .filter(({ code }) => Boolean(before && after) || code === "AMBIGUOUS_PHRASE");
   const addition = changes.filter(({ type }) => type === "add").map(({ value }) => value.trim()).filter(Boolean);
   const removal = changes.filter(({ type }) => type === "del").map(({ value }) => value.trim()).filter(Boolean);
   let summary = "Tidak ada kutipan sumber yang tersedia untuk sesi ini.";
-  if (compare && sources.length) {
+  if (diffStatus === "added" && after) {
+    const excerpt = after.text.replace(/\s+/g, " ").trim().slice(0, 270);
+    summary = `${after.label} ditambahkan pada versi pembanding: "${excerpt}${after.text.length > 270 ? "…" : ""}"`;
+  } else if (diffStatus === "deleted" && before) {
+    const excerpt = before.text.replace(/\s+/g, " ").trim().slice(0, 270);
+    summary = `${before.label} tidak termuat / dihapus pada versi pembanding: "${excerpt}${before.text.length > 270 ? "…" : ""}"`;
+  } else if (compare && sources.length) {
     summary = changes.length
       ? [removal.length ? "Dihapus: " + removal.join(", ").slice(0, 400) + "." : "",
         addition.length ? "Ditambahkan: " + addition.join(", ").slice(0, 400) + "." : ""].filter(Boolean).join(" ")

@@ -24,11 +24,17 @@ interface Node<Line> {
 }
 
 const romanHeading = /^Pasal\s+([IVXLCDM]+)$/i;
-const exactHeading = /^Pasal\s*(\d(?:\s*\d){0,4})(?:\s*([A-Z]))?$/i;
-const extractedHeading = /^[.'’\s]*(?:Pasal|PasaJ|PaseJ|Pasa[17iT\]]|Pasd|Pelsal)[\s-]*([0-9OLIT]+(?:\s+[0-9OLIT]+)*)([A-Z])?[.'’\s]*$/i;
+const exactHeading = /^Pasal\s*(\d(?:\s*\d){0,4})(?:\s*([A-Z]|El))?$/i;
+const extractedHeading = /^[.'’\s]*(?:Pasal|PasaJ|PaseJ|Pasa[17iT\]]|Pasd|Pelsal)[\s-]*([0-9OLIT]+(?:\s+[0-9OLIT]+)*)([A-Z]|El)?[.'’\s]*$/i;
 const digits = { O: "0", L: "1", I: "1", T: "7" };
 const asDigits = (value: string) => value.toUpperCase().replace(/\s/g, "")
   .replace(/[OLIT]/g, (glyph) => digits[glyph as keyof typeof digits]);
+
+function normalizeHeadingSuffix(rawSuffix?: string): string {
+  if (!rawSuffix) return "";
+  const upper = rawSuffix.toUpperCase();
+  return upper === "EL" ? "B" : upper;
+}
 
 export function matchesOrdinalGlyphs(token: string, expected: number) {
   const glyphs = token.toUpperCase();
@@ -46,7 +52,7 @@ function readHeading(line: LayoutLine, previousNumber?: number) {
   const exact = exactHeading.exec(text);
   if (exact) {
     const number = exact[1].replace(/\s/g, "");
-    const suffix = (exact[2] ?? "").toUpperCase();
+    const suffix = normalizeHeadingSuffix(exact[2]);
     if (suffix && suffix in digits && line.align === "center" && previousNumber !== undefined &&
         Number(number) < previousNumber && Number(asDigits(number + suffix)) === previousNumber + 1) {
       return asDigits(number + suffix);
@@ -59,7 +65,7 @@ function readHeading(line: LayoutLine, previousNumber?: number) {
   if (!extracted || !/\d/.test(extracted[1])) return;
   if (line.align !== "center" && !/^(?:PasaJ|PaseJ)\s*\d+[A-Z]?$/i.test(text) &&
       !/^[.'’]\s+Pasal\s+\d+$/.test(text)) return;
-  return asDigits(extracted[1]) + (extracted[2] ?? "").toUpperCase();
+  return asDigits(extracted[1]) + normalizeHeadingSuffix(extracted[2]);
 }
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const amendmentIntro = /^(?:(?:Beberapa )?Ketentuan|Di antara|Pasal|Ayat|Judul|BAB|Bagian|Paragraf|Dalam|Lampiran|Angka|Penjelasan)\b/i;
@@ -81,6 +87,115 @@ export function findQuotedArticleInstruction<Line extends LayoutLine>(lines: Lin
   const instruction = new RegExp("^\\s*\\d+[.\\s]+Ketentuan\\s+Pasal\\s+" + number +
     "\\s+(?:diubah|ditambah|disisipkan|diganti)\\b", "i");
   return lines.find((line) => !line.furniture && instruction.test(line.text));
+}
+
+const OCR_GLYPH_PAIRS = new Set([
+  "8:B", "B:8",
+  "5:S", "S:5",
+  "0:O", "O:0",
+  "0:D", "D:0",
+  "0:Q", "Q:0",
+  "1:I", "I:1",
+  "1:L", "L:1",
+  "2:Z", "Z:2",
+  "6:G", "G:6",
+]);
+
+function normalizeOcrComparisonToken(value: string): string {
+  const upper = value.trim().toUpperCase().replace(/\s+/g, "");
+  return upper.replace(/^(\d+)EL$/, "$1B");
+}
+
+export function isOcrGlyphSimilar(ocrNumber: string, officialNumber: string): boolean {
+  const a = normalizeOcrComparisonToken(ocrNumber);
+  const b = normalizeOcrComparisonToken(officialNumber);
+  if (!a || !b || a === b || a.length !== b.length) return false;
+  let diffCount = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) continue;
+    if (!OCR_GLYPH_PAIRS.has(`${a[i]}:${b[i]}`)) return false;
+    diffCount++;
+  }
+  return diffCount > 0;
+}
+
+function normalizeInstructionArticleToken(raw: string): string {
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, "").replace(/EL$/, "B");
+  const split = /^([0-9OLIT]+)([A-Z]?)$/.exec(cleaned);
+  if (!split) return cleaned;
+  return asDigits(split[1]) + split[2];
+}
+
+function buildInsertedSequence(startRaw: string, endRaw: string, count: number): string[] {
+  const startMatch = /^(\d+)([A-Z]?)$/.exec(startRaw.toUpperCase());
+  const endMatch = /^(\d+)([A-Z]?)$/.exec(endRaw.toUpperCase());
+  if (!startMatch || !endMatch) return [];
+  const baseNum = Number(startMatch[1]);
+  const endNum = Number(endMatch[1]);
+  if (endNum !== baseNum + 1 && !(endNum === baseNum && endMatch[2] > startMatch[2])) {
+    return [];
+  }
+  const startCode = startMatch[2] ? startMatch[2].charCodeAt(0) + 1 : "A".charCodeAt(0);
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const code = startCode + i;
+    if (code > "Z".charCodeAt(0)) return [];
+    out.push(`${baseNum}${String.fromCharCode(code)}`);
+  }
+  return out;
+}
+
+export function extractInstructionTargetArticles(instruction: string): string[] {
+  const clean = instruction.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+
+  const targets: string[] = [];
+  const pushUnique = (token: string) => {
+    if (token && !targets.includes(token)) targets.push(token);
+  };
+
+  const diAntaraMatch =
+    /\bDi\s+antara\s+Pasal\s+(\d+[A-Za-z]?)\s+dan\s+Pasal\s+(\d+[A-Za-z]?)\s+disisipkan\b/i.exec(clean);
+  const yakniListMatch =
+    /\byakni\s+((?:(?:Pasal|Pasil|PasaJ|PaseJ)\s+[0-9OLIT]+[A-Za-z]?(?:\s*(?:,|dan)\s*)?)+)/i.exec(clean);
+
+  if (yakniListMatch) {
+    const rawTokens = Array.from(
+      yakniListMatch[1].matchAll(/\b(?:Pasal|Pasil|PasaJ|PaseJ)\s+([0-9OLIT]+[A-Za-z]?)\b/gi),
+    ).map((m) => normalizeInstructionArticleToken(m[1]));
+
+    const expectedSeq = diAntaraMatch
+      ? buildInsertedSequence(
+          normalizeInstructionArticleToken(diAntaraMatch[1]),
+          normalizeInstructionArticleToken(diAntaraMatch[2]),
+          rawTokens.length,
+        )
+      : [];
+
+    rawTokens.forEach((tok, idx) => {
+      const expected = expectedSeq[idx];
+      if (expected && tok !== expected && isOcrGlyphSimilar(tok, expected)) {
+        pushUnique(expected);
+      } else {
+        pushUnique(tok);
+      }
+    });
+    if (targets.length > 0) return targets;
+  }
+
+  const ketentuanMatches = clean.matchAll(
+    /\b(?:Ketentuan\s+(?:ayat\s*\([^)]+\)\s*(?:dan\s+ayat\s*\([^)]+\)\s*)?)?|sehingga\s+)Pasal\s+([0-9OLIT]+[A-Za-z]?)\s+(?:diubah|ditambah|disisipkan|berbunyi)\b/gi,
+  );
+  for (const m of ketentuanMatches) {
+    pushUnique(normalizeInstructionArticleToken(m[1]));
+  }
+  if (targets.length > 0) return targets;
+
+  const directMatches = clean.matchAll(/\bPasal\s+([0-9OLIT]+[A-Za-z]?)\s+(?:diubah|ditambah)\b/gi);
+  for (const m of directMatches) {
+    pushUnique(normalizeInstructionArticleToken(m[1]));
+  }
+  return targets;
 }
 
 export function createOfficialParser<Line extends LayoutLine = LayoutLine>() {
@@ -117,41 +232,6 @@ export function createOfficialParser<Line extends LayoutLine = LayoutLine>() {
   function through(parent?: Node<Line>) {
     stack = parent ? stack.slice(0, stack.indexOf(parent) + 1) : [];
   }
-
-  function isOcrGlyphSimilar(ocrNumber: string, officialNumber: string): boolean {
-  const a = ocrNumber.trim().toUpperCase();
-  const b = officialNumber.trim().toUpperCase();
-  if (!a || !b || a === b || a.length !== b.length) return false;
-  const pairs = new Set([
-    "8:B", "B:8",
-    "5:S", "S:5",
-    "0:O", "O:0",
-    "0:D", "D:0",
-    "0:Q", "Q:0",
-    "1:I", "I:1",
-    "1:L", "L:1",
-    "2:Z", "Z:2",
-    "6:G", "G:6",
-  ]);
-  let diffCount = 0;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] === b[i]) continue;
-    if (!pairs.has(`${a[i]}:${b[i]}`)) return false;
-    diffCount++;
-  }
-  return diffCount > 0;
-}
-
-function extractInstructionTargetArticle(instruction: string): string | null {
-  const clean = instruction.replace(/\s+/g, " ").trim();
-  const yakniMatch = /\byakni\s+Pasal\s+(\d+[A-Za-z]?)\b/i.exec(clean);
-  if (yakniMatch) return yakniMatch[1].toUpperCase();
-  const ketentuanMatch = /\bKetentuan\s+Pasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah|disisipkan)\b/i.exec(clean);
-  if (ketentuanMatch) return ketentuanMatch[1].toUpperCase();
-  const directMatch = /\bPasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah)\b/i.exec(clean);
-  if (directMatch) return directMatch[1].toUpperCase();
-  return null;
-}
 
 function append(line: Line) {
     const current = stack.at(-1);
@@ -299,23 +379,30 @@ function append(line: Line) {
       } else if (article) {
         bodyStarted = true;
         through(activeParagraph ?? activePart ?? activeChapter ?? base);
+        let resolvedArticle = article;
         let resolvedLabel = "Pasal " + article;
         let normalizedFromOcr = false;
         if (!exitCarrier && item) {
           const instructionText = item.lines.map((itemLine) => itemLine.text.trim()).join(" ");
-          const target = extractInstructionTargetArticle(instructionText);
-          if (target && isOcrGlyphSimilar(article, target)) {
-            resolvedLabel = "Pasal " + target;
+          const targets = extractInstructionTargetArticles(instructionText);
+          const childIndex = item.children.filter((child) => child.kind === "article").length;
+          const positionalTarget = targets[childIndex];
+          const matchedTarget =
+            (positionalTarget && isOcrGlyphSimilar(article, positionalTarget) ? positionalTarget : undefined) ??
+            targets.find((t) => isOcrGlyphSimilar(article, t));
+          if (matchedTarget) {
+            resolvedArticle = matchedTarget;
+            resolvedLabel = "Pasal " + matchedTarget;
             normalizedFromOcr = true;
           }
         }
-        const node = start("article", (base ? base.id + "-" : "") + "pasal-" + slug(article), line, resolvedLabel);
+        const node = start("article", (base ? base.id + "-" : "") + "pasal-" + slug(resolvedArticle), line, resolvedLabel);
         if (normalizedFromOcr) {
           node.labelSource = "normalized";
           issues.push(`Normalisasi nomor pasal OCR "Pasal ${article}" → "${resolvedLabel}" pada ${item?.label ?? item?.id}, hlm. ${line.page}.`);
         }
         if (declaredCarrier) numericCarrier = node;
-        if (/^\d+$/.test(article)) previousNumber = Number(article);
+        if (/^\d+$/.test(resolvedArticle)) previousNumber = Number(resolvedArticle);
       } else append(line);
     }
   }

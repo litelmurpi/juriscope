@@ -62,6 +62,7 @@ export interface OfficialDiffUnitPayload {
   identityCorrected?: boolean;
   labelSource?: "raw" | "normalized";
   partialWarning?: string | null;
+  unitTruncated?: boolean;
 }
 
 export interface OfficialDiffSummaryStats {
@@ -102,7 +103,14 @@ export type OfficialDiffApiResponse =
     }
   | {
       state: "unpaired";
-      reason: "no_amendment_found" | "metadata_unavailable" | "metadata_busy" | "metadata_offline";
+      reason:
+        | "no_amendment_found"
+        | "metadata_unavailable"
+        | "metadata_busy"
+        | "metadata_offline"
+        | "search_busy"
+        | "search_offline"
+        | "unsupported_document_type";
       pairingReason: string;
       chainStatus?: OfficialDiffChainStatus;
       chainWarning?: string | null;

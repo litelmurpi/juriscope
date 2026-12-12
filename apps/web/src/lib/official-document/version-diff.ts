@@ -1,61 +1,29 @@
 import {
   diffArticleText,
+  extractInstructionTargetArticles,
+  isOcrGlyphSimilar,
   scanArticleRisks,
   type RiskFlag,
 } from "@juriscope/legal-engine";
+import type {
+  OfficialDiffInlineSegment,
+  OfficialDiffLineRow,
+  OfficialDiffStatus,
+  OfficialDiffSummaryStats,
+  OfficialDiffUnitPayload,
+} from "./diff-types";
 import type { OfficialDocument, OfficialNode } from "./types";
 
-export type OfficialDiffStatus = "modified" | "added" | "deleted";
-
-export interface OfficialInlineSegment {
-  type: "equal" | "del" | "add";
-  text: string;
-}
-
-export interface OfficialDiffLine {
-  type: "context" | "del" | "add";
-  oldLineNumber: number | null;
-  newLineNumber: number | null;
-  segments: OfficialInlineSegment[];
-  text: string;
-}
-
-export interface OfficialDiffUnit {
-  id: string;
-  articleNumber: string;
-  label: string;
-  chapter: string | null;
-  status: OfficialDiffStatus;
-  beforeRef: string | null;
-  afterRef: string | null;
-  beforePage: number | null;
-  afterPage: number | null;
-  amendmentInstruction: string | null;
-  oldText: string;
-  newText: string;
-  addedLines: number;
-  removedLines: number;
-  lines: OfficialDiffLine[];
-  riskFlags: RiskFlag[];
-  identityCorrected?: boolean;
-  labelSource?: "raw" | "normalized";
-  partialWarning?: string | null;
-}
+export type { OfficialDiffStatus };
+export type OfficialInlineSegment = OfficialDiffInlineSegment;
+export type OfficialDiffLine = OfficialDiffLineRow;
+export type OfficialDiffUnit = OfficialDiffUnitPayload;
 
 export interface OfficialVersionDiffResult {
   beforeFrbr: string;
   afterFrbr: string;
   comparisonMode: "amendment" | "consolidated";
-  summary: {
-    modifiedCount: number;
-    addedCount: number;
-    deletedCount: number;
-    unchangedCount: number;
-    addedLines: number;
-    removedLines: number;
-    riskyUnitCount: number;
-    totalRiskFlags: number;
-  };
+  summary: OfficialDiffSummaryStats;
   units: OfficialDiffUnit[];
 }
 
@@ -91,48 +59,36 @@ const ABBREV_END_RE = /\b(?:No|a\.l|dkk|dsb|dst|ayat|Pasal|Huruf|s\.d|UU|PP)\.$/
 const AMENDMENT_PAIR_MAX_CELLS = 90_000;
 const SEGMENT_GAP_MAX_LINES = 60;
 
-function isOcrGlyphSimilar(ocrNumber: string, officialNumber: string): boolean {
-  const a = ocrNumber.trim().toUpperCase();
-  const b = officialNumber.trim().toUpperCase();
-  if (!a || !b || a === b || a.length !== b.length) return false;
-  const pairs = new Set([
-    "8:B", "B:8",
-    "5:S", "S:5",
-    "0:O", "O:0",
-    "0:D", "D:0",
-    "0:Q", "Q:0",
-    "1:I", "I:1",
-    "1:L", "L:1",
-    "2:Z", "Z:2",
-    "6:G", "G:6",
-  ]);
-  let diffCount = 0;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] === b[i]) continue;
-    if (!pairs.has(`${a[i]}:${b[i]}`)) return false;
-    diffCount++;
-  }
-  return diffCount > 0;
-}
+function resolveArticleKeyFromNode(node: OfficialNode): {
+  key: string;
+  identityCorrected: boolean;
+  labelSource?: "raw" | "normalized";
+} {
+  const rawNumber = node.label
+    ? node.label.replace(/^Pasal\s+/i, "").replace(/\s+/g, "")
+    : node.id.replace(/^.*pasal-/i, "");
+  const labelKey = normalizeArticleNumberKey(rawNumber);
+  const anchorMatch = /(?:^|-)pasal-(\d+[a-z]?)$/i.exec(node.id.trim());
+  const anchorKey = anchorMatch ? anchorMatch[1].toUpperCase() : null;
 
-function extractInstructionTargetArticle(instruction: string): string | null {
-  const clean = instruction.replace(/\s+/g, " ").trim();
-  const yakniMatch = /\byakni\s+Pasal\s+(\d+[A-Za-z]?)\b/i.exec(clean);
-  if (yakniMatch) return normalizeArticleNumberKey(yakniMatch[1]);
-  const ketentuanMatch = /\bKetentuan\s+Pasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah|disisipkan)\b/i.exec(clean);
-  if (ketentuanMatch) return normalizeArticleNumberKey(ketentuanMatch[1]);
-  const directMatch = /\bPasal\s+(\d+[A-Za-z]?)\s+(?:diubah|ditambah)\b/i.exec(clean);
-  if (directMatch) return normalizeArticleNumberKey(directMatch[1]);
-  return null;
+  if (anchorKey && anchorKey !== labelKey && /^\d+$/.test(anchorKey) && isOcrGlyphSimilar(labelKey, anchorKey)) {
+    return { key: anchorKey, identityCorrected: true, labelSource: "normalized" };
+  }
+  return { key: labelKey, identityCorrected: false, labelSource: node.labelSource };
 }
 
 export function extractDeletedPasalKeysFromInstruction(instruction: string): string[] {
   if (!instruction || !/\bdihapus\b/i.test(instruction)) return [];
-  const clauses = instruction.split(/[.;:]+/);
+  const rawClauses = instruction.split(/[.;:]+/);
+  const clauses = rawClauses.flatMap((part) =>
+    /\btetap\b/i.test(part)
+      ? part.split(/\btetap(?:\s+dengan\s+perubahan)?(?:\s*,\s*dan|\s*,\s*|\s+dan\s+)/i)
+      : [part],
+  );
   const deletedKeys: string[] = [];
   const seen = new Set<string>();
   const listDeleteRe =
-    /\b(?:Ketentuan\s+)?((?:Pasal\s+\d{1,4}(?:\s*[A-Za-z])?(?:\s*(?:,|dan)\s*Pasal\s+\d{1,4}(?:\s*[A-Za-z])?)*))\s+dihapus\b/gi;
+    /\b(?:Ketentuan\s+)?((?:Pasal\s+\d{1,4}(?:\s*[A-Za-z])?(?:\s*(?:,\s*dan|,|dan)\s*Pasal\s+\d{1,4}(?:\s*[A-Za-z])?)*))\s+dihapus\b/gi;
 
   for (const rawClause of clauses) {
     const clause = rawClause.replace(/\s+/g, " ").trim();
@@ -232,20 +188,19 @@ function collectSubstantiveArticles(doc: OfficialDocument): ExtractedArticleEntr
         node.children.some((child) => child.kind === "amendment-item");
 
       if (node.kind === "article" && !isCarrierArticle) {
-        const rawNumber = node.label
-          ? node.label.replace(/^Pasal\s+/i, "").replace(/\s+/g, "")
-          : node.id.replace(/^.*pasal-/i, "");
-        const key = normalizeArticleNumberKey(rawNumber);
+        const resolved = resolveArticleKeyFromNode(node);
         const logicalLines = extractArticleLogicalLines(node);
         articles.push({
-          number: key,
-          key,
+          number: resolved.key,
+          key: resolved.key,
           anchor: node.id.toLowerCase(),
           chapter: nextChapter,
           page: node.pageStart,
           logicalLines,
           plainText: logicalLines.join("\n"),
           insideAttachment: nextAttachment,
+          ...(resolved.identityCorrected ? { identityCorrected: true } : {}),
+          ...(resolved.labelSource ? { labelSource: resolved.labelSource } : {}),
         });
       }
 
@@ -282,20 +237,19 @@ function collectAmendmentItems(doc: OfficialDocument): ExtractedAmendmentItem[] 
           ? [node.label, node.heading].filter(Boolean).join(" — ") || chapter
           : chapter;
       if (node.kind === "article") {
-        const rawNumber = node.label
-          ? node.label.replace(/^Pasal\s+/i, "").replace(/\s+/g, "")
-          : node.id.replace(/^.*pasal-/i, "");
-        const key = normalizeArticleNumberKey(rawNumber);
+        const resolved = resolveArticleKeyFromNode(node);
         const logicalLines = extractArticleLogicalLines(node);
         out.push({
-          number: key,
-          key,
+          number: resolved.key,
+          key: resolved.key,
           anchor: node.id.toLowerCase(),
           chapter: nextChapter,
           page: node.pageStart,
           logicalLines,
           plainText: logicalLines.join("\n"),
           insideAttachment: false,
+          ...(resolved.identityCorrected ? { identityCorrected: true } : {}),
+          ...(resolved.labelSource ? { labelSource: resolved.labelSource } : {}),
         });
       }
       walkArticlesInsideItem(node.children, nextChapter, out);
@@ -313,15 +267,30 @@ function collectAmendmentItems(doc: OfficialDocument): ExtractedAmendmentItem[] 
           .replace(/([A-Za-z0-9])-\s+([a-z])/g, "$1-$2");
         const articles: ExtractedArticleEntry[] = [];
         walkArticlesInsideItem(node.children, null, articles);
-        const instructionTarget = extractInstructionTargetArticle(instruction);
-        if (instructionTarget && articles.length === 1) {
-          const entry = articles[0]!;
-          if (entry.key !== instructionTarget && isOcrGlyphSimilar(entry.key, instructionTarget)) {
-            entry.number = instructionTarget;
-            entry.key = instructionTarget;
-            entry.identityCorrected = true;
-            entry.labelSource = "normalized";
+        const instructionTargets = extractInstructionTargetArticles(instruction);
+        if (instructionTargets.length > 0 && articles.length > 0) {
+          const usedTargets = new Set<string>();
+          for (const entry of articles) {
+            if (instructionTargets.includes(entry.key)) {
+              usedTargets.add(entry.key);
+            }
           }
+          articles.forEach((entry, idx) => {
+            if (instructionTargets.includes(entry.key)) return;
+            const positional = instructionTargets[idx];
+            const candidate =
+              (positional && !usedTargets.has(positional) && isOcrGlyphSimilar(entry.key, positional)
+                ? positional
+                : undefined) ??
+              instructionTargets.find((t) => !usedTargets.has(t) && isOcrGlyphSimilar(entry.key, t));
+            if (candidate) {
+              usedTargets.add(candidate);
+              entry.number = candidate;
+              entry.key = candidate;
+              entry.identityCorrected = true;
+              entry.labelSource = "normalized";
+            }
+          });
         }
         items.push({
           id: node.id.toLowerCase(),

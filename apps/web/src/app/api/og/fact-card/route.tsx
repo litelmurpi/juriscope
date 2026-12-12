@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { diffArticleText } from "@juriscope/legal-engine";
 import { ImageResponse } from "next/og";
 import { resolveArticleDiffContext } from "@/lib/workspace/article-source";
-import { articleRefSchema, diffContextStatusSchema } from "@/lib/workspace/contract";
+import { articleRefSchema, diffContextStatusSchema, frbrSchema } from "@/lib/workspace/contract";
 import { workspaceError } from "@/lib/workspace/http";
 
 export const runtime = "nodejs";
@@ -48,21 +48,48 @@ function EmptyVersion({ label, subtitle, message, width }: { label: string; subt
   );
 }
 
+const ALLOWED_FACT_CARD_PARAMS = new Set([
+  "ref",
+  "before",
+  "diffStatus",
+  "opponentFrbr",
+  "beforeVersion",
+  "afterVersion",
+]);
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const ref = articleRefSchema.safeParse(params.get("ref"));
   const beforeRef = articleRefSchema.optional().safeParse(params.get("before") ?? undefined);
   const diffStatus = diffContextStatusSchema.optional().safeParse(params.get("diffStatus") ?? undefined);
-  if (!ref.success || !beforeRef.success || !diffStatus.success || params.getAll("ref").length !== 1
-    || params.getAll("before").length > 1 || params.getAll("diffStatus").length > 1
-    || [...params.keys()].some((key) => key !== "ref" && key !== "before" && key !== "diffStatus")) {
+  const opponentFrbr = frbrSchema.optional().safeParse(params.get("opponentFrbr") ?? undefined);
+  const beforeVersion = params.get("beforeVersion")?.trim().slice(0, 120) || undefined;
+  const afterVersion = params.get("afterVersion")?.trim().slice(0, 120) || undefined;
+  if (
+    !ref.success ||
+    !beforeRef.success ||
+    !diffStatus.success ||
+    !opponentFrbr.success ||
+    params.getAll("ref").length !== 1 ||
+    params.getAll("before").length > 1 ||
+    params.getAll("diffStatus").length > 1 ||
+    params.getAll("opponentFrbr").length > 1 ||
+    params.getAll("beforeVersion").length > 1 ||
+    params.getAll("afterVersion").length > 1 ||
+    [...params.keys()].some((key) => !ALLOWED_FACT_CARD_PARAMS.has(key))
+  ) {
     return workspaceError("invalid_request", 400);
   }
 
   try {
-    const pair = await resolveArticleDiffContext(ref.data, beforeRef.data, diffStatus.data);
+    const pair = await resolveArticleDiffContext(
+      ref.data,
+      beforeRef.data,
+      diffStatus.data,
+      opponentFrbr.data,
+    );
     if (pair instanceof Response) return pair;
-    const { after, before } = pair;
+    const { after, before, opponentMeta } = pair;
     const headingLabel = after?.label ?? before?.label ?? "Pasal";
     const afterText = after?.text.replace(/\s+/g, " ").trim() ?? "";
     const beforeText = before?.text.replace(/\s+/g, " ").trim() ?? "";
@@ -95,9 +122,9 @@ export async function GET(request: Request) {
           )}
           {showAddedEmptyBefore && (
             <EmptyVersion
-              label="Sebelum"
-              subtitle="Versi terdahulu"
-              message="Belum ada pada versi sebelumnya (pasal baru ditambahkan)."
+              label="Versi pembanding"
+              subtitle={beforeVersion ?? opponentMeta?.title ?? "Versi pembanding"}
+              message="Belum termuat pada versi pembanding (pasal ditambahkan)."
               width={530}
             />
           )}
@@ -112,8 +139,8 @@ export async function GET(request: Request) {
           {showDeletedEmptyAfter && (
             <EmptyVersion
               label="Sesudah"
-              subtitle="Versi terbaru"
-              message="Pasal ini dihapus pada versi terbaru."
+              subtitle={afterVersion ?? opponentMeta?.title ?? "Versi pembanding"}
+              message="Pasal ini tidak termuat / dihapus pada versi pembanding."
               width={530}
             />
           )}

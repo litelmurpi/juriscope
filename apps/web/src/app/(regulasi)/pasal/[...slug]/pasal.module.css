@@ -2882,3 +2882,38 @@
   color: var(--ink-primary);
 }
 
+.splitAlignedUnit {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.splitAlignedUnit:last-child {
+  border-bottom: 0;
+}
+
+.splitLinePairGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.splitLineCell {
+  padding: calc(4px * var(--doc-scale)) calc(18px * var(--doc-scale));
+  min-width: 0;
+}
+
+.splitLineCell + .splitLineCell {
+  border-left: 1px solid var(--line-border);
+}
+
+.splitLinePlaceholder {
+  min-height: 1.5em;
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(120, 113, 108, 0.05) 6px,
+    rgba(120, 113, 108, 0.05) 12px
+  );
+}

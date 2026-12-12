@@ -14,12 +14,25 @@ export async function GET(request: Request) {
   const targets = params.getAll("target");
   const before = params.get("before") ?? undefined;
   const diffStatus = params.get("diffStatus") ?? undefined;
+  const opponentFrbr = params.get("opponentFrbr") ?? undefined;
+  const beforeVersion = params.get("beforeVersion") ?? undefined;
+  const afterVersion = params.get("afterVersion") ?? undefined;
   const comparisonId = params.get("comparisonId");
-  if (comparisonId !== null && (targets.length || before !== undefined || diffStatus !== undefined)) {
+  if (
+    comparisonId !== null &&
+    (targets.length ||
+      before !== undefined ||
+      diffStatus !== undefined ||
+      opponentFrbr !== undefined ||
+      beforeVersion !== undefined ||
+      afterVersion !== undefined)
+  ) {
     return workspaceError("invalid_request", 400);
   }
   const query = rdpuExportQuerySchema.safeParse(
-    comparisonId === null ? { targets, before, diffStatus } : { comparisonId },
+    comparisonId === null
+      ? { targets, before, diffStatus, opponentFrbr, beforeVersion, afterVersion }
+      : { comparisonId },
   );
   if (!query.success) return workspaceError("invalid_request", 400);
 
@@ -50,9 +63,15 @@ export async function GET(request: Request) {
   try {
     const db = getDb();
     if (!db) return workspaceError("storage_unavailable", 503);
-    const { before, diffStatus: targetDiffStatus } = query.data;
+    const {
+      before,
+      diffStatus: targetDiffStatus,
+      opponentFrbr,
+      beforeVersion,
+      afterVersion,
+    } = query.data;
     const results = await Promise.all(query.data.targets.map(async (ref) => {
-      const source = await resolveArticleDiffContext(ref, before, targetDiffStatus);
+      const source = await resolveArticleDiffContext(ref, before, targetDiffStatus, opponentFrbr);
       if (source instanceof Response) return source;
       const thread = await getCommentThread(db, ref);
       return { source, thread };
@@ -62,7 +81,7 @@ export async function GET(request: Request) {
     for (const result of results) {
       if (result instanceof Response) return result;
       const { source, thread } = result;
-      const { after, before, sources } = source;
+      const { after, before, sources, opponentMeta } = source;
       const primary = after ?? before;
       if (!primary) return workspaceError("not_found", 404);
       regulation ??= {
@@ -70,8 +89,16 @@ export async function GET(request: Request) {
         ref: primary.regulationRef,
         status: primary.status,
         sourceUrl: primary.sourceUrl,
-        beforeLabel: before?.title ?? (targetDiffStatus === "added" ? "Belum ada versi pembanding" : null),
-        afterLabel: after ? after.title : "Pasal dihapus pada versi terbaru",
+        beforeLabel:
+          before?.title ??
+          beforeVersion ??
+          opponentMeta?.title ??
+          (targetDiffStatus === "added" ? "Belum termuat pada versi pembanding" : null),
+        afterLabel:
+          after?.title ??
+          afterVersion ??
+          opponentMeta?.title ??
+          "Tidak termuat / dihapus pada versi pembanding",
       };
       articles.push({
         unitId: primary.ref,

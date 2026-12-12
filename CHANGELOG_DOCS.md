@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-12 20:15 WIB] — `PRD.md` (v1.13 → v1.14)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui [PRD.md](PRD.md) metadata ke `v1.14` dan melengkapi §7 mengenai kontrak `/api/regulasi/diff` (batching maks. 2 PDF, `chainStatus`, penolakan parameter berulang & putusan MK, validasi `beforePdf`/`afterPdf` terhadap `sourceCandidates`, serta batas keras payload `< 3,5 MB` dengan `truncated`/`unitTruncated`), dukungan parameter `diffStatus` + `opponentFrbr`/`beforeVersion`/`afterVersion` pada `/api/export/rdpu/pdf`, `/api/og/fact-card`, dan `/api/ai/explain`.
+- **Alasan:** Menindaklanjuti temuan P2-8 dari verifikasi ulang QA Fase 2 agar versi dan kontrak API pada `PRD.md` selaras sepenuhnya dengan implementasi final.
+
 ### [2026-12-12 18:10 WIB] — `PRD.md` & `FEATURES.md` (v1.7 → v1.8)
 - **Pelaku:** AI Agent (Antigravity)
 - **Perubahan:** Memperbarui [PRD.md](PRD.md) §7 dan [FEATURES.md](FEATURES.md) untuk mendokumentasikan `/api/regulasi/diff` (snapshot multi-tahap, inversi arah kanonik, rekonsiliasi nomor pasal OCR, penjagaan ukuran payload `< 3,5 MB`), dukungan `diffStatus` dan isolasi cache pada `/api/ai/explain`, `/api/export/rdpu`, `/api/og/fact-card`, serta label UI berbahasa Indonesia (`Pasal yang Berubah`, `Tampilan Gabungan`, `Berdampingan` sejajar per baris pada ≥ 1024px).

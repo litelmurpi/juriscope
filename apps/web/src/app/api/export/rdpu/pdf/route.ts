@@ -4,10 +4,31 @@ import { GET as getRdpuData } from "../route";
 
 export const runtime = "nodejs";
 
+const ALLOWED_PARAMS = new Set([
+  "target",
+  "before",
+  "comparisonId",
+  "diffStatus",
+  "opponentFrbr",
+  "beforeVersion",
+  "afterVersion",
+]);
+
+const SINGLE_VALUE_PARAMS = [
+  "before",
+  "comparisonId",
+  "diffStatus",
+  "opponentFrbr",
+  "beforeVersion",
+  "afterVersion",
+] as const;
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  if ([...params.keys()].some((key) => !["target", "before", "comparisonId"].includes(key))
-    || params.getAll("before").length > 1 || params.getAll("comparisonId").length > 1) {
+  if (
+    [...params.keys()].some((key) => !ALLOWED_PARAMS.has(key)) ||
+    SINGLE_VALUE_PARAMS.some((key) => params.getAll(key).length > 1)
+  ) {
     return workspaceError("invalid_request", 400);
   }
 

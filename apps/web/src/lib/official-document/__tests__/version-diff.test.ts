@@ -289,9 +289,118 @@ describe("diffOfficialDocuments", () => {
     expect(result.units[0]?.afterRef).toBe("akn/id/act/uu/2024/1#pasal-i-angka-1-pasal-168");
   });
 
-  it("extracts multi-article deletions and ignores ayat/penjelasan deletions", () => {
+  it("extracts multi-article deletions and ignores ayat/penjelasan/tetap clauses", () => {
     expect(extractDeletedPasalKeysFromInstruction("Pasal 5 dan Pasal 6 dihapus.")).toEqual(["5", "6"]);
+    expect(extractDeletedPasalKeysFromInstruction("Pasal 5, Pasal 6, dan Pasal 7 dihapus.")).toEqual([
+      "5",
+      "6",
+      "7",
+    ]);
+    expect(extractDeletedPasalKeysFromInstruction("Pasal 5 tetap dan Pasal 6 dihapus.")).toEqual(["6"]);
     expect(extractDeletedPasalKeysFromInstruction("Ketentuan ayat (1) Pasal 5 dihapus.")).toEqual([]);
     expect(extractDeletedPasalKeysFromInstruction("Penjelasan Pasal 5 dihapus.")).toEqual([]);
+  });
+
+  it("reconciles multi-article insertions (16B, 27B), 64El -> 64B, and anchor-based Pasal 4O -> 40", () => {
+    const beforeDoc = makeDoc("akn/id/act/uu/2008/11", [
+      {
+        id: "pasal-40",
+        kind: "article",
+        label: "Pasal 40",
+        heading: null,
+        pageStart: 10,
+        pageEnd: 10,
+        lines: [{ text: "Teks lama Pasal 40.", indent: 0, align: "left", page: 10 }],
+        children: [],
+      },
+    ]);
+
+    const afterDoc = makeDoc("akn/id/act/uu/2024/1", [
+      {
+        id: "pasal-i",
+        kind: "article",
+        label: "Pasal I",
+        heading: null,
+        pageStart: 1,
+        pageEnd: 32,
+        lines: [{ text: "Pasal I", indent: 0, align: "center", page: 1 }],
+        children: [
+          {
+            id: "pasal-i-angka-9",
+            kind: "amendment-item",
+            label: "Angka 9",
+            heading: null,
+            pageStart: 8,
+            pageEnd: 8,
+            lines: [
+              {
+                text: "9. Di antara Pasal 27 dan Pasal 28 disisipkan 2 (dua) pasal, yakni Pasal 27A dan Pasal 27B sehingga berbunyi sebagai berikut:",
+                indent: 0,
+                align: "left",
+                page: 8,
+              },
+            ],
+            children: [
+              {
+                id: "pasal-i-angka-9-pasal-27a",
+                kind: "article",
+                label: "Pasal 27A",
+                heading: null,
+                pageStart: 8,
+                pageEnd: 8,
+                lines: [{ text: "Isi 27A.", indent: 0, align: "left", page: 8 }],
+                children: [],
+              },
+              {
+                id: "pasal-i-angka-9-pasal-278",
+                kind: "article",
+                label: "Pasal 278",
+                heading: null,
+                pageStart: 8,
+                pageEnd: 8,
+                lines: [{ text: "Isi 27B.", indent: 0, align: "left", page: 8 }],
+                children: [],
+              },
+            ],
+          },
+          {
+            id: "pasal-i-angka-13",
+            kind: "amendment-item",
+            label: "Angka 13",
+            heading: null,
+            pageStart: 12,
+            pageEnd: 12,
+            lines: [
+              {
+                text: "13. Ketentuan Pasal 4O diubah sehingga berbunyi sebagai berikut:",
+                indent: 0,
+                align: "left",
+                page: 12,
+              },
+            ],
+            children: [
+              {
+                id: "pasal-i-angka-13-pasal-40",
+                kind: "article",
+                label: "Pasal 4O",
+                heading: null,
+                pageStart: 12,
+                pageEnd: 12,
+                lines: [{ text: "Teks baru Pasal 40.", indent: 0, align: "left", page: 12 }],
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    const result = diffOfficialDocuments(beforeDoc, afterDoc);
+    expect(result.units.find((u) => u.articleNumber === "27B")).toBeDefined();
+    const unit40 = result.units.find((u) => u.articleNumber === "40");
+    expect(unit40).toBeDefined();
+    expect(unit40?.status).toBe("modified");
+    expect(unit40?.label).toBe("Pasal 40");
+    expect(result.units.find((u) => u.articleNumber === "4O")).toBeUndefined();
   });
 });
