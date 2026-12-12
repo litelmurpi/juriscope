@@ -326,9 +326,10 @@
   }
 
   .workspaceGridOfficial .treeCard,
-  .workspaceGridOfficial .rightRail {
+  .workspaceGridOfficial .rightRail,
+  .rightRail {
     position: sticky;
-    top: 82px;
+    top: 80px;
     max-height: calc(100vh - 96px);
     max-height: calc(100dvh - 96px);
     overflow-y: auto;

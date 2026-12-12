@@ -99,6 +99,10 @@ import type {
   ChatSession,
   personaSchema,
 } from "@/lib/workspace/contract";
+import {
+  buildDiffExplainRequestBody,
+  shouldApplyDiffScrollspy,
+} from "./official-diff-helpers";
 import styles from "./pasal.module.css";
 
 const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
@@ -1345,6 +1349,9 @@ export function OfficialPasalView({
   const analysisCloseBtnRef = React.useRef<HTMLButtonElement | null>(null);
   const streamRef = React.useRef<HTMLDivElement | null>(null);
   const diffStreamRef = React.useRef<HTMLDivElement | null>(null);
+  const pinnedDiffUnitIdRef = React.useRef<string | null>(null);
+  const isPointerInRightRailRef = React.useRef(false);
+  const sideRailInteractedUntilRef = React.useRef(0);
   const resumedRef = React.useRef(false);
   const nodesRef = React.useRef(nodes);
   nodesRef.current = nodes;
@@ -1812,6 +1819,12 @@ export function OfficialPasalView({
         }
 
         if (payload.state === "ready") {
+          if (
+            pinnedDiffUnitIdRef.current &&
+            !payload.units.some((u) => u.id === pinnedDiffUnitIdRef.current)
+          ) {
+            pinnedDiffUnitIdRef.current = null;
+          }
           setActiveDiffUnitId((prev) => {
             if (prev && payload.units.some((u) => u.id === prev)) return prev;
             const currentId = activeArticleIdRef.current;
@@ -2520,7 +2533,17 @@ export function OfficialPasalView({
     };
 
     const updateVisibleDiffUnit = () => {
-      if (Date.now() < suppressScrollspyUntilRef.current) return;
+      if (
+        !shouldApplyDiffScrollspy({
+          now: Date.now(),
+          suppressUntil: suppressScrollspyUntilRef.current,
+          pinnedDiffUnitId: pinnedDiffUnitIdRef.current,
+          isPointerInRightRail: isPointerInRightRailRef.current,
+          sideRailInteractedUntil: sideRailInteractedUntilRef.current,
+        })
+      ) {
+        return;
+      }
       if (offsets.length === 0) return;
       const threshold = window.scrollY + 110;
       let lo = 0;
@@ -2577,8 +2600,9 @@ export function OfficialPasalView({
     };
   }, [activeTab, articleAnchorByNumber, diffData, diffViewMode, isDiffViewActive, zoomIndex]);
 
-  const jumpToDiffUnit = React.useCallback(
+  const selectDiffUnit = React.useCallback(
     (unit: OfficialDiffUnitPayload) => {
+      pinnedDiffUnitIdRef.current = unit.id;
       setActiveDiffUnitId(unit.id);
       const targetAnchorId = articleAnchorByNumber.get(
         normalizeArticleNumKey(unit.articleNumber),
@@ -2587,13 +2611,26 @@ export function OfficialPasalView({
         setActiveArticleId(targetAnchorId);
         setActiveOutlineId(targetAnchorId);
       }
+    },
+    [articleAnchorByNumber],
+  );
+
+  const clearDiffPinFromStream = React.useCallback(() => {
+    if (Date.now() < suppressScrollspyUntilRef.current) return;
+    if (isPointerInRightRailRef.current || Date.now() < sideRailInteractedUntilRef.current) return;
+    pinnedDiffUnitIdRef.current = null;
+  }, []);
+
+  const jumpToDiffUnit = React.useCallback(
+    (unit: OfficialDiffUnitPayload) => {
+      selectDiffUnit(unit);
       suppressScrollspyUntilRef.current = Date.now() + 1200;
       const domId = diffViewMode === "split" ? `split-${unit.id}` : `diff-${unit.id}`;
       window.requestAnimationFrame(() => {
         scrollTargetIntoView(domId, false);
       });
     },
-    [articleAnchorByNumber, diffViewMode, scrollTargetIntoView],
+    [diffViewMode, scrollTargetIntoView, selectDiffUnit],
   );
 
   // AI Explain fetch for active article or diff unit + persona (triggered only by explicit user action)
@@ -2735,20 +2772,23 @@ export function OfficialPasalView({
       const controller = new AbortController();
       explainControllersRef.current.set(key, controller);
 
+      const requestBody =
+        target.kind === "diff"
+          ? buildDiffExplainRequestBody({
+              articleRef: ref,
+              beforeRef,
+              diffStatus,
+              persona,
+              diffData,
+            })
+          : { articleRef: ref, persona };
+
       setImpactLoadingKeys((prev) => ({ ...prev, [key]: true }));
       try {
         const response = await fetch("/api/ai/explain", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            articleRef: ref,
-            ...(beforeRef ? { beforeArticleRef: beforeRef } : {}),
-            ...(diffStatus ? { diffStatus } : {}),
-            ...(opponentFrbr ? { opponentFrbr } : {}),
-            ...(beforeVersion ? { beforeVersion } : {}),
-            ...(afterVersion ? { afterVersion } : {}),
-            persona,
-          }),
+          body: JSON.stringify(requestBody),
           signal: controller.signal,
         });
         if (!response.ok) {
@@ -2797,7 +2837,7 @@ export function OfficialPasalView({
         setImpactCache((prev) => ({ ...prev, [key]: buildFallback() }));
       }
     },
-    [normalizedFrbr, risksByNodeId],
+    [diffData, normalizedFrbr, risksByNodeId],
   );
 
   React.useEffect(() => {
@@ -4170,7 +4210,13 @@ export function OfficialPasalView({
             </button>
           </div>
         ) : (
-          <div ref={diffStreamRef} className={styles.hunksWrap}>
+          <div
+            ref={diffStreamRef}
+            className={styles.hunksWrap}
+            onWheel={clearDiffPinFromStream}
+            onTouchStart={clearDiffPinFromStream}
+            onPointerDown={clearDiffPinFromStream}
+          >
             {unitsToRender.map((unit) => {
               const showChapter = Boolean(unit.chapter && unit.chapter !== lastChapter);
               if (unit.chapter) lastChapter = unit.chapter;
@@ -4193,7 +4239,7 @@ export function OfficialPasalView({
                   key={unit.id}
                   id={`diff-${unit.id}`}
                   data-diff-unit-id={unit.id}
-                  onClick={() => setActiveDiffUnitId(unit.id)}
+                  onClick={() => selectDiffUnit(unit)}
                   className={`${styles.hunkBlock} ${isFocused ? styles.hunkBlockFocused : ""}`}
                 >
                   {showChapter && <div className={styles.inlineChapterRow}>{unit.chapter}</div>}
@@ -4307,7 +4353,12 @@ export function OfficialPasalView({
           </div>
         </div>
 
-        <div ref={diffStreamRef}>
+        <div
+          ref={diffStreamRef}
+          onWheel={clearDiffPinFromStream}
+          onTouchStart={clearDiffPinFromStream}
+          onPointerDown={clearDiffPinFromStream}
+        >
           {unitsToRender.map((unit) => {
             const pairedRows = pairSplitDiffLines(unit.lines);
             const isFocused = activeDiffUnit?.id === unit.id;
@@ -4316,7 +4367,7 @@ export function OfficialPasalView({
                 key={`split-row-${unit.id}`}
                 id={`split-${unit.id}`}
                 data-diff-unit-id={unit.id}
-                onClick={() => setActiveDiffUnitId(unit.id)}
+                onClick={() => selectDiffUnit(unit)}
                 className={`${styles.splitAlignedUnit} ${
                   isFocused ? styles.hunkBlockFocused : ""
                 }`}
@@ -5162,6 +5213,25 @@ export function OfficialPasalView({
             <aside
               className={`${styles.rightRail} ${styles.officialDesktopOnly}`}
               aria-label="Analisis, identitas, dan relasi peraturan"
+              onPointerEnter={() => {
+                isPointerInRightRailRef.current = true;
+                sideRailInteractedUntilRef.current = Date.now() + 2500;
+              }}
+              onPointerLeave={() => {
+                isPointerInRightRailRef.current = false;
+              }}
+              onPointerDownCapture={() => {
+                sideRailInteractedUntilRef.current = Date.now() + 2500;
+              }}
+              onFocusCapture={() => {
+                sideRailInteractedUntilRef.current = Date.now() + 2500;
+              }}
+              onWheel={() => {
+                sideRailInteractedUntilRef.current = Date.now() + 2500;
+              }}
+              onTouchStart={() => {
+                sideRailInteractedUntilRef.current = Date.now() + 2500;
+              }}
             >
               {pageMode === "perubahan" && (
                 <>

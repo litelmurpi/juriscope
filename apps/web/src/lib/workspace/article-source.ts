@@ -1,10 +1,18 @@
 import "server-only";
 
 import { flattenArticles, getOfficialDocument } from "@/lib/official-document";
+import { loadStageDocumentsInBatches } from "@/lib/official-document/diff-route-helpers";
+import type { OfficialDocument } from "@/lib/official-document/types";
+import { buildConsolidatedSnapshot } from "@/lib/official-document/version-diff";
+import { discoverVersionPair } from "@/lib/official-document/version-pairing";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import type { GroundingSource } from "@/lib/ai";
 import { workspaceError } from "./http";
-import { articleRefPattern, findReferencedArticle } from "./article-reference";
+import {
+  articleRefPattern,
+  extractPasalKeyFromAnchor,
+  findReferencedArticle,
+} from "./article-reference";
 
 export function articleRefParts(ref: string) {
   const [regulationRef = "", anchor = ""] = ref.split("#");
@@ -71,24 +79,58 @@ export async function resolveArticleDiffContext(
   opponentFrbr?: string,
 ) {
   let opponentMeta: { frbr: string; title: string } | null = null;
-  if (opponentFrbr && (diffStatus === "added" || diffStatus === "deleted")) {
+  if (diffStatus === "added" || diffStatus === "deleted") {
+    if (!opponentFrbr) {
+      return workspaceError("invalid_request", 400);
+    }
+    const primaryRef = diffStatus === "deleted" ? (beforeRef ?? ref) : ref;
+    const primaryPath = regulationPath(articleRefParts(primaryRef).regulationRef);
     const oppPath = regulationPath(opponentFrbr);
-    const anchor = articleRefParts(ref).href.split("#")[1] ?? "";
-    if (!oppPath) return workspaceError("invalid_request", 400);
-    const [oppReg, oppDoc] = await Promise.all([
-      getRegulation(oppPath),
-      getOfficialDocument(oppPath),
-    ]);
+    const anchor = articleRefParts(primaryRef).href.split("#")[1] ?? "";
+    if (!oppPath || !primaryPath || oppPath.toLowerCase() === primaryPath.toLowerCase()) {
+      return workspaceError("invalid_request", 400);
+    }
+
+    const oppReg = await getRegulation(oppPath);
     if (oppReg.state === "not-found") return workspaceError("not_found", 404);
-    if (oppReg.state !== "ready" || oppDoc.state !== "ready") {
-      return workspaceError("source_unavailable", 503);
+    if (oppReg.state !== "ready") return workspaceError("source_unavailable", 503);
+
+    const oppPairing = await discoverVersionPair(oppPath, oppReg.work);
+    if (oppPairing.unsupportedReason === "unsupported_document_type") {
+      return workspaceError("invalid_request", 400);
     }
-    if (diffStatus === "added" && anchor) {
-      const oppArticles = flattenArticles(oppDoc.document);
-      if (findReferencedArticle(oppArticles, anchor)) {
-        return workspaceError("invalid_request", 400);
+
+    const normalizedOppPath = oppPath.toLowerCase();
+    const oppIdx = oppPairing.chainFrbrs.findIndex((item) => item.toLowerCase() === normalizedOppPath);
+    const oppChainFrbrs =
+      oppIdx !== -1 ? oppPairing.chainFrbrs.slice(0, oppIdx + 1) : [normalizedOppPath];
+
+    const docResults = await loadStageDocumentsInBatches(
+      oppChainFrbrs,
+      { beforeFrbr: normalizedOppPath, afterFrbr: normalizedOppPath },
+      getOfficialDocument,
+    );
+    const oppChainDocs: OfficialDocument[] = [];
+    for (const stageFrbr of oppChainFrbrs) {
+      const stageResult = docResults.get(stageFrbr);
+      if (!stageResult || stageResult.state !== "ready") {
+        return workspaceError("source_unavailable", 503);
       }
+      oppChainDocs.push(stageResult.document);
     }
+
+    const oppSnapshot = buildConsolidatedSnapshot(oppChainDocs);
+    const pasalKey = anchor ? extractPasalKeyFromAnchor(anchor) : null;
+    const targetDoc = oppChainDocs[oppChainDocs.length - 1]!;
+    const existsInOpponent =
+      pasalKey && !anchor.toLowerCase().startsWith("lampiran-")
+        ? oppSnapshot.has(pasalKey)
+        : Boolean(findReferencedArticle(flattenArticles(targetDoc), anchor));
+
+    if (existsInOpponent) {
+      return workspaceError("invalid_request", 400);
+    }
+
     opponentMeta = { frbr: oppPath, title: oppReg.work.title };
   }
 
