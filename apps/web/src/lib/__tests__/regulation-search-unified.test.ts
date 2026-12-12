@@ -116,4 +116,49 @@ describe("unified /pasal search routing", () => {
       expect(result.sourceUrl).toBe("https://peraturan.bpk.go.id/Download/12345/uu-19-2016.pdf");
     }
   });
+
+  it("uses short 3500ms timeout without 429 retry for searchRegulations", async () => {
+    vi.stubEnv("PASAL_ID_TOKEN", "test-token");
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 429, headers: { "retry-after": "0" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await searchRegulations("UMKM", 5);
+    expect(response.state).toBe("busy");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(timeoutSpy).toHaveBeenCalledWith(3500);
+    timeoutSpy.mockRestore();
+  });
+
+  it("uses 8000ms timeout and retries once on 429 for getRegulation", async () => {
+    vi.stubEnv("PASAL_ID_TOKEN", "test-token");
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "0" } }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            work: {
+              frbr_uri: "/akn/id/act/uu/2020/11",
+              title: "Undang-Undang Nomor 11 Tahun 2020 tentang Cipta Kerja",
+              type: "uu",
+              number: "11",
+              year: 2020,
+              status: "berlaku",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getRegulation("akn/id/act/uu/2020/11");
+    expect(result.state).toBe("ready");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy).toHaveBeenCalledWith(8000);
+    timeoutSpy.mockRestore();
+  });
 });

@@ -43,7 +43,11 @@ function httpsLink(value: string | null | undefined) {
   return url.href;
 }
 
-async function requestPasalId(path: string) {
+async function requestPasalId(
+  path: string,
+  options: { timeoutMs?: number; retryOn429?: boolean } = {},
+) {
+  const { timeoutMs = 8000, retryOn429 = true } = options;
   const token = process.env.PASAL_ID_TOKEN?.trim();
   if (!token) return { status: 503, body: null };
 
@@ -51,11 +55,11 @@ async function requestPasalId(path: string) {
     const request = () => fetch(new URL(path, base), {
       headers: { Authorization: "Bearer " + token, Accept: "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeoutMs),
       next: { revalidate: 300 },
     });
     let response = await request();
-    if (response.status === 429) {
+    if (retryOn429 && response.status === 429) {
       const header = response.headers.get("retry-after");
       const seconds = header === null ? 0.75 : Number(header);
       const wait = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header ?? "") - Date.now();
@@ -76,7 +80,10 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
   if (query.length < 2) return { state: "ready", results: [] };
 
   const params = new URLSearchParams({ q: query, limit: String(limit) });
-  const { status, body } = await requestPasalId("search?" + params);
+  const { status, body } = await requestPasalId("search?" + params, {
+    timeoutMs: 3500,
+    retryOn429: false,
+  });
   const parsed = searchSchema.safeParse(body);
 
   if (!parsed.success) {
@@ -129,7 +136,10 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
 }
 
 const getRegulationCached = requestCache(async (normalizedPath: string) => {
-  const { status, body } = await requestPasalId("laws/" + normalizedPath);
+  const { status, body } = await requestPasalId("laws/" + normalizedPath, {
+    timeoutMs: 8000,
+    retryOn429: true,
+  });
   if (status === 404) return { state: "not-found" as const };
 
   const parsed = z.object({ work: workSchema, source_url: z.string().nullish() }).safeParse(body);

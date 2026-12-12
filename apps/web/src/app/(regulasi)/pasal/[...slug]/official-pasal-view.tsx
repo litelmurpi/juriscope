@@ -98,6 +98,12 @@ const ZOOM_STEPS = [75, 90, 100, 110, 125, 150] as const;
 const CHAPTER_PREVIEW_LIMIT = 12;
 const LOAD_ALL_BATCH_SIZE = 4;
 const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Z])?)\b/g;
+const EXTERNAL_PASAL_LOCATOR =
+  "(?:ayat\\s*\\(\\d+[a-z]?\\)|huruf\\s+[a-z0-9]+|angka\\s+\\d+|\\(\\d+[a-z]?\\))";
+const EXTERNAL_PASAL_TAIL_RE = new RegExp(
+  `^(?:\\s*(?:,|dan|atau)?\\s*${EXTERNAL_PASAL_LOCATOR})*\\s+(?:UU|Undang-Undang|PP|Peraturan|Perpres|Permen|Perda|Perppu)\\b`,
+  "i",
+);
 
 const VALID_KINDS = new Set<RegulationKindCode>([
   "uu",
@@ -258,16 +264,31 @@ function collectAmendmentArticleIds(nodes: OfficialNode[]): Set<string> {
   return ids;
 }
 
-function collectAmendmentNodes(nodes: OfficialNode[]): OfficialNode[] {
-  const items: OfficialNode[] = [];
-  function walk(node: OfficialNode) {
-    if (node.kind === "amendment-item") {
-      items.push(node);
+function findNodeById(nodes: OfficialNode[], targetId: string): OfficialNode | null {
+  for (const node of nodes) {
+    if (node.id === targetId) return node;
+    if (node.children.length > 0) {
+      const found = findNodeById(node.children, targetId);
+      if (found) return found;
     }
-    for (const child of node.children) walk(child);
   }
-  for (const root of nodes) walk(root);
-  return items;
+  return null;
+}
+
+function isExternalPasalMatch(text: string, matchEndIndex: number): boolean {
+  return EXTERNAL_PASAL_TAIL_RE.test(text.slice(matchEndIndex));
+}
+
+function hasInternalPasalMention(text: string, targetNumUpper: string): boolean {
+  for (const match of text.matchAll(INLINE_PASAL_RE)) {
+    const num = match[1].replace(/\s+/g, "").toUpperCase();
+    if (num !== targetNumUpper) continue;
+    const endIdx = (match.index ?? 0) + match[0].length;
+    if (!isExternalPasalMatch(text, endIdx)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function renderInlinePasalRefs(
@@ -282,9 +303,14 @@ function renderInlinePasalRefs(
 
   for (const match of text.matchAll(INLINE_PASAL_RE)) {
     const idx = match.index ?? 0;
+    const endIdx = idx + match[0].length;
     const rawNum = match[1].replace(/\s+/g, "").toUpperCase();
     const targetId = articleAnchorByNumber.get(rawNum);
-    if (!targetId || (ownNumber && rawNum === ownNumber.toUpperCase())) {
+    if (
+      !targetId ||
+      (ownNumber && rawNum === ownNumber.toUpperCase()) ||
+      isExternalPasalMatch(text, endIdx)
+    ) {
       continue;
     }
 
@@ -940,11 +966,12 @@ function treeMatchesFilter(
   riskOnly: boolean,
   risksByNodeId: Map<string, OfficialArticleRisk[]>,
 ): boolean {
+  const selfQueryMatch = nodeSelfMatchesQuery(node, query);
   const hasRisk = (risksByNodeId.get(node.item.id)?.length ?? 0) > 0;
-  const selfMatch = nodeSelfMatchesQuery(node, query) && (!riskOnly || hasRisk);
-  if (selfMatch) return true;
+  if (selfQueryMatch && (!riskOnly || hasRisk)) return true;
+  const childQuery = selfQueryMatch ? "" : query;
   return node.children.some((child) =>
-    treeMatchesFilter(child, query, riskOnly, risksByNodeId),
+    treeMatchesFilter(child, childQuery, riskOnly, risksByNodeId),
   );
 }
 
@@ -1173,6 +1200,8 @@ export function OfficialPasalView({
   }, [resolvedInitialMode]);
 
   const articles = React.useMemo(() => extractArticlesFromNodes(nodes), [nodes]);
+  const articlesRef = React.useRef(articles);
+  articlesRef.current = articles;
   const [activeArticleId, setActiveArticleId] = React.useState<string | null>(
     () => articles[0]?.id ?? null,
   );
@@ -1214,10 +1243,23 @@ export function OfficialPasalView({
     [activeArticle, articles, targetDiscussionArticle],
   );
 
+  const isDiscussionTargetMissing =
+    Boolean(discussionArticleId) && !targetDiscussionArticle;
+  const isWaitingForDiscussionArticle =
+    activeTab === "diskusi" &&
+    (resolvingLinkedArticle ||
+      (isDiscussionTargetMissing && loadingNodeIds.size > 0));
+  const failedDiscussionAnchor =
+    activeTab === "diskusi" &&
+    isDiscussionTargetMissing &&
+    failedLinkedAnchor &&
+    failedLinkedAnchor.targetId === discussionArticleId
+      ? failedLinkedAnchor
+      : null;
   const isWaitingForLinkedArticle =
     resolvingLinkedArticle ||
-    (Boolean(discussionArticleId) &&
-      !targetDiscussionArticle &&
+    (Boolean(activeArticleId) &&
+      !articles.some((a) => a.id === activeArticleId) &&
       loadingNodeIds.size > 0);
 
   const risksByNodeId = React.useMemo(() => {
@@ -1229,7 +1271,10 @@ export function OfficialPasalView({
   }, [articles]);
 
   const amendmentArticleIds = React.useMemo(() => collectAmendmentArticleIds(nodes), [nodes]);
-  const amendmentNodes = React.useMemo(() => collectAmendmentNodes(nodes), [nodes]);
+  const amendmentOutlineItems = React.useMemo(
+    () => outline.filter((item) => item.kind === "amendment-item"),
+    [outline],
+  );
 
   const totalRiskFindings = React.useMemo(() => {
     let count = 0;
@@ -1252,13 +1297,56 @@ export function OfficialPasalView({
     [articles],
   );
 
-  const activeConnections = React.useMemo(
-    () =>
-      activeArticle
-        ? getOfficialArticleConnections(activeArticle.number, analysisArticleItems)
-        : [],
-    [activeArticle, analysisArticleItems],
-  );
+  const outlineNumberMap = React.useMemo(() => {
+    const map = new Map<string, { id: string; number: string }>();
+    for (const item of outline) {
+      if (item.kind !== "article") continue;
+      const num = extractArticleNumber(item.label, item.id);
+      const key = num.replace(/\s+/g, "").toUpperCase();
+      if (!map.has(key)) {
+        map.set(key, { id: item.id, number: num });
+      }
+    }
+    return map;
+  }, [outline]);
+
+  const outlineNumberToId = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [key, entry] of outlineNumberMap) {
+      map.set(key, entry.id);
+    }
+    return map;
+  }, [outlineNumberMap]);
+
+  const activeConnections = React.useMemo(() => {
+    if (!activeArticle) return [];
+    const raw = getOfficialArticleConnections(activeArticle.number, analysisArticleItems);
+    return raw.map((conn) => {
+      if (conn.relationType !== "explicit") return conn;
+      const numKey = conn.key.replace(/^explicit-/i, "").trim().toUpperCase();
+      const hasInternal = hasInternalPasalMention(activeArticle.text, numKey);
+      if (conn.targetNumber === null) {
+        if (hasInternal) {
+          const outlineTarget = outlineNumberMap.get(numKey);
+          if (outlineTarget) {
+            return {
+              ...conn,
+              targetNumber: outlineTarget.number,
+              targetLabel: `Pasal ${outlineTarget.number}`,
+            };
+          }
+        }
+        return conn;
+      }
+      if (!hasInternal) {
+        return {
+          ...conn,
+          targetNumber: null,
+        };
+      }
+      return conn;
+    });
+  }, [activeArticle, analysisArticleItems, outlineNumberMap]);
 
   const articleAnchorByNumber = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -1266,8 +1354,11 @@ export function OfficialPasalView({
       const key = art.number.replace(/\s+/g, "").toUpperCase();
       if (!map.has(key)) map.set(key, art.id);
     }
+    for (const [key, id] of outlineNumberToId) {
+      if (!map.has(key)) map.set(key, id);
+    }
     return map;
-  }, [articles]);
+  }, [articles, outlineNumberToId]);
 
   const unloadedRootIds = React.useMemo(
     () => collectStubNodeIds(nodes, fetchedNodeIds),
@@ -1481,7 +1572,11 @@ export function OfficialPasalView({
   // Fulfill pending jump after stub fetch / tab switch commits
   React.useEffect(() => {
     const pending = pendingJumpRef.current;
-    if (!pending || activeTab !== "isi") return;
+    if (!pending) return;
+    if (articles.some((a) => a.id === pending.targetId)) {
+      setActiveArticleId(pending.targetId);
+    }
+    if (activeTab !== "isi") return;
     const el = window.document.getElementById(pending.targetId);
     if (!el) return;
     pendingJumpRef.current = null;
@@ -1490,7 +1585,7 @@ export function OfficialPasalView({
         scrollTargetIntoView(pending.targetId, pending.instant);
       });
     });
-  }, [activeTab, nodes, pembukaanOpen, penutupOpen, scrollTargetIntoView]);
+  }, [activeTab, articles, nodes, pembukaanOpen, penutupOpen, scrollTargetIntoView]);
 
   const jumpToAnchor = React.useCallback(
     async (rawAnchor: string, switchToIsi = true, instant = false) => {
@@ -1510,26 +1605,34 @@ export function OfficialPasalView({
       }
 
       let fetchFailed = false;
+      let didFetchStub = false;
       if (resolved?.rootId) {
         const hasStub = collectStubNodeIds(nodesRef.current).includes(resolved.rootId);
         if (hasStub) {
-          setResolvingLinkedArticle(true);
-          setFailedLinkedAnchor(null);
+          didFetchStub = true;
+          if (!switchToIsi) {
+            setResolvingLinkedArticle(true);
+            setFailedLinkedAnchor(null);
+          }
           pendingJumpRef.current = { targetId, instant };
           suppressScrollspyUntilRef.current = Date.now() + 15000;
           const ok = await fetchRootNodes([resolved.rootId]);
           suppressScrollspyUntilRef.current = Date.now() + 1200;
           if (!ok) {
             fetchFailed = true;
-            setFailedLinkedAnchor({ rawAnchor, targetId, rootId: resolved.rootId });
+            if (!switchToIsi) {
+              setFailedLinkedAnchor({ rawAnchor, targetId, rootId: resolved.rootId });
+            }
           } else {
-            setFailedLinkedAnchor(null);
+            setFailedLinkedAnchor((prev) => (prev?.targetId === targetId ? null : prev));
           }
-          setResolvingLinkedArticle(false);
-        } else {
+          if (!switchToIsi) {
+            setResolvingLinkedArticle(false);
+          }
+        } else if (!switchToIsi) {
           setFailedLinkedAnchor(null);
         }
-      } else {
+      } else if (!switchToIsi) {
         setFailedLinkedAnchor(null);
       }
 
@@ -1539,7 +1642,13 @@ export function OfficialPasalView({
       }
 
       setActiveOutlineId(targetId);
-      setActiveArticleId(targetId);
+      const isLoadedArticle = articlesRef.current.some((a) => a.id === targetId);
+      const isOutlineArticle = outline.some(
+        (item) => item.id === targetId && item.kind === "article",
+      );
+      if (isLoadedArticle || (didFetchStub && isOutlineArticle)) {
+        setActiveArticleId(targetId);
+      }
       pendingJumpRef.current = { targetId, instant };
 
       const nextHash = `#${targetId}`;
@@ -1591,9 +1700,18 @@ export function OfficialPasalView({
       if (rawHash) {
         const resolved = resolveAnchorTarget(rawHash, outline, nodesRef.current);
         const targetId = resolved?.targetId ?? rawHash.replace(/^#/, "");
-        setDraftTargetId(targetId);
-        setDiscussionArticleId(targetId);
-        setActiveArticleId(targetId);
+        const isTargetArticle =
+          articlesRef.current.some((a) => a.id === targetId) ||
+          outline.some((item) => item.id === targetId && item.kind === "article");
+        if (isTargetArticle) {
+          setDraftTargetId(targetId);
+          setDiscussionArticleId(targetId);
+          setActiveArticleId(targetId);
+        } else {
+          const firstId = articlesRef.current[0]?.id ?? null;
+          setDraftTargetId(firstId);
+          setDiscussionArticleId(firstId);
+        }
         setActiveOutlineId(targetId);
         await jumpToAnchorRef.current(rawHash, false, true);
       } else {
@@ -2284,15 +2402,12 @@ export function OfficialPasalView({
     ancestorMatched = false,
   ): React.ReactNode =>
     items.map((node) => {
-      const hasRisk = (risksByNodeId.get(node.item.id)?.length ?? 0) > 0;
-      const selfMatches =
-        nodeSelfMatchesQuery(node, normalizedTreeQuery) && (!outlineRiskOnly || hasRisk);
+      const effectiveQuery = ancestorMatched ? "" : normalizedTreeQuery;
       if (
         isTreeFiltering &&
-        !ancestorMatched &&
         !treeMatchesFilter(
           node,
-          normalizedTreeQuery,
+          effectiveQuery,
           outlineRiskOnly,
           risksByNodeId,
         )
@@ -2312,18 +2427,20 @@ export function OfficialPasalView({
       if (hasChildren || isChapter) {
         const isCollapsed = isTreeFiltering ? false : Boolean(collapsedChapters[node.item.id]);
         const isExpandedAll = Boolean(expandedChapters[node.item.id]) || isTreeFiltering;
-        const nextAncestorMatched = ancestorMatched || selfMatches;
-        const matchingChildren =
-          isTreeFiltering && !nextAncestorMatched
-            ? node.children.filter((child) =>
-                treeMatchesFilter(
-                  child,
-                  normalizedTreeQuery,
-                  outlineRiskOnly,
-                  risksByNodeId,
-                ),
-              )
-            : node.children;
+        const nextAncestorMatched =
+          ancestorMatched ||
+          (normalizedTreeQuery.length > 0 && nodeSelfMatchesQuery(node, normalizedTreeQuery));
+        const childEffectiveQuery = nextAncestorMatched ? "" : normalizedTreeQuery;
+        const matchingChildren = isTreeFiltering
+          ? node.children.filter((child) =>
+              treeMatchesFilter(
+                child,
+                childEffectiveQuery,
+                outlineRiskOnly,
+                risksByNodeId,
+              ),
+            )
+          : node.children;
         const visibleChildren = isExpandedAll
           ? matchingChildren
           : matchingChildren.slice(0, CHAPTER_PREVIEW_LIMIT);
@@ -3424,8 +3541,8 @@ export function OfficialPasalView({
                   </span>
                 </div>
                 <p>
-                  {amendmentNodes.length > 0
-                    ? `Terdeteksi ${amendmentNodes.length} butir ketentuan perubahan di dalam naskah resmi.`
+                  {amendmentOutlineItems.length > 0
+                    ? `Terdeteksi ${amendmentOutlineItems.length} butir ketentuan perubahan di dalam naskah resmi.`
                     : "Status keberlakuan resmi mengikuti metadata katalog Pasal.id. Untuk melihat perbedaan antarversi secara langsung, bandingkan dua naskah pada ruang kerja perbandingan."}
                 </p>
                 <div className={styles.pdfInfoActions}>
@@ -3436,32 +3553,42 @@ export function OfficialPasalView({
                 </div>
               </div>
 
-              {amendmentNodes.slice(0, 10).map((item) => (
-                <div key={item.id} className={styles.timelineCard}>
-                  <div className={styles.timelineTop}>
-                    <strong>{item.label ?? "Ketentuan Perubahan"}</strong>
-                    <span className={styles.timelineStatus}>Perubahan</span>
-                    <span className={styles.timelineDate}>Hlm. {item.pageStart}</span>
-                  </div>
-                  <p>
-                    {item.lines
+              {amendmentOutlineItems.map((item) => {
+                const loadedNode = findNodeById(nodes, item.id);
+                const isLoaded = Boolean(loadedNode && !isStubRootNode(loadedNode));
+                const snippet = isLoaded && loadedNode
+                  ? loadedNode.lines
                       .filter((l) => !l.furniture)
                       .slice(0, 2)
                       .map((l) => l.text)
-                      .join(" ") || "Lihat butir perubahan di dalam naskah peraturan."}
-                  </p>
-                  <div className={styles.pdfInfoActions}>
-                    <button
-                      type="button"
-                      className={styles.actionBtn}
-                      onClick={() => void jumpToAnchor(item.id, true)}
-                    >
-                      <span>Buka di Naskah</span>
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </button>
+                      .join(" ")
+                      .trim()
+                  : "";
+                return (
+                  <div key={item.id} className={styles.timelineCard}>
+                    <div className={styles.timelineTop}>
+                      <strong>{item.label ?? "Ketentuan Perubahan"}</strong>
+                      <span className={styles.timelineStatus}>Perubahan</span>
+                      <span className={styles.timelineDate}>Hlm. {item.pageStart}</span>
+                    </div>
+                    <p>
+                      {isLoaded
+                        ? snippet || "Lihat butir perubahan di dalam naskah peraturan."
+                        : `Klik 'Buka di Naskah' untuk memuat rincian ketentuan perubahan ini (Hlm. ${item.pageStart}).`}
+                    </p>
+                    <div className={styles.pdfInfoActions}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        onClick={() => void jumpToAnchor(item.id, true)}
+                      >
+                        <span>Buka di Naskah</span>
+                        <ArrowRight size={13} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -3534,7 +3661,7 @@ export function OfficialPasalView({
             aria-label="Diskusi publik pasal"
             hidden={activeTab !== "diskusi"}
           >
-            {isWaitingForLinkedArticle ? (
+            {isWaitingForDiscussionArticle ? (
               <div className={styles.summaryCard}>
                 <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
                 <div className={styles.personaStatusBox} role="status">
@@ -3542,7 +3669,7 @@ export function OfficialPasalView({
                   <span>Memuat pasal tertaut untuk membuka diskusi...</span>
                 </div>
               </div>
-            ) : failedLinkedAnchor ? (
+            ) : failedDiscussionAnchor ? (
               <div className={styles.summaryCard}>
                 <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
                 <div className={styles.personaStatusBox} role="alert">
