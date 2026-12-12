@@ -331,7 +331,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                     Simpan regulasi dari katalog atau unggah dokumen yang ingin kamu bandingkan.
                   </p>
                   <Link
-                    href="/cari"
+                    href="/jelajah"
                     className="ws-interactive mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
                   >
                     <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -421,7 +421,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                 Draf usulan redaksi dan masukan terbit pada pasal akan muncul di sini.
               </p>
               <Link
-                href="/cari"
+                href="/jelajah"
                 className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 text-[13px] font-semibold text-[var(--ws-ink)] underline underline-offset-4"
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden="true" />

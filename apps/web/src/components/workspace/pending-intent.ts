@@ -30,6 +30,21 @@ export type PendingIntent =
       proposedText?: string;
       autoSubmitDraft?: boolean;
       returnUrl: string;
+    }
+  | {
+      kind: "enable_notification";
+      regulationId: string;
+      regulationTitle: string;
+      returnUrl: string;
+    }
+  | {
+      kind: "open_notifications_filter";
+      returnUrl: string;
+    }
+  | {
+      kind: "save_preview_doc";
+      docKey: string;
+      returnUrl: string;
     };
 
 export function savePendingIntent(intent: PendingIntent): boolean {

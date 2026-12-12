@@ -5,7 +5,7 @@ export function RegulationBreadcrumb({ category, title }: { category: string; ti
     <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
       <ol>
         <li><a href="/">Beranda</a></li>
-        <li><a href={"/cari?" + new URLSearchParams({ q: category })}>{category}</a></li>
+        <li><a href={"/jelajah?" + new URLSearchParams({ q: category })}>{category}</a></li>
         <li aria-current="page">{title}</li>
       </ol>
     </nav>

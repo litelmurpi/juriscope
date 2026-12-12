@@ -84,7 +84,7 @@ const RAIL_NAV_ITEMS: RailNavItem[] = [
   { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
   { key: "assistant", label: "Tanya Juris", href: "/asisten", icon: MessageSquare },
   { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
-  { key: "explore", label: "Jelajahi regulasi", href: "/cari", icon: Globe },
+  { key: "explore", label: "Jelajahi regulasi", href: "/jelajah", icon: Globe },
 ];
 
 function userInitial(name: string): string {

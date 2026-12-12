@@ -37,7 +37,7 @@ const PRIMARY_NAV: NavItem[] = [
 const EXPLORE_NAV: NavItem = {
   key: "explore",
   label: "Jelajahi regulasi",
-  href: "/cari",
+  href: "/jelajah",
   icon: Globe,
 };
 

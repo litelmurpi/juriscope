@@ -17,76 +17,35 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
-### [2026-12-10 23:22 WIB] — `AGENTS.md`, `README.md` (v1.3), `docs/mvp-workflow-scope.md` (v1.1), & `CHANGELOG_DOCS.md` (Merge `origin/dev`)
-- **Pelaku:** Antigravity
-- **Ringkasan perubahan dan alasan:** Menggabungkan `origin/dev` ke branch `feat/frontend-ui` (yang menyertakan pembaruan `AGENTS.md` Bagian 6 Protokol PR Reviewer, `README.md` v1.3, dan `docs/mvp-workflow-scope.md` v1.1), menyelaraskan seluruh entri `CHANGELOG_DOCS.md` secara kronologis terbaru di atas, serta memverifikasi kelulusan `pnpm test`, `pnpm typecheck`, dan `pnpm build` sebelum pengajuan PR ke `dev`.
+### [2026-12-08 18:22 WIB] — `FEATURES.md` (v1.4 → v1.5) dan `docs/figcraft-frame-map.md` (v1.6 → v1.7)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Mendokumentasikan penggabungan halaman pencarian `/cari` ke dalam halaman `/jelajah` pada [FEATURES.md](FEATURES.md) dan [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md), di mana hasil pencarian (`?q=...`) tampil langsung menggantikan bagian **Perubahan Terbaru** dan route `/cari` dialihkan otomatis ke `/jelajah`.
+- **Alasan:** Menyatukan pengalaman pencarian dan penelusuran regulasi pada satu halaman `/jelajah` tanpa perpindahan halaman terpisah.
 
-### [2026-12-09 01:30 WIB] — `PRD.md` (v1.12 → v1.13)
-- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
-- **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.13` (9 Desember 2026) sesuai review Sonnet: memperketat perbaikan indeks sitasi (`>= 2` kata kunci berbeda & `>= 40%`), menambahkan penanda transisi saat `summary` terbuang, menjaga kutipan sitasi fallback tetap verbatim tanpa memisah `ttd.`, memberi label `"Saran umum (bukan dari sumber):"`, membatasi `ai-limited` hanya bila semua percobaan `429`, mengganti kueri deterministik menjadi daftar putih bebas kata bebas/PII, memperketat heuristik `off-topic` agar istilah hukum seperti `komponen`/`program`/`kode etik`/`liga` tidak tertolak, menghilangkan `Pasal 1–5` & path `akn/id/act/law/ID`, mengizinkan tautan `pasal.id`, serta memprioritaskan regulasi bertahun WIB terbaru & menyaring hanya sumber `Pengesahan` terbaru untuk pertanyaan pejabat.
+### [2026-12-08 17:16 WIB] — `FEATURES.md` (v1.3 → v1.4)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Memperbarui deskripsi F1.4 dan route `/jelajah` pada [FEATURES.md](FEATURES.md) untuk mencatat pengembalian fitur pencarian peraturan (dengan autocomplete dan pintasan `/`) pada bagian atas halaman Jelajah.
+- **Alasan:** Menyelaraskan dokumentasi fitur dengan pengembalian fitur cari peraturan di halaman `/jelajah`.
 
-### [2026-12-09 01:05 WIB] — `PRD.md` (v1.11 → v1.12)
-- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
-- **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.12` (9 Desember 2026) sesuai temuan QA live Tanya Juris: menambahkan ketahanan Gemini (retry singkat `5xx`/timeout/`NoObjectGenerated` dan fallback model terverifikasi `gemini-3.1-flash-lite` yang dapat dikonfigurasi lewat `GEMINI_MODEL`/`GEMINI_FALLBACK_MODEL`), fallback deterministik saat `queryPlan` atau `selectionPlan` gagal, validasi sitasi per-poin dengan pencocokan longgar, jawaban deterministik terbaca saat sumber ada, dukungan `canonicalPath` + fallback `read_law` untuk UUD 1945 dan jenis peraturan lain, penyempurnaan UI `assistant-view.tsx` (header sticky solid, badge versi khusus perbandingan, penyembunyian tombol aksi pada pesan tanpa sumber), serta `trustedOrigins` pengembangan lokal untuk `localhost:3000` dan `localhost:3001`.
+### [2026-12-07 07:52 WIB] — `FEATURES.md` (v1.2 → v1.3)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui spesifikasi route `/pasal/[slug]` pada [FEATURES.md](FEATURES.md) untuk mencatat dua mode tampilan naskah (`Unified View` merah/hijau bertumpuk dan `Split View` dokumen asli lama vs baru berdampingan), penggantian *Kenyamanan Baca* menjadi kontrol Zoom In / Zoom Out bergaya pembaca PDF, serta penyederhanaan tombol header menjadi **Simpan** hitam dan ikon lonceng notifikasi.
+- **Alasan:** Menyelaraskan dokumentasi fitur dan halaman dengan penyempurnaan antarmuka Pratinjau Perubahan.
 
-### [2026-12-09 00:25 WIB] — `PRD.md` (v1.10 → v1.11)
-- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
-- **Ringkasan perubahan dan alasan:** Menaikkan versi `PRD.md` ke `v1.11` (9 Desember 2026) serta memperbarui spesifikasi `§7.2`: menetapkan detektor bersama pertanyaan pejabat berbasis jabatan/lembaga atau `"yang menjabat"` (dengan/tanpa `"sekarang"`) khusus sesi umum beserta penetralan klaim jabatan terkini dan penjagaan caveat pada ringkasan penolakan; mendokumentasikan jalur fallback `ai-limited` bersumber saat Gemini 429; memulihkan batas waktu 8 detik tanpa retry (`maxRetries: 0`) untuk `/api/ai/explain`, `/api/ai/polish`, dan chat pasal/perbandingan serta menerapkan anggaran waktu bersama 95 detik di bawah `maxDuration = 120` dengan penerusan `request.signal` pada sesi umum; serta mendokumentasikan klasifikasi error MCP terstruktur agar pasal tidak ada menjadi `no-source`.
+### [2026-12-06 20:36 WIB] — `FEATURES.md` (v1.1 → v1.2)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui deskripsi route `/pasal/[slug]` pada [FEATURES.md](FEATURES.md) sesuai tata letak **Pratinjau Perubahan Konsolidasi 3-Kolom** (`Working Tree`, lembar dokumen `Unified Diff` / `Dokumen Asli`, serta panel `Kenyamanan Baca`, `Identitas Resmi`, dan `Relasi Peraturan`) dengan breadcrumb yang mengarah dari `/jelajah`.
+- **Alasan:** Menyelaraskan dokumentasi halaman dengan pembaruan antarmuka pratinjau perubahan peraturan.
 
-### [2026-12-09 00:00 WIB] — `PRD.md` (§7.2 Tanya Juris — Jawaban Pejabat dari Data Peraturan)
-- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
-- **Perubahan dan alasan:** Memperbarui kebijakan sesi umum pada `PRD.md` agar pertanyaan mengenai pejabat negara saat ini (dan pertanyaan campuran dengan kewenangan) dijawab dari data peraturan terbaru (blok penetapan/pengesahan `ttd.` atau teks pasal) dengan rujukan, tanggal penetapan, dan catatan bahwa sumber tidak memastikan status menjabat per tanggal server hari ini; bila data tidak ditemukan mengembalikan `no-source`, sedangkan `out-of-scope` dibatasi untuk permintaan non-peraturan sama sekali.
+### [2026-12-06 14:58 WIB] — `DESIGN.md` (v2.4 → v2.5) dan `FEATURES.md` (v1.1)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui nilai `--radius-pill` pada [DESIGN.md](DESIGN.md) dari `999px` menjadi **`14px`** agar seluruh komponen pill (navigasi, filter chip, lencana status, & CTA) mengikuti ukuran `border-radius` pada kolom cari peraturan (`.cnl-search-form`), serta menyesuaikan keterangan tombol ikon lonceng notifikasi pada [FEATURES.md](FEATURES.md).
+- **Alasan:** Menjaga konsistensi geometri `border-radius` antarkomponen di seluruh antarmuka publik dan halaman Jelajah sesuai arahan desain.
 
-### [2026-12-08 23:55 WIB] — `PRD.md` (§7.2 Tanya Juris — Koreksi Cakupan & Pengesahan)
-- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
-- **Perubahan dan alasan:** Menghapus state/reason `current-fact` dari kontrak `ChatAnswerMetadata` dan menyatukan pertanyaan fakta pejabat terkini non-peraturan ke `out-of-scope`, serta mendokumentasikan pengambilan bagian pengesahan/penutup naskah resmi saat pertanyaan menanyakan pengesahan atau penandatangan peraturan agar tetap terjawab dengan rujukan resmi.
-
-### [2026-12-08 23:45 WIB] — `PRD.md` (§7.2 Tanya Juris)
-- **Pelaku:** AI Agent (Gemini 4 Hydrogen, worker Orca).
-- **Perubahan dan alasan:** Menambahkan field opsional `reason` (`out-of-scope`, `current-fact`, `ai-limited`, `ai-unavailable`, `limited`, `no-source`, `unavailable`) pada respons `POST /api/chat/sessions/[id]/messages` serta mendokumentasikan klasifikasi cakupan pertanyaan sesi umum (`legal`, `off-topic`, `current-fact`) agar Tanya Juris memberi pesan penyebab yang tepat dan ramah tanpa memicu UI peringatan pada jawaban di luar topik atau fakta terkini.
-
-### [2026-12-08 22:25 WIB] — `docs/mvp-workflow-scope.md` (v1.1)
-- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
-- **Perubahan:** Menambahkan [docs/mvp-workflow-scope.md](docs/mvp-workflow-scope.md) ke branch `dev` berisi dokumentasi lengkap *workflow* aplikasi Juriscope dan matriks batasan *scope* MVP (*In-Scope* vs *Out-of-Scope*), termasuk alur `/jelajah` → baca regulasi bersih (`/pasal/[slug]?mode=baca`) dan halaman perubahan (`/pasal/[slug]`) dengan diff visual + panel dampak persona.
-- **Alasan:** Menetapkan acuan batasan *scope* MVP di branch `dev` agar seluruh anggota tim memiliki rujukan yang sama.
-
-### [2026-12-08 22:10 WIB] — `DESIGN.md` (§7.3 Pembaca naskah resmi)
-- **Pelaku** AI Agent (Antigravity #1, worker Orca).
-- **Perubahan dan alasan** Menambahkan subbagian `### 7.3 Pembaca naskah resmi` di `DESIGN.md` yang mendokumentasikan tata letak 3-pane, palet monokrom pembaca, penyembunyian *furniture*/penanda halaman, pemuatan bertahap *stub*, serta aksesibilitas drawer/sheet dan kapsul bawah seluler sesuai implementasi `/regulasi/[...frbr]`.
-
-### [2026-12-08 21:12 WIB] — `PRD.md` (v1.9 → v1.10) dan kontrak naskah resmi Orca
-- **Pelaku** AI Agent (Codex Sol, worker Orca).
-- **Perubahan dan alasan** Menambahkan ERD cache naskah resmi, anggaran 200 MiB, batas ekstraksi publik, serta penanda label yang dinormalisasi. Naskah besar tetap dapat dipindai lengkap melalui ingestion.
-
-### [2026-12-08 21:10 WIB] — `PRD.md` (Grounded AI)
-- **Pelaku** AI Agent (Codex).
-- **Perubahan dan alasan** Memperbarui model ke Gemini 3.5 Flash-Lite setelah akun API mengembalikan 404 untuk model lama.
-
-### [2026-12-08 20:41 WIB] — `PRD.md` (v1.8 → v1.9) dan kontrak naskah resmi Orca
-- **Pelaku** AI Agent (Codex Sol, worker Orca).
-- **Perubahan dan alasan** Menambahkan field opsional `furniture` pada baris naskah agar elemen tepi dipertahankan dan dapat dibedakan dari isi pasal. Menyesuaikan definisi coverage untuk menghitung seluruh karakter sumber yang dipertahankan.
-
-### [2026-12-08 20:18 WIB] — `PRD.md` (Tanya Juris)
-- **Pelaku** AI Agent (Codex).
-- **Perubahan dan alasan** Mendokumentasikan sesi riset umum melalui MCP Pasal.id, pengecekan naskah resmi, dan jawaban terstruktur dengan rujukan untuk pertanyaan bebas.
-
-### [2026-12-08 20:07 WIB] — `PRD.md` (v1.7 → v1.8)
-- **Pelaku** AI Agent (Codex Sol, worker Orca).
-- **Perubahan dan alasan** Mendokumentasikan ekstraksi PDF resmi dan OCR ingestion, cache gzip dengan anggaran penyimpanan, batas fungsi Vercel, serta endpoint pembaca naskah publik. Kontrak ini mendukung naskah panjang dan peraturan perubahan di halaman jelajah.
-
-### [2026-12-06 14:04 WIB] — `AGENTS.md` & `.github/` (Setup PR Reviewer & CI)
-- **Pelaku:** Tim + AI Agent (Antigravity)
-- **Perubahan:**
-  - Menambahkan `.github/workflows/pr-check.yml` (CI otomatis `pnpm test`, `pnpm typecheck`, `pnpm --filter web build` untuk PR ke `dev` dan `main`), `.github/PULL_REQUEST_TEMPLATE.md`, dan `.github/CODEOWNERS`.
-  - Menambahkan Bagian 6 (**Protokol PR Reviewer**) di [AGENTS.md](AGENTS.md).
-- **Alasan:** Menstandarkan *automated check* dan proses review PR sebelum kode di-*merge* ke `dev` maupun `main`.
-
-### [2026-12-06 04:10 WIB] — `README.md` (v1.2 → v1.3) & `data/seed-regulations/` (Dataset Baru)
-- **Pelaku:** Tim + AI Agent (Antigravity)
-- **Perubahan:**
-  - Menambahkan direktori `data/seed-regulations/` (`umkm.json`, `ite.json`, `kerja.json`, `README.md`) berisi dataset terkurasi 3 studi kasus utama beserta tautan sumber resmi.
-  - Memperbarui [README.md](README.md): menghapus catatan tahap inisialisasi awal, memperbarui pohon direktori `apps/web/`, serta menambahkan `db:prewarm` (`apps/web/scripts/prewarm-ai.mjs`) dan perintah *smoke tests*.
-- **Alasan:** Menyelesaikan cakupan `feat/data-qa` agar dokumentasi repo, dataset studi kasus, dan verifikasi QA sinkron dengan implementasi di `dev`.
+### [2026-12-06 13:49 WIB] — `FEATURES.md` (v1.0 → v1.1)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
+- **Perubahan:** Memperbarui bagian F1 dan tabel Daftar Halaman pada [FEATURES.md](FEATURES.md) untuk mendokumentasikan halaman `/jelajah` yang langsung diawali daftar **Perubahan Terbaru** (tanpa duplikasi pencarian hero beranda) serta kewajiban sesi login (`✅`) saat pengguna mengaktifkan notifikasi peraturan (`Aktifkan notifikasi`).
+- **Alasan:** Menyelaraskan dokumentasi fitur dengan pembaruan tata letak halaman `/jelajah` dan aturan autentikasi fitur notifikasi peraturan.
 
 ### [2026-12-06 00:55 WIB] — `docs/figcraft-frame-map.md` dan `DESIGN.md` (v2.4)
 - **Pelaku:** AI Agent (T10d Frontend Assistant Worker — Gemini 4 Hydrogen)
@@ -162,6 +121,11 @@ Setiap entri wajib memuat:
 ### [2026-12-05 19:40 WIB] ? `PRD.md` (v1.6, Bagian 6?7)
 - **Pelaku** AI Agent (Codex).
 - **Perubahan dan alasan** Menetapkan skema ruang kerja dan kontrak Sandbox, perbandingan, koleksi, unggahan, aktivitas, ringkasan, dan sesi chat agar frontend dapat mengakses data akun dengan kepemilikan yang ditegakkan di server.
+
+### [2026-12-05 09:25 WIB] — `FEATURES.md` (v1.0 — Dokumen Baru)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Membuat [FEATURES.md](FEATURES.md) berisi daftar fitur F1–F8 (dipetakan ke FR-01–FR-07 & NFR, lengkap dengan label UI, kebutuhan login, dan prioritas P0–P2), daftar halaman App Router (route yang sudah ada & yang belum dibuat), pemetaan endpoint API ke halaman, serta alur demo juri.
+- **Alasan:** Memberi acuan ringkas fitur & halaman yang diturunkan dari `PRD.md` v1.6 agar pembagian kerja frontend/backend lebih jelas.
 
 ### [2026-12-04 22:53 WIB] — `DESIGN.md` (v2.1 → v2.2)
 - **Pelaku** AI Agent (Codex).

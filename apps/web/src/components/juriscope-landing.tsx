@@ -1,10 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { Search } from "lucide-react"
+import { Moon, Search, Sun } from "lucide-react"
 import JuriscopeMark from "./juriscope-mark"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
 import { findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
+import { POPULAR_TOPICS } from "@/lib/regulation-catalog"
+import { useSession } from "@/lib/auth-client"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 
@@ -84,7 +86,8 @@ const MONOCHROME = {
 }
 
 const DEFAULT_NAV = [
-  { label: "Topik", href: "#customers" },
+  { label: "Beranda", href: "/" },
+  { label: "Jelajah", href: "/jelajah" },
   { label: "Cara kerja", href: "#product" },
   { label: "Demo", href: "#demo" },
   { label: "Istilah", href: "/istilah" },
@@ -184,15 +187,21 @@ const CNL_CSS = `
 .cnl-kicker::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--cnl-accent);box-shadow:0 0 0 4px color-mix(in oklab,var(--cnl-accent) 18%,transparent)}
 .cnl-serif{font-family:var(--cnl-serif);font-weight:400;letter-spacing:-.022em}
 
-.cnl-nav{position:sticky;top:0;z-index:40;height:68px;display:flex;align-items:center;gap:20px;padding:0 28px;transition:background-color .35s,box-shadow .35s,transform .5s var(--cnl-ease)}
+.cnl-nav{position:sticky;top:0;z-index:40;height:68px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;padding:0 28px;transition:background-color .35s,box-shadow .35s,transform .5s var(--cnl-ease)}
 .cnl-nav.is-scrolled{background:color-mix(in oklab,var(--cnl-bg) 84%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 1px 0 var(--cnl-line)}
 .cnl-nav.is-hidden{transform:translateY(-102%)}
-.cnl-brand{display:inline-flex;align-items:center;gap:9px;font-size:19px;font-weight:600;letter-spacing:-.03em;min-width:140px}
-.cnl-links{position:relative;display:flex;align-items:center;gap:2px;margin-left:44px;margin-right:auto}
+.cnl-brand{display:inline-flex;align-items:center;gap:9px;font-size:19px;font-weight:600;letter-spacing:-.03em;justify-self:start}
+.cnl-links{position:relative;display:flex;align-items:center;gap:2px;justify-self:center}
 .cnl-links::before{content:"";position:absolute;top:0;left:0;height:34px;width:var(--cnl-lw,0px);transform:translateX(var(--cnl-lx,0px));border-radius:999px;background:var(--cnl-soft);opacity:var(--cnl-lo,0);transition:transform .4s var(--cnl-ease),width .4s var(--cnl-ease),opacity .25s}
-.cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:var(--cnl-mute);border-radius:999px;transition:color .2s}
+.cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:#545454;border-radius:999px;transition:color .2s}
+.cnl-root[data-scheme=dark] .cnl-link,:where(.dark) .cnl-root[data-scheme=auto] .cnl-link{color:#c4c4c4}
 .cnl-link:hover{color:var(--cnl-ink)}
-.cnl-nav-end{display:flex;align-items:center;gap:22px}
+.cnl-nav-end{display:flex;align-items:center;gap:8px;justify-self:end}
+.cnl-nav-end .cnl-pill,.cnl-sheet-end .cnl-pill{border-radius:var(--cnl-r)}
+.cnl-nav-end .cnl-pill:not(.cnl-signin),.cnl-sheet-end .cnl-pill:not(.cnl-signin){box-shadow:none}
+.cnl-theme-btn{width:34px;padding:0}
+.cnl-theme-btn.is-lg{width:44px;padding:0}
+.cnl-theme-btn svg{width:16px;height:16px}
 .cnl-burger{display:none;width:38px;height:38px;border-radius:999px;align-items:center;justify-content:center;background:var(--cnl-soft)}
 .cnl-sheet{position:fixed;inset:0;z-index:60;overflow-y:auto;background:var(--cnl-bg);display:flex;flex-direction:column;padding:16px 20px 28px;animation:cnl-fade .35s var(--cnl-ease)}
 .cnl-sheet-top{display:flex;align-items:center;justify-content:space-between;height:44px}
@@ -200,7 +209,7 @@ const CNL_CSS = `
 .cnl-sheet-links a,.cnl-sheet-links button{font-family:var(--cnl-serif);font-size:44px;line-height:1.15;letter-spacing:-.02em;animation:cnl-rise .6s var(--cnl-ease) both}
 .cnl-sheet-end{margin-top:auto;display:flex;gap:12px;align-items:center}
 
-.cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
+.cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:var(--cnl-r);background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
 .cnl-pill.is-lg{height:44px;padding:0 22px;font-size:14.5px}
 .cnl-pill.is-light{background:#fff;color:#111}
 .cnl-pill:disabled{opacity:.45;cursor:not-allowed}
@@ -550,8 +559,8 @@ const CNL_CSS = `
 @media (max-width:860px){
 .cnl-links,.cnl-root .cnl-nav-end > .cnl-signin{display:none}
 .cnl-burger{display:inline-flex}
-.cnl-nav{padding:0 16px;gap:12px}
-.cnl-nav-end{margin-left:auto;gap:10px}
+.cnl-nav{display:flex;padding:0 16px;gap:12px}
+.cnl-nav-end{margin-left:auto;gap:8px}
 .cnl-brand{min-width:0}
 }
 @media (max-width:640px){
@@ -879,10 +888,9 @@ function Nav({
   logo,
   nav,
   login,
-  action,
-  onAction,
+  theme = "light",
+  onToggleTheme,
   onNav,
-  reduced,
 }: {
   brand: string
   homeHref?: string
@@ -890,10 +898,9 @@ function Nav({
   logo?: React.ReactNode
   nav: CnlLink[]
   login: CnlLink | null
-  action: CnlLink
-  onAction: () => void
+  theme?: "light" | "dark"
+  onToggleTheme?: () => void
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
-  reduced: boolean
 }) {
   const [scrolled, setScrolled] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
@@ -930,12 +937,8 @@ function Nav({
     box.style.setProperty("--cnl-lo", "1")
   }
   const out = () => links.current && links.current.style.setProperty("--cnl-lo", "0")
-  const act = (e: React.MouseEvent) => {
-    if (!action.href) {
-      e.preventDefault()
-      onAction()
-    } else onNav(action.href, e)
-  }
+  const isDark = theme === "dark"
+  const themeLabel = isDark ? "Ubah ke tema terang" : "Ubah ke tema gelap"
 
   return (
     <header className={"cnl-nav" + (scrolled ? " is-scrolled" : "") + (hidden && !open ? " is-hidden" : "")}>
@@ -955,7 +958,16 @@ function Nav({
           ? <a className="cnl-pill cnl-signin" href={login.href}>{login.label}</a>
           : <button className="cnl-pill cnl-signin" type="button" disabled>{login.label}</button>
         : null}
-        <Pill label={action.label} href={action.href} onClick={act} reduced={reduced} />
+        <button
+          className="cnl-pill cnl-signin cnl-theme-btn"
+          type="button"
+          aria-label={themeLabel}
+          aria-pressed={isDark}
+          title={themeLabel}
+          onClick={onToggleTheme}
+        >
+          {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+        </button>
         <button className="cnl-burger" aria-label="Buka menu" aria-expanded={open} onClick={() => setOpen(true)}>
           <Icon name="menu" size={18} />
         </button>
@@ -988,15 +1000,16 @@ function Nav({
             ))}
           </div>
           <div className="cnl-sheet-end">
-            <Pill
-              label={action.label}
-              href={action.href}
-              size="lg"
-              onClick={(e) => {
-                setOpen(false)
-                act(e)
-              }}
-            />
+            <button
+              className="cnl-pill cnl-signin cnl-theme-btn is-lg"
+              type="button"
+              aria-label={themeLabel}
+              aria-pressed={isDark}
+              title={themeLabel}
+              onClick={onToggleTheme}
+            >
+              {isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
             {login ? login.href
               ? <a className="cnl-pill cnl-signin is-lg" href={login.href}>{login.label}</a>
               : <button className="cnl-pill cnl-signin is-lg" type="button" disabled>{login.label}</button>
@@ -1683,6 +1696,7 @@ function LandingSearch() {
   const [open, setOpen] = React.useState(false)
   const [active, setActive] = React.useState(-1)
   const [completed, setCompleted] = React.useState<{ term: string; response: RegulationSearch }>()
+  const [focused, setFocused] = React.useState(false)
   const input = React.useRef<HTMLInputElement>(null)
   const term = normalizeRegulationQuery(query)
   const expanded = open && term.length >= 2
@@ -1742,7 +1756,7 @@ function LandingSearch() {
           setActive(-1)
         }
       }}>
-        <form className="cnl-search-form" role="search" action="/cari" onSubmit={(event) => {
+        <form className="cnl-search-form" role="search" action="/jelajah" onSubmit={(event) => {
           const suggestion = suggestions[active]
           if (suggestion) {
             event.preventDefault()
@@ -1765,9 +1779,13 @@ function LandingSearch() {
             minLength={2}
             autoComplete="off"
             value={query}
-            placeholder="Judul, topik, atau pasal"
+            placeholder={focused ? "Contoh: izin usaha UMKM" : "Cari peraturan, topik, atau nomor pasal."}
             required
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              setFocused(true)
+              setOpen(true)
+            }}
+            onBlur={() => setFocused(false)}
             onChange={(event) => {
               setQuery(event.target.value)
               setActive(-1)
@@ -1794,7 +1812,7 @@ function LandingSearch() {
               }
             }}
           />
-          <button type="submit" onFocus={() => setActive(-1)} onPointerDown={() => setActive(-1)}>Cari regulasi</button>
+          <button type="submit" onFocus={() => setActive(-1)} onPointerDown={() => setActive(-1)}>Cari Peraturan</button>
         </form>
         <div className="cnl-search-dropdown" hidden={!expanded}>
           <ul id="cnl-search-options" role="listbox" aria-label="Hasil cepat" aria-busy={!response}>
@@ -1813,9 +1831,9 @@ function LandingSearch() {
           {message && <p role="status">{message}</p>}
         </div>
       </div>
-      <div className="cnl-search-examples" role="group" aria-label="Pencarian populer">
-        <span aria-hidden="true">Populer</span>
-        {["Pelindungan Data Pribadi", "UUD 1945", "UU Ketenagakerjaan", "UU Perkawinan"].map((example) => (
+      <div className="cnl-search-examples" role="group" aria-label="Topik populer">
+        <span>Topik populer:</span>
+        {POPULAR_TOPICS.slice(0, 3).map((example) => (
           <button key={example} type="button" onClick={() => {
             setQuery(example)
             setActive(-1)
@@ -1885,8 +1903,62 @@ function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.Reac
   )
 }
 
-export function JuriscopePageFrame({ children, currentPage }: { children: React.ReactNode; currentPage?: string }) {
-  const reduced = useReduced()
+const THEME_STORAGE_KEY = "juriscope:theme"
+
+function useThemeScheme(initialScheme: "auto" | "light" | "dark" = "auto") {
+  const [theme, setTheme] = React.useState<"light" | "dark">(initialScheme === "dark" ? "dark" : "light")
+
+  React.useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
+      if (saved === "dark" || saved === "light") {
+        setTheme(saved)
+        document.documentElement.classList.toggle("dark", saved === "dark")
+        return
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const isDark =
+      initialScheme === "dark" ||
+      document.documentElement.classList.contains("dark") ||
+      (initialScheme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+    setTheme(isDark ? "dark" : "light")
+    document.documentElement.classList.toggle("dark", isDark)
+  }, [initialScheme])
+
+  const toggleTheme = React.useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark"
+      document.documentElement.classList.toggle("dark", next === "dark")
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next)
+      } catch {
+        // Ignore storage errors
+      }
+      return next
+    })
+  }, [])
+
+  return { theme, toggleTheme }
+}
+
+export function JuriscopePageFrame({
+  children,
+  currentPage,
+  isLoggedIn: initialLoggedIn,
+}: {
+  children: React.ReactNode
+  currentPage?: string
+  isLoggedIn?: boolean
+}) {
+  const { theme, toggleTheme } = useThemeScheme("auto")
+  const { data: session, isPending } = useSession()
+  const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
+  const loginHref = currentPage ? `/masuk?callbackURL=${encodeURIComponent(currentPage)}` : "/masuk"
+  const loginLink: CnlLink = loggedIn
+    ? { label: "Ruang kerja", href: "/ruang-kerja" }
+    : { label: "Masuk", href: loginHref }
   const homeLink = (link: CnlLink) => link.href?.startsWith("#") ? { ...link, href: "/" + link.href } : link
   const footer = {
     columns: DEFAULT_FOOTER.columns.map((column) => ({ ...column, links: column.links.map(homeLink) })),
@@ -1894,18 +1966,17 @@ export function JuriscopePageFrame({ children, currentPage }: { children: React.
   const useNativeNavigation = () => {}
 
   return (
-    <div className="cnl-root" style={{ "--cnl-day": MONOCHROME.bg } as React.CSSProperties}>
+    <div className="cnl-root" data-scheme={theme} style={{ "--cnl-day": MONOCHROME.bg, "--cnl-night-bg": MONOCHROME.night } as React.CSSProperties}>
       <style>{CNL_CSS}</style>
       <Nav
         brand="Juriscope"
         homeHref="/"
         currentPage={currentPage}
         nav={DEFAULT_NAV.map(homeLink)}
-        login={{ label: "Masuk", href: "/masuk" }}
-        action={{ label: "Jelajahi regulasi", href: "/#talk" }}
-        onAction={useNativeNavigation}
+        login={loginLink}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onNav={useNativeNavigation}
-        reduced={reduced}
       />
       <main>{children}</main>
       <Footer brand="Juriscope" data={footer} onNav={useNativeNavigation} />
@@ -1918,7 +1989,7 @@ export default function JuriscopeLanding({
   logo,
   nav = DEFAULT_NAV,
   login = { label: "Masuk", href: "/masuk" },
-  action = { label: "Jelajahi regulasi", href: "#talk" },
+  action = { label: "Coba sekarang", href: "/jelajah" },
   announcement = null,
   title = "Pahami perubahan\ndi setiap pasal.",
   subtitle = "",
@@ -1939,6 +2010,7 @@ export default function JuriscopeLanding({
   const pal = MONOCHROME
   const img = { ...DEFAULT_IMAGES, ...(images || {}) }
   const reduced = useReduced()
+  const { theme, toggleTheme } = useThemeScheme(scheme)
   const rootRef = React.useRef(null as HTMLDivElement | null)
 
   const go = React.useCallback(
@@ -2065,9 +2137,9 @@ export default function JuriscopeLanding({
   } as React.CSSProperties
 
   return (
-    <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} data-scheme={scheme} style={vars}>
+    <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} data-scheme={theme} style={vars}>
       <style>{CNL_CSS}</style>
-      <Nav brand={brand} logo={logo} nav={nav} login={login} action={action} onAction={openSearch} onNav={go} reduced={reduced} />
+      <Nav brand={brand} logo={logo} nav={nav} login={login} theme={theme} onToggleTheme={toggleTheme} onNav={go} />
       <main>
         <Hero
           announcement={announcement}

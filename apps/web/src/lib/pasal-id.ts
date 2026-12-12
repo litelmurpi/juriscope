@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { findLocalResults, splitRegulationTitle, type RegulationSearch } from "./regulation-search";
+import type { RegulationChangeStatus } from "./regulation-catalog";
+import { findLocalResults, type RegulationSearch } from "./regulation-search";
 
 const base = "https://pasal.id/api/v1/";
 const frbrPath = /^akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/i;
@@ -17,25 +18,10 @@ const workSchema = z.object({
   source_url: z.string().nullish(),
 });
 
-const passageSchema = z.object({
-  pasal: z.string(),
-  url: z.string().nullish(),
-  text: z.string().nullish(),
-  snippet: z.string().nullish(),
-  excerpt: z.string().nullish(),
-  content: z.string().nullish(),
-  heading: z.string().nullish(),
-  section: z.string().nullish(),
-  bab: z.string().nullish(),
-  bagian: z.string().nullish(),
-});
-
 const searchSchema = z.object({ results: z.array(z.unknown()) });
 const resultSchema = z.object({
   work: workSchema,
-  best_passage: passageSchema.nullish(),
-  matching_pasals: z.array(passageSchema).nullish(),
-  snippet: z.string().nullish(),
+  best_passage: z.object({ pasal: z.string() }).nullish(),
 });
 
 export function regulationPath(value: string) {
@@ -55,27 +41,16 @@ async function requestPasalId(path: string) {
   if (!token) return { status: 503, body: null };
 
   try {
-    const request = () => fetch(new URL(path, base), {
+    const response = await fetch(new URL(path, base), {
       headers: { Authorization: "Bearer " + token, Accept: "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(3500),
       next: { revalidate: 300 },
     });
-    let response = await request();
-    if (response.status === 429) {
-      const header = response.headers.get("retry-after");
-      const seconds = header === null ? 0.75 : Number(header);
-      const wait = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header ?? "") - Date.now();
-      if (Number.isFinite(wait) && wait <= 2500) {
-        await response.body?.cancel();
-        await new Promise((resolve) => setTimeout(resolve, Math.max(wait, 500)));
-        response = await request().catch(() => response);
-      }
-    }
     const body: unknown = response.ok ? await response.json() : null;
     return { status: response.status, body };
-  } catch (error) {
-    return { status: error instanceof Error && error.name === "TimeoutError" ? 504 : 503, body: null };
+  } catch {
+    return { status: 503, body: null };
   }
 }
 
@@ -99,59 +74,37 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
     results: parsed.data.results.flatMap((value) => {
       const record = resultSchema.safeParse(value);
       if (!record.success) return [];
-      const { work, best_passage, matching_pasals } = record.data;
+      const { work, best_passage } = record.data;
       const path = regulationPath(work.frbr_uri);
       if (!path || seen.has(path)) return [];
       seen.add(path);
-
-      const primaryPasal = best_passage?.pasal.trim() || matching_pasals?.[0]?.pasal.trim() || "";
-      const article = primaryPasal.replace(/\s+/g, "").toLowerCase();
+      const article = best_passage?.pasal.trim().replace(/\s+/g, "").toLowerCase();
       const anchor = article && /^\d{1,4}[a-z]?$/.test(article) ? "#pasal-" + article : "";
-      const citationFallback = work.number && work.year
-        ? `${work.type_name ?? work.type} Nomor ${work.number} Tahun ${work.year}`
-        : null;
-      const { fullName, subject } = splitRegulationTitle(work.title, citationFallback);
+      const kindLabel = (work.type_name ?? work.type).toUpperCase();
+      const kickerParts = [
+        kindLabel,
+        work.number ? `NO. ${work.number}` : null,
+        work.year ? String(work.year) : null,
+      ].filter(Boolean);
+      const mappedStatus: RegulationChangeStatus =
+        work.status === "diubah"
+          ? "Diubah"
+          : work.status === "dicabut"
+            ? "Rancangan"
+            : "Berlaku";
 
-      const pasalNumbers = Array.from(new Set(
-        [best_passage?.pasal, ...(matching_pasals ?? []).map((item) => item.pasal)]
-          .map((item) => item?.trim())
-          .filter((item): item is string => Boolean(item)),
-      ));
-      const matchedPassage = pasalNumbers.length > 0
-        ? "Cocok dengan Pasal " + pasalNumbers.slice(0, 3).join(", ") + (pasalNumbers.length > 3 ? ", …" : "")
-        : null;
-
-      const passageHeading = best_passage?.heading?.trim()
-        || best_passage?.section?.trim()
-        || best_passage?.bab?.trim()
-        || best_passage?.bagian?.trim()
-        || (primaryPasal ? `Pasal ${primaryPasal}` : null);
-
-      const passageSnippet = best_passage?.snippet?.trim()
-        || best_passage?.text?.trim()
-        || best_passage?.excerpt?.trim()
-        || best_passage?.content?.trim()
-        || record.data.snippet?.trim()
-        || null;
-
-      const institution = work.issuing_body?.name.trim() || null;
-      const documentUrl = httpsLink(work.source_url);
       return [{
+        id: path,
         href: "/regulasi/" + path + anchor,
         title: work.title,
-        fullName,
-        subject,
         kind: work.type,
-        number: work.number?.trim() || null,
         year: work.year ?? null,
-        status: work.status?.trim() || null,
-        statusUncertain: Boolean(work.status_uncertain),
         description: best_passage ? "Cocok dengan Pasal " + best_passage.pasal : work.type_name ?? "",
-        matchedPassage,
-        passageHeading,
-        passageSnippet,
-        institution,
-        documentUrl,
+        kicker: kickerParts.join(" · "),
+        status: mappedStatus,
+        issuer: work.issuing_body?.name ?? "Pemerintah Republik Indonesia",
+        dateLabel: work.year ? `Tahun ${work.year}` : "Arsip Resmi",
+        hasComparison: true,
       }];
     }).slice(0, limit),
   };
@@ -161,14 +114,13 @@ export async function getRegulation(path: string) {
   const { status, body } = await requestPasalId("laws/" + path);
   if (status === 404) return { state: "not-found" as const };
 
-  const parsed = z.object({ work: workSchema, source_url: z.string().nullish() }).safeParse(body);
-  if (!parsed.success) return { state: "offline" as const,
-    reason: status === 429 ? "rate-limited" as const : status === 504 ? "timeout" as const : "source-unreachable" as const };
+  const parsed = z.object({ work: workSchema }).safeParse(body);
+  if (!parsed.success) return { state: "offline" as const };
 
   const work = parsed.data.work;
   return {
     state: "ready" as const,
     work,
-    sourceUrl: httpsLink(parsed.data.source_url ?? work.source_url),
+    sourceUrl: httpsLink(work.source_url),
   };
 }
