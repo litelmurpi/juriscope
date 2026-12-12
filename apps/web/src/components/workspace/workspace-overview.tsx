@@ -17,6 +17,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toUnifiedPasalHref } from "@/lib/regulation-search";
 import type {
   ActivityItem,
   CollectionItem,
@@ -169,7 +170,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
 
                   <div className="mt-5">
                     <Link
-                      href={data.overview.data.lastComparison.href}
+                      href={toUnifiedPasalHref(data.overview.data.lastComparison.href)}
                       className="ws-interactive inline-flex min-h-[42px] items-center justify-center rounded-full bg-white px-5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-[#efefef]"
                     >
                       Lanjutkan perbandingan
@@ -358,7 +359,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                     return (
                       <li key={item.id}>
                         <Link
-                          href={item.href}
+                          href={toUnifiedPasalHref(item.href)}
                           title={item.title}
                           aria-label={`${item.title}, ${item.meta}`}
                           className="ws-interactive flex items-center gap-3 px-4 py-3 hover:bg-[#f7f7f7]"
@@ -436,7 +437,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                 return (
                   <li key={item.id}>
                     <Link
-                      href={item.href}
+                      href={toUnifiedPasalHref(item.href)}
                       title={item.title}
                       aria-label={`${item.title}, ${item.regulationTitle}, ${meta.pill}`}
                       className="ws-interactive block px-4 py-3.5 hover:bg-[#f7f7f7]"

@@ -919,12 +919,92 @@ function treeMatchesFilter(
   amendmentIds: Set<string>,
 ): boolean {
   const isFlagged =
-    (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 || amendmentIds.has(node.item.id);
+    node.item.kind === "amendment-item" ||
+    (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 ||
+    amendmentIds.has(node.item.id);
   const selfMatch = nodeSelfMatchesQuery(node, query) && (!riskOnly || isFlagged);
   if (selfMatch) return true;
   return node.children.some((child) =>
     treeMatchesFilter(child, query, riskOnly, risksByNodeId, amendmentIds),
   );
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function useAccessibleDialog(
+  isOpen: boolean,
+  dialogRef: React.RefObject<HTMLDivElement | null>,
+  closeBtnRef: React.RefObject<HTMLButtonElement | null>,
+  backgroundRef: React.RefObject<HTMLDivElement | null>,
+  onClose: () => void,
+) {
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+
+    const triggerEl = window.document.activeElement as HTMLElement | null;
+    const prevOverflow = window.document.body.style.overflow;
+    const bgEl = backgroundRef.current;
+
+    window.document.body.style.overflow = "hidden";
+    if (bgEl) {
+      bgEl.inert = true;
+    }
+
+    const focusRaf = window.requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.getClientRects().length > 0);
+
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = window.document.activeElement as HTMLElement | null;
+
+      if (event.shiftKey) {
+        if (!active || active === first || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusRaf);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.document.body.style.overflow = prevOverflow;
+      if (bgEl) {
+        bgEl.inert = false;
+      }
+      if (triggerEl && triggerEl.isConnected) {
+        triggerEl.focus({ preventScroll: true });
+      }
+    };
+  }, [backgroundRef, closeBtnRef, dialogRef, isOpen]);
 }
 
 function buildDeterministicFallback(
@@ -1006,6 +1086,7 @@ export function OfficialPasalView({
   const [penutupOpen, setPenutupOpen] = React.useState(false);
 
   const [treeQuery, setTreeQuery] = React.useState("");
+  const [outlineRiskOnly, setOutlineRiskOnly] = React.useState(false);
   const [collapsedChapters, setCollapsedChapters] = React.useState<Record<string, boolean>>({});
   const [expandedChapters, setExpandedChapters] = React.useState<Record<string, boolean>>({});
 
@@ -1013,6 +1094,9 @@ export function OfficialPasalView({
   const [impactCache, setImpactCache] = React.useState<Record<string, ExplainResponse>>({});
   const [impactLoadingKey, setImpactLoadingKey] = React.useState<string | null>(null);
   const [impactErrorKey, setImpactErrorKey] = React.useState<string | null>(null);
+  const [requestedExplainRefs, setRequestedExplainRefs] = React.useState<Set<string>>(() => new Set());
+  const [activeInitialDraft, setActiveInitialDraft] = React.useState<string | undefined>(initialDraft);
+  const [draftTargetId, setDraftTargetId] = React.useState<string | null>(null);
 
   const [isSaved, setIsSaved] = React.useState(initialSaved);
   const [savingCollection, setSavingCollection] = React.useState(false);
@@ -1026,6 +1110,12 @@ export function OfficialPasalView({
   const [mobileAnalysisOpen, setMobileAnalysisOpen] = React.useState(false);
 
   const loginBtnRef = React.useRef<HTMLButtonElement>(null);
+  const backgroundContentRef = React.useRef<HTMLDivElement | null>(null);
+  const tocDialogRef = React.useRef<HTMLDivElement | null>(null);
+  const tocCloseBtnRef = React.useRef<HTMLButtonElement | null>(null);
+  const analysisDialogRef = React.useRef<HTMLDivElement | null>(null);
+  const analysisCloseBtnRef = React.useRef<HTMLButtonElement | null>(null);
+  const streamRef = React.useRef<HTMLDivElement | null>(null);
   const resumedRef = React.useRef(false);
   const nodesRef = React.useRef(nodes);
   nodesRef.current = nodes;
@@ -1042,7 +1132,6 @@ export function OfficialPasalView({
   const impactCacheRef = React.useRef(impactCache);
   impactCacheRef.current = impactCache;
   const inFlightExplainKeyRef = React.useRef<string | null>(null);
-  const prevExplainArticleIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     setPageMode(resolvedInitialMode);
@@ -1399,12 +1488,18 @@ export function OfficialPasalView({
     [articleAnchorByNumber, jumpToAnchor],
   );
 
-  // Sync initial URL hash (#pasal-N) on mount
+  // Sync initial URL hash (#pasal-N) on mount & bind initial draft target
   React.useEffect(() => {
     const rawHash = window.location.hash;
     if (rawHash) {
+      const resolved = resolveAnchorTarget(rawHash, outline, nodesRef.current);
+      setDraftTargetId(resolved?.targetId ?? rawHash.replace(/^#/, ""));
       void jumpToAnchorRef.current(rawHash, false);
+    } else {
+      const initialArticles = extractArticlesFromNodes(nodesRef.current);
+      setDraftTargetId(initialArticles[0]?.id ?? null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   React.useEffect(() => {
@@ -1417,35 +1512,126 @@ export function OfficialPasalView({
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
-  // Scrollspy to update activeArticleId when scrolling through articles
+  // Position-based Scrollspy (O(log n) binary search on cached vertical offsets + ResizeObserver)
   React.useEffect(() => {
     if (activeTab !== "isi" || articles.length === 0) return;
+    if (window.location.hash) {
+      suppressScrollspyUntilRef.current = Math.max(
+        suppressScrollspyUntilRef.current,
+        Date.now() + 900,
+      );
+    }
     const articleEls = Array.from(
       window.document.querySelectorAll<HTMLElement>("[data-article-id]"),
     );
     if (articleEls.length === 0) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (Date.now() < suppressScrollspyUntilRef.current) return;
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        const topEntry = visible[0];
-        const id = topEntry?.target.getAttribute("data-article-id");
-        if (id) {
-          setActiveArticleId(id);
-          setActiveOutlineId(id);
+    interface OffsetEntry {
+      id: string;
+      el: HTMLElement;
+      bottomDoc: number;
+    }
+
+    let offsets: OffsetEntry[] = [];
+    const measureOffsets = () => {
+      const scrollY = window.scrollY;
+      offsets = articleEls
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          const id = el.getAttribute("data-article-id") ?? "";
+          return {
+            id,
+            el,
+            height: rect.height,
+            bottomDoc: rect.bottom + scrollY,
+          };
+        })
+        .filter((entry) => Boolean(entry.id) && entry.height > 0)
+        .map(({ id, el, bottomDoc }) => ({ id, el, bottomDoc }));
+    };
+
+    const findBottomCrossed = () => {
+      if (offsets.length === 0) return null;
+      const thresholdDoc = window.scrollY + 96;
+      let lo = 0;
+      let hi = offsets.length - 1;
+      let ans = offsets.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (offsets[mid].bottomDoc > thresholdDoc) {
+          ans = mid;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
         }
-      },
-      { rootMargin: "-90px 0px -65% 0px", threshold: 0 },
-    );
+      }
+      const candidate = offsets[ans];
+      if (candidate && candidate.el.getBoundingClientRect().bottom <= 96) {
+        measureOffsets();
+        lo = 0;
+        hi = offsets.length - 1;
+        ans = offsets.length - 1;
+        const freshThreshold = window.scrollY + 96;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (offsets[mid].bottomDoc > freshThreshold) {
+            ans = mid;
+            hi = mid - 1;
+          } else {
+            lo = mid + 1;
+          }
+        }
+      }
+      return offsets[ans]?.id ?? null;
+    };
 
-    for (const el of articleEls) observer.observe(el);
-    return () => observer.disconnect();
-  }, [activeTab, articles.length]);
+    const updateTopmostVisible = () => {
+      if (Date.now() < suppressScrollspyUntilRef.current) return;
+      const id = findBottomCrossed();
+      if (id) {
+        setActiveArticleId(id);
+        setActiveOutlineId(id);
+      }
+    };
 
-  // AI Explain fetch for active article + persona (Zero-Friction via /api/ai/explain)
+    measureOffsets();
+
+    let resizeTimer = 0;
+    const scheduleMeasure = () => {
+      if (resizeTimer) return;
+      resizeTimer = window.requestAnimationFrame(() => {
+        resizeTimer = 0;
+        measureOffsets();
+      });
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleMeasure) : null;
+    if (resizeObserver && streamRef.current) {
+      resizeObserver.observe(streamRef.current);
+    }
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updateTopmostVisible();
+      });
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", scheduleMeasure);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (resizeTimer) window.cancelAnimationFrame(resizeTimer);
+    };
+  }, [activeTab, articles.length, pageMode, pembukaanOpen, penutupOpen, showOriginalMarkers, zoomIndex]);
+
+  // AI Explain fetch for active article + persona (triggered only by explicit user action)
   const normalizedFrbr = frbrPath.replace(/^\//, "").toLowerCase();
   const activeArticleRef = activeArticle
     ? `${normalizedFrbr}#${activeArticle.id.toLowerCase()}`
@@ -1458,9 +1644,19 @@ export function OfficialPasalView({
     async (article: FlattenedOfficialArticle, persona: PersonaKey, force = false) => {
       const ref = `${normalizedFrbr}#${article.id.toLowerCase()}`;
       const key = `${ref}:${persona}`;
-      if (!force && (impactCacheRef.current[key] || inFlightExplainKeyRef.current === key)) {
+      if (inFlightExplainKeyRef.current === key) {
         return;
       }
+      if (!force && impactCacheRef.current[key]) {
+        return;
+      }
+
+      setRequestedExplainRefs((prev) => {
+        if (prev.has(ref)) return prev;
+        const next = new Set(prev);
+        next.add(ref);
+        return next;
+      });
 
       const risks = risksByNodeId.get(article.id) ?? [];
       if (!articleRefPattern.test(ref)) {
@@ -1516,27 +1712,6 @@ export function OfficialPasalView({
     },
     [normalizedFrbr, risksByNodeId],
   );
-
-  React.useEffect(() => {
-    if (pageMode !== "perubahan" && activeTab !== "ringkasan" && !mobileAnalysisOpen) return;
-    if (!activeArticle || !currentExplainKey) return;
-    if (impactCacheRef.current[currentExplainKey]) {
-      prevExplainArticleIdRef.current = activeArticle.id;
-      return;
-    }
-
-    const sameArticle = prevExplainArticleIdRef.current === activeArticle.id;
-    prevExplainArticleIdRef.current = activeArticle.id;
-    const delayMs = sameArticle ? 0 : 420;
-
-    const timer = window.setTimeout(() => {
-      void fetchExplain(activeArticle, selectedPersona);
-    }, delayMs);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [activeArticle, activeTab, currentExplainKey, fetchExplain, mobileAnalysisOpen, pageMode, selectedPersona]);
 
   React.useEffect(() => {
     return () => explainAbortRef.current?.abort();
@@ -1791,23 +1966,38 @@ export function OfficialPasalView({
     };
   }, [loginPrompt]);
 
-  // Mobile drawer / sheet Escape + scroll lock
+  // Accessible mobile drawers (focus trap, inert background, focus restore, Escape, scroll lock)
+  useAccessibleDialog(
+    mobileTocOpen,
+    tocDialogRef,
+    tocCloseBtnRef,
+    backgroundContentRef,
+    () => setMobileTocOpen(false),
+  );
+
+  useAccessibleDialog(
+    mobileAnalysisOpen,
+    analysisDialogRef,
+    analysisCloseBtnRef,
+    backgroundContentRef,
+    () => setMobileAnalysisOpen(false),
+  );
+
+  // Close mobile drawers & release scroll lock when resizing to desktop (>= 1024px)
   React.useEffect(() => {
-    if (!mobileTocOpen && !mobileAnalysisOpen) return;
-    const prevOverflow = window.document.body.style.overflow;
-    window.document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const handleViewportChange = (matches: boolean) => {
+      if (matches) {
         setMobileTocOpen(false);
         setMobileAnalysisOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [mobileAnalysisOpen, mobileTocOpen]);
+    handleViewportChange(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => handleViewportChange(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   const handleConfirmLogin = () => {
     const returnUrl = currentReturnUrl();
@@ -1860,13 +2050,28 @@ export function OfficialPasalView({
     return grouped;
   }, [outline]);
 
+  const hasFlaggedOutlineItems = flaggedArticleCount > 0 || amendmentNodes.length > 0;
   const normalizedTreeQuery = treeQuery.trim().toLowerCase();
+  const isTreeFiltering = normalizedTreeQuery.length > 0 || outlineRiskOnly;
   const filteredTree = React.useMemo(() => {
-    if (!normalizedTreeQuery) return outlineTree;
+    if (!isTreeFiltering) return outlineTree;
     return outlineTree.filter((node) =>
-      treeMatchesFilter(node, normalizedTreeQuery, false, risksByNodeId, amendmentArticleIds),
+      treeMatchesFilter(
+        node,
+        normalizedTreeQuery,
+        outlineRiskOnly,
+        risksByNodeId,
+        amendmentArticleIds,
+      ),
     );
-  }, [amendmentArticleIds, normalizedTreeQuery, outlineTree, risksByNodeId]);
+  }, [
+    amendmentArticleIds,
+    isTreeFiltering,
+    normalizedTreeQuery,
+    outlineRiskOnly,
+    outlineTree,
+    risksByNodeId,
+  ]);
 
   const toggleChapterCollapsed = (chapterId: string) => {
     setCollapsedChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
@@ -1879,11 +2084,22 @@ export function OfficialPasalView({
     ancestorMatched = false,
   ): React.ReactNode =>
     items.map((node) => {
-      const selfMatches = nodeSelfMatchesQuery(node, normalizedTreeQuery);
+      const isNodeFlagged =
+        node.item.kind === "amendment-item" ||
+        (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 ||
+        amendmentArticleIds.has(node.item.id);
+      const selfMatches =
+        nodeSelfMatchesQuery(node, normalizedTreeQuery) && (!outlineRiskOnly || isNodeFlagged);
       if (
-        normalizedTreeQuery &&
+        isTreeFiltering &&
         !ancestorMatched &&
-        !treeMatchesFilter(node, normalizedTreeQuery, false, risksByNodeId, amendmentArticleIds)
+        !treeMatchesFilter(
+          node,
+          normalizedTreeQuery,
+          outlineRiskOnly,
+          risksByNodeId,
+          amendmentArticleIds,
+        )
       ) {
         return null;
       }
@@ -1894,16 +2110,16 @@ export function OfficialPasalView({
       const hasChildren = node.children.length > 0;
 
       if (hasChildren || isChapter) {
-        const isCollapsed = normalizedTreeQuery ? false : Boolean(collapsedChapters[node.item.id]);
-        const isExpandedAll = Boolean(expandedChapters[node.item.id]) || Boolean(normalizedTreeQuery);
+        const isCollapsed = isTreeFiltering ? false : Boolean(collapsedChapters[node.item.id]);
+        const isExpandedAll = Boolean(expandedChapters[node.item.id]) || isTreeFiltering;
         const nextAncestorMatched = ancestorMatched || selfMatches;
         const matchingChildren =
-          normalizedTreeQuery && !nextAncestorMatched
+          isTreeFiltering && !nextAncestorMatched
             ? node.children.filter((child) =>
                 treeMatchesFilter(
                   child,
                   normalizedTreeQuery,
-                  false,
+                  outlineRiskOnly,
                   risksByNodeId,
                   amendmentArticleIds,
                 ),
@@ -2048,6 +2264,37 @@ export function OfficialPasalView({
     </div>
   );
 
+  const renderOutlineFilterControls = () =>
+    hasFlaggedOutlineItems ? (
+      <div className={styles.outlineFilterRow} role="group" aria-label="Filter daftar pasal">
+        <button
+          type="button"
+          aria-pressed={!outlineRiskOnly}
+          onClick={() => setOutlineRiskOnly(false)}
+          className={`${styles.outlineFilterPill} ${
+            !outlineRiskOnly ? styles.outlineFilterPillActive : ""
+          }`}
+        >
+          Semua
+        </button>
+        <button
+          type="button"
+          aria-pressed={outlineRiskOnly}
+          onClick={() => setOutlineRiskOnly(true)}
+          className={`${styles.outlineFilterPill} ${
+            outlineRiskOnly ? styles.outlineFilterPillActive : ""
+          }`}
+        >
+          <AlertTriangle size={11} aria-hidden="true" />
+          <span>
+            {flaggedArticleCount > 0
+              ? `Perlu Diwaspadai (${flaggedArticleCount})`
+              : "Perlu Diwaspadai"}
+          </span>
+        </button>
+      </div>
+    ) : null;
+
   const renderImpactCard = () =>
     activeArticle ? (
       <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
@@ -2070,7 +2317,16 @@ export function OfficialPasalView({
                 className={`${styles.personaTab} ${
                   isSelected ? styles.personaTabActive : ""
                 }`}
-                onClick={() => setSelectedPersona(persona.key)}
+                onClick={() => {
+                  setSelectedPersona(persona.key);
+                  if (
+                    activeArticleRef &&
+                    requestedExplainRefs.has(activeArticleRef) &&
+                    !impactCacheRef.current[`${activeArticleRef}:${persona.key}`]
+                  ) {
+                    void fetchExplain(activeArticle, persona.key);
+                  }
+                }}
               >
                 <User size={12} aria-hidden="true" />
                 <span>{persona.label}</span>
@@ -2130,7 +2386,7 @@ export function OfficialPasalView({
             <button
               type="button"
               className={styles.actionBtn}
-              onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
+              onClick={() => void fetchExplain(activeArticle, selectedPersona)}
             >
               <span>Jelaskan dampaknya</span>
             </button>
@@ -2197,6 +2453,7 @@ export function OfficialPasalView({
 
   return (
     <div className={styles.shell}>
+      <div ref={backgroundContentRef}>
       <div className={styles.container}>
         {/* Breadcrumb — Konteks 1 */}
         <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
@@ -2423,7 +2680,7 @@ export function OfficialPasalView({
 
         {/* Tab Panel: Isi Peraturan (3-Pane Workspace Konteks 1) */}
         {activeTab === "isi" && (
-          <div className={styles.workspaceGrid}>
+          <div className={styles.workspaceGridOfficial}>
             {/* Left Sidebar (Desktop >= 1024px) */}
             <aside
               className={`${styles.treeCard} ${styles.officialDesktopOnly}`}
@@ -2447,6 +2704,7 @@ export function OfficialPasalView({
                 </p>
 
                 {renderTreeSearchControls("official-tree-search-desktop")}
+                {renderOutlineFilterControls()}
               </div>
 
               <div className={`${styles.treeBody} ${styles.treeBodyScroll}`}>
@@ -2616,7 +2874,7 @@ export function OfficialPasalView({
                           </div>
                         )}
 
-                        <div className={styles.officialStream}>
+                        <div ref={streamRef} className={styles.officialStream}>
                           {streamBlocks.map((block, idx) => {
                             if (block.type === "pembukaan") {
                               const firstPage = block.items[0]?.pageStart ?? 1;
@@ -2715,7 +2973,10 @@ export function OfficialPasalView({
             </section>
 
             {/* Right Sidebar */}
-            <aside className={styles.rightRail} aria-label="Analisis, identitas, dan relasi peraturan">
+            <aside
+              className={`${styles.rightRail} ${styles.officialDesktopOnly}`}
+              aria-label="Analisis, identitas, dan relasi peraturan"
+            >
               {pageMode === "perubahan" && (
                 <>
                   {renderImpactCard()}
@@ -2846,9 +3107,17 @@ export function OfficialPasalView({
                           <button
                             type="button"
                             className={styles.actionBtn}
-                            onClick={() => void fetchExplain(activeArticle, persona.key, true)}
+                            disabled={impactLoadingKey === key}
+                            onClick={() => void fetchExplain(activeArticle, persona.key)}
                           >
-                            <span>Muat ringkasan {persona.label}</span>
+                            {impactLoadingKey === key ? (
+                              <>
+                                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                                <span>Memuat...</span>
+                              </>
+                            ) : (
+                              <span>Muat ringkasan {persona.label}</span>
+                            )}
                           </button>
                         </div>
                       )}
@@ -2998,6 +3267,7 @@ export function OfficialPasalView({
                         value={activeArticle.id}
                         onChange={(event) => {
                           const nextId = event.target.value;
+                          setActiveInitialDraft(undefined);
                           setActiveArticleId(nextId);
                           setActiveOutlineId(nextId);
                           if (typeof window !== "undefined") {
@@ -3021,11 +3291,16 @@ export function OfficialPasalView({
                 </div>
 
                 <ArticleDiscussionPanel
+                  key={activeArticleRef}
                   articleRef={activeArticleRef}
                   articleNumber={activeArticle.number}
                   regulationPath={frbrPath}
                   isLoggedIn={isLoggedIn}
-                  initialDraftId={initialDraft}
+                  initialDraftId={
+                    draftTargetId && activeArticle.id === draftTargetId
+                      ? activeInitialDraft
+                      : undefined
+                  }
                   returnPathPrefix="/pasal"
                 />
               </div>
@@ -3122,6 +3397,7 @@ export function OfficialPasalView({
           </span>
         </button>
       </div>
+      </div>
 
       {/* Mobile Daftar Pasal Drawer (< 1024px) */}
       {mobileTocOpen && (
@@ -3132,6 +3408,7 @@ export function OfficialPasalView({
           }}
         >
           <div
+            ref={tocDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Daftar Pasal"
@@ -3145,6 +3422,7 @@ export function OfficialPasalView({
                 </p>
               </div>
               <button
+                ref={tocCloseBtnRef}
                 type="button"
                 aria-label="Tutup daftar pasal"
                 className={styles.mobileSheetClose}
@@ -3155,6 +3433,7 @@ export function OfficialPasalView({
             </div>
 
             {renderTreeSearchControls("official-tree-search-mobile")}
+            {renderOutlineFilterControls()}
 
             <div className={styles.mobileDrawerBody}>
               {filteredTree.length === 0 ? (
@@ -3185,6 +3464,7 @@ export function OfficialPasalView({
           }}
         >
           <div
+            ref={analysisDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Analisis, ekspor, dan diskusi pasal"
@@ -3198,6 +3478,7 @@ export function OfficialPasalView({
                 </p>
               </div>
               <button
+                ref={analysisCloseBtnRef}
                 type="button"
                 aria-label="Tutup panel analisis dan diskusi"
                 className={styles.mobileSheetClose}
