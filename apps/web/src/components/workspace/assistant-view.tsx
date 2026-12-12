@@ -38,7 +38,7 @@ import {
 } from "react";
 import JuriscopeMark from "@/components/juriscope-mark";
 import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar";
-import { signOut } from "@/lib/auth-client";
+import { signOut, useSession } from "@/lib/auth-client";
 import {
   hasFallbackSourceSummary,
   shouldShowAssistantActions,
@@ -441,6 +441,7 @@ export function AssistantWorkspace({
   initialSimulation = null,
 }: AssistantWorkspaceProps) {
   const router = useRouter();
+  useSession();
   const initialThreadFromSim =
     initialSimulation === "rujukan" ? ASSISTANT_MOCK_THREADS[0] : null;
 

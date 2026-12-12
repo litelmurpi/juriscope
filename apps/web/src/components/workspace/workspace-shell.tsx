@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import JuriscopeMark from "@/components/juriscope-mark";
-import { signOut } from "@/lib/auth-client";
+import { signOut, useSession } from "@/lib/auth-client";
 import type { WorkspaceNavKey, WorkspaceUser } from "./types";
 
 type NavItem = {
@@ -60,6 +60,7 @@ export function WorkspaceShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  useSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
