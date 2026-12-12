@@ -2,9 +2,9 @@
 
 | Metadata | Keterangan |
 | :--- | :--- |
-| **Versi** | v1.5 |
+| **Versi** | v1.6 |
 | **Acuan** | [PRD.md](PRD.md) v1.7 · [DESIGN.md](DESIGN.md) |
-| **Tanggal** | 8 Desember 2026 |
+| **Tanggal** | 12 Desember 2026 |
 
 > [!NOTE]
 > Label UI memakai bahasa ramah warga sesuai AGENTS.md §4 (misal "Lihat Perubahan", "Perlu Diwaspadai", "Dampaknya Buat Saya", "Unduh Surat Masukan (PDF)"). Kolom **Login** = apakah fitur butuh sesi `Better Auth`.
@@ -93,9 +93,9 @@
 | # | Route | File | Status | Login | Isi / Fitur |
 | :---: | :--- | :--- | :---: | :---: | :--- |
 | 1 | `/` | `(marketing)/page.tsx` | ✅ Ada | ❌ | Beranda + Pencarian Hero + Katalog: F1.1–F1.3 |
-| 2 | `/jelajah` | `(regulasi)/jelajah/page.tsx` | ✅ Ada | ❌ (notifikasi ✅) | Jelajah & Pencarian Terpadu: pencarian peraturan (`?q=...` menampilkan hasil langsung menggantikan **Perubahan Terbaru**; route `/cari` dialihkan ke `/jelajah`), tombol lonceng notifikasi wajib login (F1.5), & telusuri per jenis peraturan |
+| 2 | `/jelajah` | `(regulasi)/jelajah/page.tsx` | ✅ Ada | ❌ (notifikasi ✅) | Jelajah & Pencarian Terpadu: pencarian peraturan (`?q=...` menampilkan hasil langsung menggantikan **Perubahan Terbaru**; route `/cari` dialihkan ke `/jelajah`), seluruh hasil pencarian katalog lokal & Pasal.id mengarah ke `/pasal/...` (`?mode=baca#pasal-N` saat klik judul/autocomplete, `#pasal-N` saat klik `Lihat Perubahan →`), tombol lonceng notifikasi wajib login (F1.5), & telusuri per jenis peraturan |
 | 3 | `/about` | `(marketing)/about/page.tsx` | ✅ Ada | ❌ | Tentang Juriscope: masalah, SDG 16, Putusan MK 91/2020, cara kerja Hybrid (Engine + AI), sumber data resmi, disclaimer |
-| 4 | `/pasal/[slug]` | `(regulasi)/pasal/[slug]/page.tsx` | ✅ Ada | ❌ (simpan & notifikasi ✅) | **Pratinjau Perubahan Konsolidasi 3-Kolom**: breadcrumb dari `/jelajah`, header dengan ikon metadata + tombol hitam `Simpan` & ikon lonceng notifikasi, kiri `Working Tree` (`M/A/D`), tengah `Unified View` (merah/hijau bertumpuk) & `Split View` (naskah asli lama kiri, baru kanan) + kontrol Zoom In/Out bergaya PDF reader, kanan `Identitas Resmi` + `Relasi Peraturan` |
+| 4 | `/pasal/[...slug]` | `(regulasi)/pasal/[...slug]/page.tsx` | ✅ Ada | ❌ (simpan & notifikasi ✅) | **Workspace Terpadu 3-Kolom Konteks 1**: menangani slug katalog lokal (`/pasal/umkm-7`, dst.) sekaligus FRBR regulasi resmi Pasal.id (`/pasal/akn/id/...`) dengan mesin ekstraksi PDF naskah asli (`getOfficialDocument` + progressive loading `/api/regulasi/nodes`), mode `?mode=baca` (*Naskah Utuh*) ↔ default perubahan (*Perlu Diwaspadai*, `DAMPAKNYA BUAT SAYA` via `/api/ai/explain`, `Identitas Resmi`, `Relasi Peraturan`), 5 sub-tab, Zoom `75%–150%`, serta redirect kompatibilitas dari `/regulasi/[...frbr]` → `/pasal/[...frbr]?mode=baca` |
 | 5 | `/sandbox` | `(regulasi)/sandbox/page.tsx` | ⏳ Belum | ❌ | Uji Draf Sendiri: F7.1–F7.4, hasil memakai komponen Workspace |
 | 6 | `/masuk` | `(auth)/masuk/page.tsx` | ⏳ Belum | — | Login Google/Email + tombol 1-klik Penguji Demo (F6.4). Bisa juga dibuka sebagai modal dari Workspace |
 | 7 | `/not-found` | `not-found.tsx` | ⏳ Belum | ❌ | 404 ramah + tautan ke katalog & Sandbox |

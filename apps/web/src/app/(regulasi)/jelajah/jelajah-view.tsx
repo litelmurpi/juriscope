@@ -30,6 +30,7 @@ import {
   type RegulationKindCode,
 } from "@/lib/regulation-catalog";
 import {
+  buildReadHref,
   findLocalResults,
   normalizeRegulationQuery,
   type RegulationResult,
@@ -107,11 +108,6 @@ function writeStoredNotifications(userId: string, ids: string[]): void {
   } catch {
     // Ignore storage write errors
   }
-}
-
-function buildReadHref(href: string): string {
-  if (!href.startsWith("/pasal/")) return href;
-  return href.includes("?") ? `${href}&mode=baca` : `${href}?mode=baca`;
 }
 
 export function JelajahView({
@@ -372,7 +368,7 @@ export function JelajahView({
   const handleHeroSearchSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (dropdownOpen && activeIndex >= 0 && suggestions[activeIndex]) {
-      router.push(suggestions[activeIndex].href);
+      router.push(buildReadHref(suggestions[activeIndex].href));
       return;
     }
     void executeInlineSearch(query);
@@ -546,7 +542,7 @@ export function JelajahView({
                       aria-selected={activeIndex === idx}
                       className={styles.searchOption}
                       onPointerDown={(e) => e.preventDefault()}
-                      onClick={() => router.push(item.href)}
+                      onClick={() => router.push(buildReadHref(item.href))}
                     >
                       <span className={styles.optionKind}>{item.kind}</span>
                       <span className={styles.optionTitle}>{item.title}</span>

@@ -27,6 +27,29 @@ export function normalizeRegulationQuery(value: string) {
   return value.trim().replace(/\s+/g, " ").slice(0, 120);
 }
 
+export function buildReadHref(href: string): string {
+  if (!href.startsWith("/pasal/")) return href;
+
+  const hashIndex = href.indexOf("#");
+  const pathAndQuery = hashIndex >= 0 ? href.slice(0, hashIndex) : href;
+  const hash = hashIndex >= 0 ? href.slice(hashIndex) : "";
+
+  const queryIndex = pathAndQuery.indexOf("?");
+  if (queryIndex === -1) {
+    return `${pathAndQuery}?mode=baca${hash}`;
+  }
+
+  const basePath = pathAndQuery.slice(0, queryIndex);
+  const rawQuery = pathAndQuery.slice(queryIndex + 1);
+  const params = new URLSearchParams(rawQuery);
+  if (params.get("mode") === "baca") {
+    return href;
+  }
+
+  params.set("mode", "baca");
+  return `${basePath}?${params.toString()}${hash}`;
+}
+
 export function findRegulations(query: string) {
   const terms = query.toLocaleLowerCase("id-ID").split(/[\s-]+/).filter(Boolean);
   const articleNumber = query.match(/\bpasal\s+(\d+)\b/i)?.[1];

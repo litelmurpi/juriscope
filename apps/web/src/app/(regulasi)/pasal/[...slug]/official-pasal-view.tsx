@@ -1,0 +1,2738 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeftRight,
+  ArrowRight,
+  Bell,
+  BellRing,
+  Bookmark,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  GitCompare,
+  Loader2,
+  LogIn,
+  Minus,
+  Pencil,
+  Plus,
+  RotateCw,
+  Search,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
+import type { z } from "zod";
+import {
+  collectStubNodeIds,
+  deriveTitleFromDocument,
+  extractArticleNumber,
+  extractArticlesFromNodes,
+  groupArticleLines,
+  groupAttachmentLines,
+  isStubRootNode,
+  mergeFetchedNodes,
+  mergeWrappedOfficialLines,
+  resolveAnchorTarget,
+  buildOutlineTree,
+  type FlattenedOfficialArticle,
+  type OfficialLineWithFurniture,
+  type OutlineTreeItem,
+} from "@/components/regulasi/official-reader-utils";
+import {
+  clearPendingIntent,
+  readPendingIntent,
+  savePendingIntent,
+} from "@/components/workspace/pending-intent";
+import { useSession } from "@/lib/auth-client";
+import {
+  getOfficialArticleConnections,
+  getOfficialArticleRisks,
+  type OfficialArticleRisk,
+} from "@/lib/official-analysis";
+import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
+import type {
+  OfficialDocument,
+  OfficialDocumentResult,
+  OfficialNode,
+  OfficialOutlineItem,
+} from "@/lib/official-document/types";
+import type { RegulationKindCode } from "@/lib/regulation-catalog";
+import { articleRefPattern } from "@/lib/workspace/article-reference";
+import type { aiExplainResponseSchema, personaSchema } from "@/lib/workspace/contract";
+import styles from "./pasal.module.css";
+
+const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
+const ZOOM_STEPS = [75, 90, 100, 110, 125, 150] as const;
+const CHAPTER_PREVIEW_LIMIT = 12;
+const LOAD_ALL_BATCH_SIZE = 4;
+const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Z])?)\b/g;
+
+const VALID_KINDS = new Set<RegulationKindCode>([
+  "uu",
+  "pp",
+  "perpres",
+  "perppu",
+  "permen",
+  "perda",
+]);
+
+type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "pdf";
+type PageMode = "baca" | "perubahan";
+type PersonaKey = z.infer<typeof personaSchema>;
+type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
+type LoginPromptReason = "save" | "notify" | null;
+
+export interface OfficialWorkMetadata {
+  title: string;
+  type: string;
+  type_name?: string | null;
+  number?: string | null;
+  year?: number | null;
+  status?: string | null;
+  status_uncertain?: boolean;
+  issuing_body?: { name: string } | null;
+  source_url?: string | null;
+}
+
+const PERSONA_LABELS: { key: PersonaKey; label: string }[] = [
+  { key: "warga", label: "Warga Umum" },
+  { key: "umkm", label: "Pelaku UMKM" },
+  { key: "pekerja", label: "Pekerja Digital" },
+  { key: "mahasiswa", label: "Mahasiswa & Peneliti" },
+];
+
+const KIND_DISPLAY_NAMES: Record<RegulationKindCode, string> = {
+  uu: "Undang-Undang",
+  pp: "Peraturan Pemerintah",
+  perpres: "Peraturan Presiden",
+  perppu: "Perppu",
+  permen: "Peraturan Menteri",
+  perda: "Peraturan Daerah",
+};
+
+function readStoredNotifications(userId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(`${NOTIFICATIONS_KEY_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.every((entry) => typeof entry === "string")) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return [];
+}
+
+function writeStoredNotifications(userId: string, ids: string[]): void {
+  try {
+    window.localStorage.setItem(`${NOTIFICATIONS_KEY_PREFIX}${userId}`, JSON.stringify(ids));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function StatusPill({
+  status,
+  statusUncertain,
+}: {
+  status?: string | null;
+  statusUncertain?: boolean;
+}) {
+  if (statusUncertain || !status) {
+    return (
+      <span className={`${styles.statusBadge} ${styles.statusBaru}`}>
+        <Sparkles size={12} aria-hidden="true" />
+        Belum dipastikan
+      </span>
+    );
+  }
+  const normalized = status.toLowerCase();
+  if (normalized === "diubah") {
+    return (
+      <span className={`${styles.statusBadge} ${styles.statusDiubah}`}>
+        <Pencil size={12} aria-hidden="true" />
+        Diubah
+      </span>
+    );
+  }
+  if (normalized === "dicabut") {
+    return (
+      <span className={`${styles.statusBadge} ${styles.statusRancangan}`}>
+        <AlertCircle size={12} aria-hidden="true" />
+        Dicabut
+      </span>
+    );
+  }
+  return (
+    <span className={`${styles.statusBadge} ${styles.statusBerlaku}`}>
+      <CheckCircle2 size={12} aria-hidden="true" />
+      Berlaku
+    </span>
+  );
+}
+
+function parseFrbrMeta(frbrPath: string) {
+  const parts = frbrPath.split("/");
+  const rawType = (parts[3] ?? "").toLowerCase();
+  const year = parts[4] && /^\d{4}$/.test(parts[4]) ? parts[4] : null;
+  const num = parts[5] ?? null;
+  return { rawType, year, num };
+}
+
+function buildShortCode(frbrPath: string, work: OfficialWorkMetadata | null): string {
+  const fallback = parseFrbrMeta(frbrPath);
+  const typeCode = (work?.type ?? fallback.rawType ?? "REG").toUpperCase();
+  const number = work?.number ?? fallback.num;
+  const year = work?.year ? String(work.year) : fallback.year;
+  if (number && year) return `${typeCode} No. ${number}/${year}`;
+  if (number) return `${typeCode} No. ${number}`;
+  return typeCode;
+}
+
+function collectAmendmentArticleIds(nodes: OfficialNode[]): Set<string> {
+  const ids = new Set<string>();
+  function walk(node: OfficialNode, insideAmendment: boolean) {
+    const nextAmendment = insideAmendment || node.kind === "amendment-item";
+    if (node.kind === "article" && nextAmendment) {
+      ids.add(node.id);
+    }
+    for (const child of node.children) {
+      walk(child, nextAmendment);
+    }
+  }
+  for (const root of nodes) walk(root, false);
+  return ids;
+}
+
+function collectAmendmentNodes(nodes: OfficialNode[]): OfficialNode[] {
+  const items: OfficialNode[] = [];
+  function walk(node: OfficialNode) {
+    if (node.kind === "amendment-item") {
+      items.push(node);
+    }
+    for (const child of node.children) walk(child);
+  }
+  for (const root of nodes) walk(root);
+  return items;
+}
+
+function renderInlinePasalRefs(
+  text: string,
+  ownNumber: string | null,
+  articleAnchorByNumber: Map<string, string>,
+  onJumpToAnchor: (id: string) => void,
+): React.ReactNode {
+  if (!articleAnchorByNumber.size) return text;
+  const parts: React.ReactNode[] = [];
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(INLINE_PASAL_RE)) {
+    const idx = match.index ?? 0;
+    const rawNum = match[1].replace(/\s+/g, "").toUpperCase();
+    const targetId = articleAnchorByNumber.get(rawNum);
+    if (!targetId || (ownNumber && rawNum === ownNumber.toUpperCase())) {
+      continue;
+    }
+
+    if (idx > lastIndex) {
+      parts.push(text.slice(lastIndex, idx));
+    }
+    parts.push(
+      <a
+        key={`${idx}-${rawNum}`}
+        href={`#${targetId}`}
+        className={styles.officialInlineRef}
+        onClick={(event) => {
+          event.preventDefault();
+          onJumpToAnchor(targetId);
+        }}
+      >
+        {match[0]}
+      </a>,
+    );
+    lastIndex = idx + match[0].length;
+  }
+
+  if (lastIndex === 0) return text;
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
+}
+
+function PaperLineRow({
+  line,
+  ownNumber,
+  articleAnchorByNumber,
+  onJumpToAnchor,
+  className,
+}: {
+  line: OfficialLineWithFurniture;
+  ownNumber: string | null;
+  articleAnchorByNumber: Map<string, string>;
+  onJumpToAnchor: (id: string) => void;
+  className?: string;
+}) {
+  if (line.furniture) {
+    return (
+      <p className={styles.officialFurnitureLine} data-furniture={line.furniture}>
+        {line.text}
+      </p>
+    );
+  }
+
+  const cappedIndent = Math.max(0, Math.min(line.indent, 3));
+  const resolvedAlign = line.align === "justify" ? "left" : line.align;
+  const style = {
+    textAlign: resolvedAlign,
+    "--line-indent": cappedIndent,
+  } as React.CSSProperties;
+
+  const classes = [
+    styles.officialLineText,
+    line.emphasis === "bold" ? styles.officialLineBold : "",
+    line.emphasis === "italic" ? styles.officialLineItalic : "",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <p style={style} className={classes}>
+      {renderInlinePasalRefs(line.text, ownNumber, articleAnchorByNumber, onJumpToAnchor)}
+    </p>
+  );
+}
+
+function PaperPageBreak({ page }: { page: number }) {
+  return (
+    <div className={styles.officialPageBreak} aria-label={`Halaman ${page}`}>
+      <span className={styles.officialPageBreakRule} aria-hidden="true" />
+      <span className={styles.officialPageBreakLabel}>hlm. {page}</span>
+      <span className={styles.officialPageBreakRule} aria-hidden="true" />
+    </div>
+  );
+}
+
+function renderScaledLines(
+  rawLines: OfficialLineWithFurniture[],
+  options: {
+    ownNumber: string | null;
+    articleAnchorByNumber: Map<string, string>;
+    onJumpToAnchor: (id: string) => void;
+    showOriginalMarkers: boolean;
+    initialPage: number;
+    preserveLineBreaks?: boolean;
+    className?: string;
+  },
+) {
+  const visible = options.showOriginalMarkers
+    ? rawLines
+    : rawLines.filter((line) => !line.furniture);
+  const merged = mergeWrappedOfficialLines(visible, Boolean(options.preserveLineBreaks));
+  let lastPage = options.initialPage;
+
+  return merged.map((line, idx) => {
+    const showPageBreak = !line.furniture && line.page > lastPage;
+    if (!line.furniture && line.page > lastPage) {
+      lastPage = line.page;
+    }
+    return (
+      <React.Fragment key={idx}>
+        {showPageBreak ? <PaperPageBreak page={line.page} /> : null}
+        <PaperLineRow
+          line={line}
+          ownNumber={options.ownNumber}
+          articleAnchorByNumber={options.articleAnchorByNumber}
+          onJumpToAnchor={options.onJumpToAnchor}
+          className={options.className}
+        />
+      </React.Fragment>
+    );
+  });
+}
+
+function OfficialPaperNode({
+  node,
+  depth = 0,
+  pageMode,
+  activeArticleId,
+  risksByNodeId,
+  amendmentArticleIds,
+  articleAnchorByNumber,
+  penutupOpen,
+  showOriginalMarkers,
+  onTogglePenutup,
+  onJumpToAnchor,
+  onLoadStub,
+  loadingNodeIds,
+  failedNodeIds,
+}: {
+  node: OfficialNode;
+  depth?: number;
+  pageMode: PageMode;
+  activeArticleId: string | null;
+  risksByNodeId: Map<string, OfficialArticleRisk[]>;
+  amendmentArticleIds: Set<string>;
+  articleAnchorByNumber: Map<string, string>;
+  penutupOpen: boolean;
+  showOriginalMarkers: boolean;
+  onTogglePenutup: () => void;
+  onJumpToAnchor: (id: string) => void;
+  onLoadStub: (id: string) => void;
+  loadingNodeIds: Set<string>;
+  failedNodeIds: Set<string>;
+}) {
+  const isStub = isStubRootNode(node);
+  const isLoading = loadingNodeIds.has(node.id);
+  const isFailed = failedNodeIds.has(node.id);
+
+  const renderChildren = (children: OfficialNode[]) =>
+    children.map((child) => (
+      <OfficialPaperNode
+        key={child.id}
+        node={child}
+        depth={depth + 1}
+        pageMode={pageMode}
+        activeArticleId={activeArticleId}
+        risksByNodeId={risksByNodeId}
+        amendmentArticleIds={amendmentArticleIds}
+        articleAnchorByNumber={articleAnchorByNumber}
+        penutupOpen={penutupOpen}
+        showOriginalMarkers={showOriginalMarkers}
+        onTogglePenutup={onTogglePenutup}
+        onJumpToAnchor={onJumpToAnchor}
+        onLoadStub={onLoadStub}
+        loadingNodeIds={loadingNodeIds}
+        failedNodeIds={failedNodeIds}
+      />
+    ));
+
+  if (isStub) {
+    return (
+      <section
+        id={node.id}
+        data-stub-root-id={node.id}
+        className={styles.officialStubCard}
+        aria-label={node.label ?? "Bagian peraturan"}
+      >
+        <div>
+          <p className={styles.officialStubTitle}>
+            {[node.label, node.heading].filter(Boolean).join(" — ") || "Bagian peraturan"}
+          </p>
+          <p className={styles.officialStubSub}>
+            Halaman {node.pageStart}
+            {node.pageEnd > node.pageStart ? `–${node.pageEnd}` : ""} ·{" "}
+            {isFailed
+              ? "Gagal memuat bagian ini. Coba lagi."
+              : "Memuat otomatis saat digulir"}
+          </p>
+        </div>
+        <button
+          type="button"
+          className={styles.actionBtn}
+          disabled={isLoading}
+          onClick={() => onLoadStub(node.id)}
+        >
+          {isLoading ? (
+            <>
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              <span>Memuat...</span>
+            </>
+          ) : (
+            <span>{isFailed ? "Coba lagi" : "Muat bagian ini"}</span>
+          )}
+        </button>
+      </section>
+    );
+  }
+
+  if (node.kind === "title") {
+    return (
+      <header id={node.id} className={styles.officialTitleBlock}>
+        {renderScaledLines(node.lines, {
+          ownNumber: null,
+          articleAnchorByNumber,
+          onJumpToAnchor,
+          showOriginalMarkers,
+          initialPage: node.pageStart,
+          preserveLineBreaks: true,
+          className: styles.officialTitleLine,
+        })}
+      </header>
+    );
+  }
+
+  if (node.kind === "approval") {
+    return (
+      <div id={node.id} className={styles.officialApprovalBlock}>
+        {renderScaledLines(node.lines, {
+          ownNumber: null,
+          articleAnchorByNumber,
+          onJumpToAnchor,
+          showOriginalMarkers,
+          initialPage: node.pageStart,
+          preserveLineBreaks: true,
+        })}
+      </div>
+    );
+  }
+
+  if (node.kind === "closing") {
+    return (
+      <section id={node.id} className={styles.officialCollapsible} aria-label="Penutup peraturan">
+        <button
+          type="button"
+          aria-expanded={penutupOpen}
+          onClick={onTogglePenutup}
+          className={styles.officialCollapsibleTrigger}
+        >
+          <span className="inline-flex items-center gap-2">
+            {penutupOpen ? (
+              <ChevronDown size={15} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={15} aria-hidden="true" />
+            )}
+            <span>Penutup (Pengesahan &amp; Pengundangan)</span>
+          </span>
+          <span className={styles.officialCollapsibleSub}>Hlm. {node.pageStart}</span>
+        </button>
+        {penutupOpen ? (
+          <div className={styles.officialCollapsibleBody}>
+            {renderScaledLines(node.lines, {
+              ownNumber: null,
+              articleAnchorByNumber,
+              onJumpToAnchor,
+              showOriginalMarkers,
+              initialPage: node.pageStart,
+            })}
+          </div>
+        ) : null}
+      </section>
+    );
+  }
+
+  if (node.kind === "chapter") {
+    const bodyLines = node.lines.filter(
+      (line) =>
+        line.text.trim() !== (node.label ?? "").trim() &&
+        line.text.trim() !== (node.heading ?? "").trim(),
+    );
+    return (
+      <section id={node.id} className={styles.officialChapter}>
+        <div className={styles.officialChapterHeader}>
+          {node.label ? <span className={styles.officialChapterLabel}>{node.label}</span> : null}
+          {node.heading ? (
+            <h3 className={styles.officialChapterHeading}>{node.heading}</h3>
+          ) : null}
+        </div>
+        {renderScaledLines(bodyLines, {
+          ownNumber: null,
+          articleAnchorByNumber,
+          onJumpToAnchor,
+          showOriginalMarkers,
+          initialPage: node.pageStart,
+        })}
+        {renderChildren(node.children)}
+      </section>
+    );
+  }
+
+  if (node.kind === "part" || node.kind === "paragraph") {
+    const bodyLines = node.lines.filter(
+      (line) =>
+        line.text.trim() !== (node.label ?? "").trim() &&
+        line.text.trim() !== (node.heading ?? "").trim(),
+    );
+    return (
+      <section id={node.id} className={styles.officialPartSection}>
+        <div className={styles.officialPartHeader}>
+          <h4
+            className={
+              node.kind === "part" ? styles.officialPartHeading : styles.officialParagraphHeading
+            }
+          >
+            {[node.label, node.heading].filter(Boolean).join(" — ")}
+          </h4>
+        </div>
+        {renderScaledLines(bodyLines, {
+          ownNumber: null,
+          articleAnchorByNumber,
+          onJumpToAnchor,
+          showOriginalMarkers,
+          initialPage: node.pageStart,
+        })}
+        {renderChildren(node.children)}
+      </section>
+    );
+  }
+
+  if (node.kind === "amendment-item") {
+    return (
+      <section id={node.id} className={styles.officialAmendmentItem}>
+        {node.label ? (
+          <span className={styles.officialAmendmentKicker}>{node.label}</span>
+        ) : null}
+        {renderScaledLines(node.lines, {
+          ownNumber: null,
+          articleAnchorByNumber,
+          onJumpToAnchor,
+          showOriginalMarkers,
+          initialPage: node.pageStart,
+        })}
+        {renderChildren(node.children)}
+      </section>
+    );
+  }
+
+  if (node.kind === "article") {
+    const articleNumber = extractArticleNumber(node.label, node.id);
+    const bodyLines =
+      node.lines.length > 0 && node.label && node.lines[0].text.trim() === node.label.trim()
+        ? node.lines.slice(1)
+        : node.lines;
+    const ayatGroups = groupArticleLines(bodyLines, showOriginalMarkers);
+    const risks = risksByNodeId.get(node.id) ?? [];
+    const isAmendment = amendmentArticleIds.has(node.id);
+    const isActive = activeArticleId === node.id;
+    const isFlagged = pageMode === "perubahan" && (risks.length > 0 || isAmendment);
+    let lastArticlePage = node.pageStart;
+
+    return (
+      <article
+        id={node.id}
+        data-article-id={node.id}
+        data-article-number={articleNumber}
+        className={`${styles.officialArticle} ${isFlagged ? styles.officialArticleFlagged : ""} ${
+          isActive ? styles.officialArticleFocused : ""
+        }`}
+      >
+        <header className={styles.officialArticleHeader}>
+          <h4 className={styles.officialArticleTitle}>
+            {node.label ?? `Pasal ${articleNumber}`}
+          </h4>
+          <div className={styles.officialArticleMeta}>
+            <span className={styles.officialArticlePageTag}>Hlm. {node.pageStart}</span>
+            {risks.length > 0 ? (
+              <span className={styles.officialWarnPill}>
+                <AlertTriangle size={11} aria-hidden="true" />
+                <span>{risks.length} Perlu Diwaspadai</span>
+              </span>
+            ) : null}
+            {isAmendment && pageMode === "perubahan" ? (
+              <span className={styles.officialWarnPill}>
+                <Pencil size={11} aria-hidden="true" />
+                <span>Ketentuan Perubahan</span>
+              </span>
+            ) : null}
+          </div>
+        </header>
+
+        {ayatGroups.length > 0 ? (
+          <div className={styles.officialArticleBody}>
+            {ayatGroups.map((group, gIdx) => (
+              <React.Fragment key={gIdx}>
+                {gIdx > 0 && group.isAyatStart ? (
+                  <hr aria-hidden="true" className={styles.officialAyatDivider} />
+                ) : null}
+                <div className={styles.officialAyatGroup}>
+                  {group.lines.map((line, lIdx) => {
+                    const showPageBreak = !line.furniture && line.page > lastArticlePage;
+                    if (!line.furniture && line.page > lastArticlePage) {
+                      lastArticlePage = line.page;
+                    }
+                    return (
+                      <React.Fragment key={lIdx}>
+                        {showPageBreak ? <PaperPageBreak page={line.page} /> : null}
+                        <PaperLineRow
+                          line={line}
+                          ownNumber={articleNumber}
+                          articleAnchorByNumber={articleAnchorByNumber}
+                          onJumpToAnchor={onJumpToAnchor}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </React.Fragment>
+            ))}
+          </div>
+        ) : null}
+
+        {renderChildren(node.children)}
+      </article>
+    );
+  }
+
+  if (node.kind === "elucidation") {
+    return (
+      <section id={node.id} className={styles.officialChapter}>
+        <div className={styles.officialChapterHeader}>
+          <span className={styles.officialChapterLabel}>Penjelasan Resmi</span>
+          <h3 className={styles.officialChapterHeading}>{node.label ?? "PENJELASAN"}</h3>
+        </div>
+        {renderScaledLines(
+          node.lines.filter((l) => l.text.trim() !== (node.label ?? "").trim()),
+          {
+            ownNumber: null,
+            articleAnchorByNumber,
+            onJumpToAnchor,
+            showOriginalMarkers,
+            initialPage: node.pageStart,
+          },
+        )}
+        {renderChildren(node.children)}
+      </section>
+    );
+  }
+
+  if (node.kind === "elucidation-general" || node.kind === "elucidation-article") {
+    const bodyLines =
+      node.lines.length > 0 && node.label && node.lines[0].text.trim() === node.label.trim()
+        ? node.lines.slice(1)
+        : node.lines;
+    return (
+      <section id={node.id} className={styles.officialPartSection}>
+        {node.label ? <h4 className={styles.officialParagraphHeading}>{node.label}</h4> : null}
+        <div className={styles.officialArticleBody}>
+          {renderScaledLines(bodyLines, {
+            ownNumber: null,
+            articleAnchorByNumber,
+            onJumpToAnchor,
+            showOriginalMarkers,
+            initialPage: node.pageStart,
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  if (node.kind === "attachment") {
+    const filteredLines = node.lines.filter(
+      (l) =>
+        Boolean(l.cells?.length) ||
+        (l.text.trim() !== (node.label ?? "").trim() &&
+          l.text.trim() !== (node.heading ?? "").trim()),
+    );
+    const blocks = groupAttachmentLines(filteredLines);
+    return (
+      <section id={node.id} className={styles.officialChapter}>
+        <div className={styles.officialChapterHeader}>
+          <span className={styles.officialChapterLabel}>Lampiran</span>
+          <h3 className={styles.officialChapterHeading}>
+            {[node.label, node.heading].filter(Boolean).join(" — ") || "LAMPIRAN"}
+          </h3>
+        </div>
+        {blocks.map((block, bIdx) =>
+          block.type === "lines" ? (
+            <div key={bIdx} className={styles.officialArticleBody}>
+              {renderScaledLines(block.lines, {
+                ownNumber: null,
+                articleAnchorByNumber,
+                onJumpToAnchor,
+                showOriginalMarkers,
+                initialPage: node.pageStart,
+              })}
+            </div>
+          ) : (
+            <div key={bIdx} className={styles.officialTableScroll}>
+              <table
+                className={styles.officialTable}
+                aria-label={`${node.label ?? "Lampiran"} tabel halaman ${block.page}`}
+              >
+                {block.rows.length > 0 ? (
+                  <thead>
+                    <tr>
+                      {block.rows[0].map((cell, cIdx) => (
+                        <th key={cIdx} scope="col">
+                          {cell}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                ) : null}
+                <tbody>
+                  {block.rows.slice(1).map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ),
+        )}
+        {renderChildren(node.children)}
+      </section>
+    );
+  }
+
+  return (
+    <section id={node.id} className={styles.officialArticleBody}>
+      {renderScaledLines(node.lines, {
+        ownNumber: null,
+        articleAnchorByNumber,
+        onJumpToAnchor,
+        showOriginalMarkers,
+        initialPage: node.pageStart,
+      })}
+      {renderChildren(node.children)}
+    </section>
+  );
+}
+
+const OUTLINE_FALLBACK_LABELS: Record<string, string> = {
+  title: "Judul",
+  considering: "Menimbang",
+  observing: "Mengingat",
+  approval: "Memutuskan",
+  closing: "Penutup",
+  elucidation: "Penjelasan",
+  "elucidation-general": "Umum",
+  attachment: "Lampiran",
+};
+
+function treeMatchesFilter(
+  node: OutlineTreeItem,
+  query: string,
+  riskOnly: boolean,
+  risksByNodeId: Map<string, OfficialArticleRisk[]>,
+  amendmentIds: Set<string>,
+): boolean {
+  const selfText = [node.item.label, node.item.heading].filter(Boolean).join(" ").toLowerCase();
+  const isFlagged =
+    (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 || amendmentIds.has(node.item.id);
+  const selfMatch = (!query || selfText.includes(query)) && (!riskOnly || isFlagged);
+  if (selfMatch) return true;
+  return node.children.some((child) =>
+    treeMatchesFilter(child, query, riskOnly, risksByNodeId, amendmentIds),
+  );
+}
+
+function buildDeterministicFallback(
+  article: FlattenedOfficialArticle,
+  persona: PersonaKey,
+  risks: OfficialArticleRisk[],
+): ExplainResponse {
+  const label = PERSONA_LABELS.find((p) => p.key === persona)?.label ?? "Warga Umum";
+  const cleanText = article.text.replace(/\s+/g, " ").trim();
+  const excerpt = cleanText.length > 260 ? `${cleanText.slice(0, 260)}…` : cleanText;
+  return {
+    mode: "fallback",
+    sourceKind: "official",
+    summary: excerpt || `Pasal ${article.number} mengatur ketentuan pokok pada peraturan ini.`,
+    impact: `Dampak spesifik untuk ${label} belum tersedia dari layanan AI; tinjau langsung bunyi Pasal ${article.number} di kolom utama.`,
+    watchOut: risks.map((r) => r.message),
+    citations: excerpt
+      ? [
+          {
+            unitId: article.id,
+            label: `Pasal ${article.number}`,
+            href: `#${article.id}`,
+            side: "after",
+            quote: excerpt,
+          },
+        ]
+      : [],
+    changes: [],
+    risks,
+    notice: "Ringkasan otomatis deterministik berdasarkan teks pasal.",
+  };
+}
+
+export function OfficialPasalView({
+  frbrPath,
+  work,
+  sourceFallback,
+  documentResult,
+  initialUserId = null,
+  initialSaved = false,
+  initialMode = "baca",
+  initialTab,
+}: {
+  frbrPath: string;
+  work: OfficialWorkMetadata | null;
+  sourceFallback: string | null;
+  documentResult: OfficialDocumentResult;
+  initialUserId?: string | null;
+  initialSaved?: boolean;
+  initialMode?: PageMode;
+  initialTab?: string;
+}) {
+  const router = useRouter();
+  const { data: session, isPending } = useSession();
+  const activeUserId = isPending ? initialUserId : (session?.user?.id ?? null);
+  const isLoggedIn = Boolean(activeUserId);
+
+  const initialDoc: OfficialDocument | null =
+    documentResult.state === "ready" ? documentResult.document : null;
+  const outline: OfficialOutlineItem[] = React.useMemo(
+    () => (documentResult.state === "ready" ? documentResult.outline : []),
+    [documentResult],
+  );
+
+  const [nodes, setNodes] = React.useState<OfficialNode[]>(() => initialDoc?.nodes ?? []);
+  const [loadingNodeIds, setLoadingNodeIds] = React.useState<Set<string>>(() => new Set());
+  const [fetchedNodeIds, setFetchedNodeIds] = React.useState<Set<string>>(() => new Set());
+  const [failedNodeIds, setFailedNodeIds] = React.useState<Set<string>>(() => new Set());
+  const [loadingAll, setLoadingAll] = React.useState(false);
+
+  const [pageMode, setPageMode] = React.useState<PageMode>(initialMode);
+  const [activeTab, setActiveTab] = React.useState<TopTab>(() =>
+    initialTab === "rujukan" ? "terkait" : "isi",
+  );
+  const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
+  const [showOriginalMarkers, setShowOriginalMarkers] = React.useState(false);
+  const [pembukaanOpen, setPembukaanOpen] = React.useState(false);
+  const [penutupOpen, setPenutupOpen] = React.useState(false);
+
+  const [treeQuery, setTreeQuery] = React.useState("");
+  const [collapsedChapters, setCollapsedChapters] = React.useState<Record<string, boolean>>({});
+  const [expandedChapters, setExpandedChapters] = React.useState<Record<string, boolean>>({});
+
+  const [selectedPersona, setSelectedPersona] = React.useState<PersonaKey>("warga");
+  const [impactCache, setImpactCache] = React.useState<Record<string, ExplainResponse>>({});
+  const [impactLoadingKey, setImpactLoadingKey] = React.useState<string | null>(null);
+  const [impactErrorKey, setImpactErrorKey] = React.useState<string | null>(null);
+
+  const [isSaved, setIsSaved] = React.useState(initialSaved);
+  const [savingCollection, setSavingCollection] = React.useState(false);
+  const [savedItemId, setSavedItemId] = React.useState<string | null>(null);
+  const [isWatched, setIsWatched] = React.useState(false);
+  const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
+
+  const loginBtnRef = React.useRef<HTMLButtonElement>(null);
+  const resumedRef = React.useRef(false);
+  const nodesRef = React.useRef(nodes);
+  nodesRef.current = nodes;
+  const loadingRef = React.useRef(loadingNodeIds);
+  loadingRef.current = loadingNodeIds;
+  const fetchedRef = React.useRef(fetchedNodeIds);
+  fetchedRef.current = fetchedNodeIds;
+  const failedRef = React.useRef(failedNodeIds);
+  failedRef.current = failedNodeIds;
+  const inFlightFetchesRef = React.useRef<Map<string, Promise<boolean>>>(new Map());
+  const suppressScrollspyUntilRef = React.useRef(0);
+  const pendingJumpRef = React.useRef<string | null>(null);
+  const explainAbortRef = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    setPageMode(initialMode);
+  }, [initialMode]);
+
+  const articles = React.useMemo(() => extractArticlesFromNodes(nodes), [nodes]);
+  const [activeArticleId, setActiveArticleId] = React.useState<string | null>(
+    () => articles[0]?.id ?? null,
+  );
+  const [activeOutlineId, setActiveOutlineId] = React.useState<string | null>(
+    () => articles[0]?.id ?? outline[0]?.id ?? null,
+  );
+
+  React.useEffect(() => {
+    if (!activeArticleId && articles.length > 0) {
+      setActiveArticleId(articles[0].id);
+      setActiveOutlineId(articles[0].id);
+    }
+  }, [activeArticleId, articles]);
+
+  const activeArticle: FlattenedOfficialArticle | null = React.useMemo(
+    () => articles.find((a) => a.id === activeArticleId) ?? articles[0] ?? null,
+    [activeArticleId, articles],
+  );
+
+  const risksByNodeId = React.useMemo(() => {
+    const map = new Map<string, OfficialArticleRisk[]>();
+    for (const art of articles) {
+      map.set(art.id, getOfficialArticleRisks(art.text));
+    }
+    return map;
+  }, [articles]);
+
+  const amendmentArticleIds = React.useMemo(() => collectAmendmentArticleIds(nodes), [nodes]);
+  const amendmentNodes = React.useMemo(() => collectAmendmentNodes(nodes), [nodes]);
+
+  const totalRiskFindings = React.useMemo(() => {
+    let count = 0;
+    for (const list of risksByNodeId.values()) count += list.length;
+    return count;
+  }, [risksByNodeId]);
+
+  const flaggedArticleCount = React.useMemo(
+    () =>
+      articles.filter(
+        (art) => (risksByNodeId.get(art.id)?.length ?? 0) > 0 || amendmentArticleIds.has(art.id),
+      ).length,
+    [amendmentArticleIds, articles, risksByNodeId],
+  );
+
+  const activeRisks = React.useMemo(
+    () => (activeArticle ? risksByNodeId.get(activeArticle.id) ?? [] : []),
+    [activeArticle, risksByNodeId],
+  );
+
+  const analysisArticleItems = React.useMemo(
+    () => articles.map((a) => ({ number: a.number, text: a.text, page: a.page })),
+    [articles],
+  );
+
+  const activeConnections = React.useMemo(
+    () =>
+      activeArticle
+        ? getOfficialArticleConnections(activeArticle.number, analysisArticleItems)
+        : [],
+    [activeArticle, analysisArticleItems],
+  );
+
+  const articleAnchorByNumber = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const art of articles) {
+      const key = art.number.toUpperCase();
+      if (!map.has(key)) map.set(key, art.id);
+    }
+    return map;
+  }, [articles]);
+
+  const unloadedRootIds = React.useMemo(
+    () => collectStubNodeIds(nodes, fetchedNodeIds),
+    [fetchedNodeIds, nodes],
+  );
+
+  // Derived metadata for Konteks 1 header & Identitas Resmi
+  const frbrMeta = parseFrbrMeta(frbrPath);
+  const rawKind = (work?.type ?? frbrMeta.rawType).toLowerCase();
+  const validKindCode: RegulationKindCode | null = VALID_KINDS.has(rawKind as RegulationKindCode)
+    ? (rawKind as RegulationKindCode)
+    : null;
+  const kindLabel =
+    work?.type_name ??
+    (validKindCode ? KIND_DISPLAY_NAMES[validKindCode] : rawKind.toUpperCase() || "Regulasi");
+  const shortCode = buildShortCode(frbrPath, work);
+  const title =
+    work?.title ??
+    (initialDoc ? deriveTitleFromDocument(initialDoc) : "Detail Regulasi");
+  const kickerParts = [
+    kindLabel.toUpperCase(),
+    work?.number ? `NO. ${work.number}` : frbrMeta.num ? `NO. ${frbrMeta.num}` : null,
+    work?.year ? String(work.year) : frbrMeta.year,
+  ].filter(Boolean);
+  const kicker = kickerParts.join(" · ");
+  const totalArticlesCount = React.useMemo(() => {
+    const outlineCount = outline.filter((item) => item.kind === "article").length;
+    return outlineCount > 0 ? outlineCount : articles.length;
+  }, [articles.length, outline]);
+  const pageCount = initialDoc?.pageCount ?? 0;
+  const officialSourceHref = initialDoc?.sources[0]?.url ?? sourceFallback ?? work?.source_url ?? null;
+  const sourceHostLabel = React.useMemo(() => {
+    if (!officialSourceHref) return "Portal JDIH / Pasal.id";
+    try {
+      return new URL(officialSourceHref).hostname;
+    } catch {
+      return "Portal JDIH / Pasal.id";
+    }
+  }, [officialSourceHref]);
+
+  const zoomPercent = ZOOM_STEPS[zoomIndex] ?? 100;
+  const zoomScale = zoomPercent / 100;
+
+  // Switch between mode=baca and mode=perubahan while preserving #pasal-N hash
+  const switchPageMode = React.useCallback(
+    (nextMode: PageMode) => {
+      setPageMode(nextMode);
+      setActiveTab("isi");
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const nextUrl =
+        nextMode === "baca"
+          ? `/pasal/${frbrPath}?mode=baca${hash}`
+          : `/pasal/${frbrPath}${hash}`;
+      router.replace(nextUrl, { scroll: false });
+    },
+    [frbrPath, router],
+  );
+
+  // Sync notification state from localStorage for logged-in user
+  React.useEffect(() => {
+    if (!activeUserId) {
+      setIsWatched(false);
+      setIsSaved(false);
+      return;
+    }
+    setIsWatched(readStoredNotifications(activeUserId).includes(frbrPath));
+  }, [activeUserId, frbrPath]);
+
+  // Progressive fetch of stub nodes from /api/regulasi/nodes
+  const fetchRootNodes = React.useCallback(
+    async (ids: string[]) => {
+      if (!initialDoc) return false;
+      const existingPromises: Promise<boolean>[] = [];
+      const toFetch: string[] = [];
+
+      for (const id of ids) {
+        if (fetchedRef.current.has(id)) continue;
+        const inflight = inFlightFetchesRef.current.get(id);
+        if (inflight) {
+          existingPromises.push(inflight);
+        } else if (!loadingRef.current.has(id)) {
+          toFetch.push(id);
+        }
+      }
+
+      let newPromise: Promise<boolean> | null = null;
+      if (toFetch.length > 0) {
+        setLoadingNodeIds((prev) => {
+          const next = new Set(prev);
+          for (const id of toFetch) next.add(id);
+          return next;
+        });
+        setFailedNodeIds((prev) => {
+          const next = new Set(prev);
+          for (const id of toFetch) next.delete(id);
+          return next;
+        });
+
+        newPromise = (async () => {
+          try {
+            const query = new URLSearchParams({
+              frbr: initialDoc.frbr,
+              ids: toFetch.join(","),
+            });
+            const response = await fetch(`/api/regulasi/nodes?${query.toString()}`);
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+            const payload = (await response.json()) as { nodes?: OfficialNode[] };
+            const incoming = payload.nodes ?? [];
+            if (incoming.length > 0) {
+              const byId = new Map(incoming.map((n) => [n.id, n]));
+              setNodes((prev) => mergeFetchedNodes(prev, byId));
+            }
+            setFetchedNodeIds((prev) => {
+              const next = new Set(prev);
+              for (const id of toFetch) next.add(id);
+              return next;
+            });
+            return true;
+          } catch {
+            setFailedNodeIds((prev) => {
+              const next = new Set(prev);
+              for (const id of toFetch) next.add(id);
+              return next;
+            });
+            return false;
+          } finally {
+            for (const id of toFetch) inFlightFetchesRef.current.delete(id);
+            setLoadingNodeIds((prev) => {
+              const next = new Set(prev);
+              for (const id of toFetch) next.delete(id);
+              return next;
+            });
+          }
+        })();
+
+        for (const id of toFetch) {
+          inFlightFetchesRef.current.set(id, newPromise);
+        }
+      }
+
+      const waiters = newPromise ? [...existingPromises, newPromise] : existingPromises;
+      if (waiters.length === 0) return false;
+      const results = await Promise.all(waiters);
+      return results.every(Boolean);
+    },
+    [initialDoc],
+  );
+
+  const handleLoadAll = React.useCallback(async () => {
+    if (loadingAll || unloadedRootIds.length === 0) return;
+    setLoadingAll(true);
+    try {
+      for (let i = 0; i < unloadedRootIds.length; i += LOAD_ALL_BATCH_SIZE) {
+        const batch = unloadedRootIds.slice(i, i + LOAD_ALL_BATCH_SIZE);
+        await fetchRootNodes(batch);
+      }
+    } finally {
+      setLoadingAll(false);
+    }
+  }, [fetchRootNodes, loadingAll, unloadedRootIds]);
+
+  // Progressive load on scroll via IntersectionObserver
+  React.useEffect(() => {
+    if (activeTab !== "isi" || unloadedRootIds.length === 0) return;
+    const elements = Array.from(
+      window.document.querySelectorAll<HTMLElement>("[data-stub-root-id]"),
+    );
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleIds = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => entry.target.getAttribute("data-stub-root-id"))
+          .filter((id): id is string => Boolean(id))
+          .filter((id) => !failedRef.current.has(id));
+        if (visibleIds.length > 0) {
+          void fetchRootNodes(visibleIds);
+        }
+      },
+      { rootMargin: "500px 0px" },
+    );
+
+    for (const el of elements) observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeTab, fetchRootNodes, unloadedRootIds]);
+
+  const scrollTargetIntoView = React.useCallback((targetId: string) => {
+    const el = window.document.getElementById(targetId);
+    if (!el) return false;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    return true;
+  }, []);
+
+  // Fulfill pending jump after stub fetch / tab switch commits
+  React.useEffect(() => {
+    const targetId = pendingJumpRef.current;
+    if (!targetId || activeTab !== "isi") return;
+    const el = window.document.getElementById(targetId);
+    if (!el) return;
+    pendingJumpRef.current = null;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        scrollTargetIntoView(targetId);
+      });
+    });
+  }, [activeTab, nodes, pembukaanOpen, penutupOpen, scrollTargetIntoView]);
+
+  const jumpToAnchor = React.useCallback(
+    async (rawAnchor: string, switchToIsi = true) => {
+      if (switchToIsi && activeTab !== "isi") {
+        setActiveTab("isi");
+      }
+
+      const resolved = resolveAnchorTarget(rawAnchor, outline, nodesRef.current);
+      const targetId = resolved?.targetId ?? rawAnchor.replace(/^#/, "");
+      suppressScrollspyUntilRef.current = Date.now() + 1200;
+
+      if (targetId === "pembukaan" || targetId === "menimbang" || targetId === "mengingat") {
+        setPembukaanOpen(true);
+      }
+      if (targetId.endsWith("penutup")) {
+        setPenutupOpen(true);
+      }
+
+      if (resolved?.rootId) {
+        const hasStub = collectStubNodeIds(nodesRef.current).includes(resolved.rootId);
+        if (hasStub) {
+          pendingJumpRef.current = targetId;
+          suppressScrollspyUntilRef.current = Date.now() + 15000;
+          await fetchRootNodes([resolved.rootId]);
+          suppressScrollspyUntilRef.current = Date.now() + 1200;
+        }
+      }
+
+      setActiveOutlineId(targetId);
+      setActiveArticleId(targetId);
+      pendingJumpRef.current = targetId;
+
+      const nextHash = `#${targetId}`;
+      if (typeof window !== "undefined" && window.location.hash.toLowerCase() !== nextHash.toLowerCase()) {
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}${nextHash}`,
+        );
+      }
+
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          if (scrollTargetIntoView(targetId)) {
+            pendingJumpRef.current = null;
+          }
+        });
+      });
+    },
+    [activeTab, fetchRootNodes, outline, scrollTargetIntoView],
+  );
+
+  const jumpToAnchorRef = React.useRef(jumpToAnchor);
+  jumpToAnchorRef.current = jumpToAnchor;
+
+  const jumpToArticleNumber = React.useCallback(
+    (articleNumber: string) => {
+      const clean = articleNumber.replace(/\s+/g, "").toUpperCase();
+      const targetId = articleAnchorByNumber.get(clean) ?? `pasal-${clean.toLowerCase()}`;
+      void jumpToAnchor(targetId, true);
+    },
+    [articleAnchorByNumber, jumpToAnchor],
+  );
+
+  // Sync initial URL hash (#pasal-N) on mount
+  React.useEffect(() => {
+    const rawHash = window.location.hash;
+    if (rawHash) {
+      void jumpToAnchorRef.current(rawHash, false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash) {
+        void jumpToAnchorRef.current(window.location.hash, true);
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // Scrollspy to update activeArticleId when scrolling through articles
+  React.useEffect(() => {
+    if (activeTab !== "isi" || articles.length === 0) return;
+    const articleEls = Array.from(
+      window.document.querySelectorAll<HTMLElement>("[data-article-id]"),
+    );
+    if (articleEls.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < suppressScrollspyUntilRef.current) return;
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        const topEntry = visible[0];
+        const id = topEntry?.target.getAttribute("data-article-id");
+        if (id) {
+          setActiveArticleId(id);
+          setActiveOutlineId(id);
+        }
+      },
+      { rootMargin: "-90px 0px -65% 0px", threshold: 0 },
+    );
+
+    for (const el of articleEls) observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeTab, articles.length]);
+
+  // AI Explain fetch for active article + persona (Zero-Friction via /api/ai/explain)
+  const normalizedFrbr = frbrPath.replace(/^\//, "").toLowerCase();
+  const activeArticleRef = activeArticle
+    ? `${normalizedFrbr}#${activeArticle.id.toLowerCase()}`
+    : null;
+  const currentExplainKey = activeArticleRef ? `${activeArticleRef}:${selectedPersona}` : null;
+  const activeExplainData = currentExplainKey ? impactCache[currentExplainKey] : undefined;
+
+  const fetchExplain = React.useCallback(
+    async (article: FlattenedOfficialArticle, persona: PersonaKey, force = false) => {
+      const ref = `${normalizedFrbr}#${article.id.toLowerCase()}`;
+      const key = `${ref}:${persona}`;
+      if (!force && impactCache[key]) return;
+
+      const risks = risksByNodeId.get(article.id) ?? [];
+      if (!articleRefPattern.test(ref)) {
+        setImpactCache((prev) => ({
+          ...prev,
+          [key]: buildDeterministicFallback(article, persona, risks),
+        }));
+        return;
+      }
+
+      explainAbortRef.current?.abort();
+      const controller = new AbortController();
+      explainAbortRef.current = controller;
+
+      setImpactLoadingKey(key);
+      setImpactErrorKey(null);
+      try {
+        const response = await fetch("/api/ai/explain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ articleRef: ref, persona }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const payload = (await response.json()) as ExplainResponse;
+        setImpactCache((prev) => ({ ...prev, [key]: payload }));
+        setImpactLoadingKey(null);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setImpactErrorKey(key);
+        setImpactLoadingKey(null);
+        setImpactCache((prev) => ({
+          ...prev,
+          [key]: buildDeterministicFallback(article, persona, risks),
+        }));
+      }
+    },
+    [impactCache, normalizedFrbr, risksByNodeId],
+  );
+
+  React.useEffect(() => {
+    if (pageMode !== "perubahan" && activeTab !== "ringkasan") return;
+    if (!activeArticle || !currentExplainKey) return;
+    if (impactCache[currentExplainKey]) return;
+
+    const timer = window.setTimeout(() => {
+      void fetchExplain(activeArticle, selectedPersona);
+    }, 420);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [activeArticle, activeTab, currentExplainKey, fetchExplain, impactCache, pageMode, selectedPersona]);
+
+  React.useEffect(() => {
+    return () => explainAbortRef.current?.abort();
+  }, []);
+
+  // Save / Collection actions
+  const currentReturnUrl = React.useCallback(() => {
+    if (typeof window !== "undefined") {
+      return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    }
+    return pageMode === "baca" ? `/pasal/${frbrPath}?mode=baca` : `/pasal/${frbrPath}`;
+  }, [frbrPath, pageMode]);
+
+  const performSaveToCollection = React.useCallback(async () => {
+    if (!activeUserId) {
+      setLoginPrompt("save");
+      return;
+    }
+    if (savingCollection) return;
+
+    setSavingCollection(true);
+    try {
+      if (!isSaved) {
+        const response = await fetch("/api/collection", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "regulation",
+            frbr: frbrPath,
+            title: title.slice(0, 200),
+            subtitle: shortCode.slice(0, 300),
+          }),
+        });
+        if (response.status === 401) {
+          setLoginPrompt("save");
+          return;
+        }
+        if (response.ok) {
+          const item = (await response.json()) as { id?: string };
+          if (item.id) setSavedItemId(item.id);
+          setIsSaved(true);
+        }
+      } else {
+        let targetId = savedItemId;
+        if (!targetId) {
+          const listRes = await fetch("/api/collection?kind=regulation");
+          if (listRes.ok) {
+            const payload = (await listRes.json()) as {
+              items?: Array<{ id: string; frbr?: string }>;
+            };
+            const targetFrbr = "/" + frbrPath.replace(/^\//, "").toLowerCase();
+            targetId =
+              payload.items?.find((item) => item.frbr?.toLowerCase() === targetFrbr)?.id ?? null;
+          }
+        }
+        if (targetId) {
+          const delRes = await fetch(`/api/collection/${targetId}`, { method: "DELETE" });
+          if (delRes.ok) {
+            setSavedItemId(null);
+            setIsSaved(false);
+          }
+        }
+      }
+    } finally {
+      setSavingCollection(false);
+    }
+  }, [activeUserId, frbrPath, isSaved, savedItemId, savingCollection, shortCode, title]);
+
+  const handleToggleNotification = React.useCallback(() => {
+    if (!activeUserId) {
+      setLoginPrompt("notify");
+      return;
+    }
+    const current = readStoredNotifications(activeUserId);
+    const exists = current.includes(frbrPath);
+    const next = exists ? current.filter((id) => id !== frbrPath) : [...current, frbrPath];
+    writeStoredNotifications(activeUserId, next);
+    setIsWatched(!exists);
+  }, [activeUserId, frbrPath]);
+
+  // Resume pending intent after returning from /masuk
+  React.useEffect(() => {
+    if (!activeUserId || resumedRef.current) return;
+    const pending = readPendingIntent();
+    if (!pending) return;
+
+    if (
+      pending.kind === "save_regulation" &&
+      pending.frbr.replace(/^\//, "").toLowerCase() === normalizedFrbr
+    ) {
+      resumedRef.current = true;
+      clearPendingIntent();
+      void (async () => {
+        const res = await fetch("/api/collection", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "regulation",
+            frbr: frbrPath,
+            title: title.slice(0, 200),
+            subtitle: shortCode.slice(0, 300),
+          }),
+        }).catch(() => null);
+        if (res?.ok) {
+          const item = (await res.json()) as { id?: string };
+          if (item.id) setSavedItemId(item.id);
+          setIsSaved(true);
+        }
+      })();
+    } else if (
+      pending.kind === "enable_notification" &&
+      pending.regulationId.replace(/^\//, "").toLowerCase() === normalizedFrbr
+    ) {
+      resumedRef.current = true;
+      clearPendingIntent();
+      const current = readStoredNotifications(activeUserId);
+      const next = current.includes(frbrPath) ? current : [...current, frbrPath];
+      writeStoredNotifications(activeUserId, next);
+      setIsWatched(true);
+    }
+  }, [activeUserId, frbrPath, normalizedFrbr, shortCode, title]);
+
+  // Accessible modal dialog Escape + focus
+  React.useEffect(() => {
+    if (!loginPrompt) return;
+    const raf = window.requestAnimationFrame(() => loginBtnRef.current?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLoginPrompt(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [loginPrompt]);
+
+  const handleConfirmLogin = () => {
+    const returnUrl = currentReturnUrl();
+    if (loginPrompt === "save") {
+      savePendingIntent({
+        kind: "save_regulation",
+        frbr: frbrPath,
+        title,
+        subtitle: shortCode,
+        returnUrl,
+      });
+    } else if (loginPrompt === "notify") {
+      savePendingIntent({
+        kind: "enable_notification",
+        regulationId: frbrPath,
+        regulationTitle: title,
+        returnUrl,
+      });
+    }
+    setLoginPrompt(null);
+    router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+  };
+
+  // Build Konteks 1 outline tree (grouping consecutive considering/observing as Pembukaan)
+  const outlineTree = React.useMemo(() => {
+    const rawTree = buildOutlineTree(outline);
+    const grouped: OutlineTreeItem[] = [];
+    let addedPembukaan = false;
+    for (const node of rawTree) {
+      if (node.item.kind === "considering" || node.item.kind === "observing") {
+        if (!addedPembukaan) {
+          addedPembukaan = true;
+          grouped.push({
+            item: {
+              id: "pembukaan",
+              kind: "considering",
+              label: "Pembukaan",
+              heading: "Menimbang & Mengingat",
+              depth: 0,
+              pageStart: node.item.pageStart,
+            },
+            children: [],
+            articleCount: 0,
+          });
+        }
+        continue;
+      }
+      grouped.push(node);
+    }
+    return grouped;
+  }, [outline]);
+
+  const normalizedTreeQuery = treeQuery.trim().toLowerCase();
+  const filteredTree = React.useMemo(() => {
+    if (!normalizedTreeQuery) return outlineTree;
+    return outlineTree.filter((node) =>
+      treeMatchesFilter(node, normalizedTreeQuery, false, risksByNodeId, amendmentArticleIds),
+    );
+  }, [amendmentArticleIds, normalizedTreeQuery, outlineTree, risksByNodeId]);
+
+  const toggleChapterCollapsed = (chapterId: string) => {
+    setCollapsedChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
+  };
+
+  const renderTreeNodes = (items: OutlineTreeItem[]) =>
+    items.map((node) => {
+      if (
+        normalizedTreeQuery &&
+        !treeMatchesFilter(node, normalizedTreeQuery, false, risksByNodeId, amendmentArticleIds)
+      ) {
+        return null;
+      }
+
+      const displayLabel =
+        node.item.label ?? OUTLINE_FALLBACK_LABELS[node.item.kind] ?? node.item.id;
+      const isChapter = node.item.kind === "chapter";
+      const hasChildren = node.children.length > 0;
+
+      if (hasChildren || isChapter) {
+        const isCollapsed = normalizedTreeQuery ? false : Boolean(collapsedChapters[node.item.id]);
+        const isExpandedAll = Boolean(expandedChapters[node.item.id]) || Boolean(normalizedTreeQuery);
+        const visibleChildren = isExpandedAll
+          ? node.children
+          : node.children.slice(0, CHAPTER_PREVIEW_LIMIT);
+        const hiddenCount = Math.max(0, node.children.length - visibleChildren.length);
+
+        return (
+          <div key={node.item.id} className={styles.chapterGroup}>
+            <button
+              type="button"
+              className={styles.chapterBtn}
+              aria-expanded={!isCollapsed}
+              onClick={() => toggleChapterCollapsed(node.item.id)}
+            >
+              <ChevronDown
+                size={12}
+                aria-hidden="true"
+                className={isCollapsed ? styles.chevronCollapsed : undefined}
+              />
+              <span className="truncate">
+                {node.item.heading ? `${displayLabel} — ${node.item.heading}` : displayLabel}
+              </span>
+            </button>
+
+            {!isCollapsed && (
+              <ul className={styles.articleList}>
+                {visibleChildren.map((child) => {
+                  if (
+                    normalizedTreeQuery &&
+                    !treeMatchesFilter(
+                      child,
+                      normalizedTreeQuery,
+                      false,
+                      risksByNodeId,
+                      amendmentArticleIds,
+                    )
+                  ) {
+                    return null;
+                  }
+                  const childLabel =
+                    child.item.label ??
+                    OUTLINE_FALLBACK_LABELS[child.item.kind] ??
+                    child.item.id;
+                  const isActive = activeOutlineId === child.item.id;
+                  const riskCount = risksByNodeId.get(child.item.id)?.length ?? 0;
+                  const isAmended = amendmentArticleIds.has(child.item.id);
+                  return (
+                    <li key={child.item.id}>
+                      <button
+                        type="button"
+                        className={`${styles.articleItem} ${
+                          isActive ? styles.articleItemActive : ""
+                        }`}
+                        onClick={() => void jumpToAnchor(child.item.id, true)}
+                      >
+                        <span className={styles.articleLabel}>
+                          {child.item.heading
+                            ? `${childLabel} · ${child.item.heading}`
+                            : childLabel}
+                        </span>
+                        {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
+                          <span className={styles.articleDiffMeta}>
+                            {riskCount > 0 && (
+                              <span className={styles.badgeM} title="Perlu Diwaspadai">
+                                W{riskCount}
+                              </span>
+                            )}
+                            {isAmended && (
+                              <span className={styles.badgeM} title="Ketentuan Perubahan">
+                                M
+                              </span>
+                            )}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+                {hiddenCount > 0 && (
+                  <li>
+                    <button
+                      type="button"
+                      className={styles.treeMoreBtn}
+                      onClick={() =>
+                        setExpandedChapters((prev) => ({ ...prev, [node.item.id]: true }))
+                      }
+                    >
+                      +{hiddenCount} bagian lainnya
+                    </button>
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+        );
+      }
+
+      const isActive = activeOutlineId === node.item.id;
+      const riskCount = risksByNodeId.get(node.item.id)?.length ?? 0;
+      const isAmended = amendmentArticleIds.has(node.item.id);
+
+      return (
+        <ul key={node.item.id} className={styles.articleList}>
+          <li>
+            <button
+              type="button"
+              className={`${styles.articleItem} ${isActive ? styles.articleItemActive : ""}`}
+              onClick={() => void jumpToAnchor(node.item.id, true)}
+            >
+              <span className={styles.articleLabel}>
+                {node.item.heading ? `${displayLabel} · ${node.item.heading}` : displayLabel}
+              </span>
+              {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
+                <span className={styles.articleDiffMeta}>
+                  {riskCount > 0 && <span className={styles.badgeM}>W{riskCount}</span>}
+                  {isAmended && <span className={styles.badgeM}>M</span>}
+                </span>
+              ) : null}
+            </button>
+          </li>
+        </ul>
+      );
+    });
+
+  // Group consecutive considering & observing root nodes into collapsible Pembukaan
+  const streamBlocks = React.useMemo(() => {
+    const result: Array<
+      | { type: "pembukaan"; items: OfficialNode[] }
+      | { type: "node"; node: OfficialNode }
+    > = [];
+    let pembukaanBuffer: OfficialNode[] = [];
+
+    for (const node of nodes) {
+      if (node.kind === "considering" || node.kind === "observing") {
+        pembukaanBuffer.push(node);
+      } else {
+        if (pembukaanBuffer.length > 0) {
+          result.push({ type: "pembukaan", items: pembukaanBuffer });
+          pembukaanBuffer = [];
+        }
+        result.push({ type: "node", node });
+      }
+    }
+    if (pembukaanBuffer.length > 0) {
+      result.push({ type: "pembukaan", items: pembukaanBuffer });
+    }
+    return result;
+  }, [nodes]);
+
+  const explainStatusLabel = activeExplainData
+    ? activeExplainData.mode === "fallback"
+      ? "Ringkasan otomatis (non-AI)"
+      : activeExplainData.mode === "cache"
+        ? "Ringkasan tersimpan berbasis pasal"
+        : "Penjelasan AI berbasis naskah resmi"
+    : null;
+
+  return (
+    <div className={styles.shell}>
+      <div className={styles.container}>
+        {/* Breadcrumb — Konteks 1 */}
+        <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
+          <ol>
+            <li>
+              <Link href="/jelajah">Jelajah</Link>
+            </li>
+            <li>
+              {validKindCode ? (
+                <Link href={`/jelajah?jenis=${encodeURIComponent(validKindCode)}`}>
+                  {kindLabel}
+                </Link>
+              ) : (
+                <span>{kindLabel}</span>
+              )}
+            </li>
+            <li aria-current="page">{shortCode}</li>
+          </ol>
+        </nav>
+
+        {/* Regulation Header — Konteks 1 */}
+        <header className={styles.header}>
+          <p className={styles.kicker}>{kicker}</p>
+          <h1 className={styles.title}>{title}</h1>
+
+          <div className={styles.metaBar}>
+            <div className={styles.metaLeft}>
+              <StatusPill status={work?.status} statusUncertain={work?.status_uncertain} />
+
+              <span className={styles.metaItem}>
+                <FileText size={14} aria-hidden="true" />
+                <span>
+                  {work?.number && work?.year
+                    ? `Nomor ${work.number} Tahun ${work.year}`
+                    : shortCode}
+                </span>
+              </span>
+
+              <span className={styles.metaItem}>
+                <Calendar size={14} aria-hidden="true" />
+                <span>{work?.year ? `Tahun ${work.year}` : "Arsip Resmi"}</span>
+              </span>
+
+              <span className={styles.metaItem}>
+                <GitCompare size={14} aria-hidden="true" />
+                <span>
+                  {documentResult.state === "ready"
+                    ? `${pageCount} halaman · ${totalArticlesCount} pasal`
+                    : "Naskah resmi PDF"}
+                </span>
+              </span>
+            </div>
+
+            <div className={styles.metaActions}>
+              {pageMode === "baca" ? (
+                <button
+                  type="button"
+                  className={styles.actionBtnPrimary}
+                  onClick={() => switchPageMode("perubahan")}
+                >
+                  <GitCompare size={14} aria-hidden="true" />
+                  <span>Lihat Perubahan</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  onClick={() => switchPageMode("baca")}
+                >
+                  <BookOpen size={14} aria-hidden="true" />
+                  <span>Baca Isi Regulasi</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={pageMode === "baca" ? styles.actionBtn : styles.actionBtnPrimary}
+                aria-pressed={isLoggedIn ? isSaved : undefined}
+                disabled={savingCollection}
+                onClick={() => void performSaveToCollection()}
+              >
+                <Bookmark
+                  size={14}
+                  aria-hidden="true"
+                  fill={isLoggedIn && isSaved ? "currentColor" : "none"}
+                />
+                <span>
+                  {savingCollection
+                    ? "Menyimpan..."
+                    : isLoggedIn && isSaved
+                      ? "Tersimpan"
+                      : "Simpan"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className={`${styles.watchBtn} ${
+                  isLoggedIn && isWatched ? styles.watchBtnActive : ""
+                }`}
+                aria-pressed={isLoggedIn ? isWatched : undefined}
+                aria-label={
+                  isLoggedIn && isWatched
+                    ? `Nonaktifkan notifikasi untuk ${title}`
+                    : `Aktifkan notifikasi untuk ${title}`
+                }
+                title={
+                  !isLoggedIn
+                    ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
+                    : isWatched
+                      ? "Notifikasi aktif — klik untuk menonaktifkan"
+                      : "Aktifkan notifikasi tentang peraturan ini"
+                }
+                onClick={handleToggleNotification}
+              >
+                {isLoggedIn && isWatched ? (
+                  <BellRing size={18} aria-hidden="true" />
+                ) : (
+                  <Bell size={18} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Sub-Navigation Tabs — Konteks 1 */}
+        <div className={styles.tabsBar} role="tablist" aria-label="Bagian dokumen">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "ringkasan"}
+            className={`${styles.tabBtn} ${activeTab === "ringkasan" ? styles.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("ringkasan")}
+          >
+            Ringkasan
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "isi"}
+            className={`${styles.tabBtn} ${activeTab === "isi" ? styles.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("isi")}
+          >
+            Isi Peraturan ({totalArticlesCount} Pasal)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "riwayat"}
+            className={`${styles.tabBtn} ${activeTab === "riwayat" ? styles.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("riwayat")}
+          >
+            Riwayat Perubahan
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "terkait"}
+            className={`${styles.tabBtn} ${activeTab === "terkait" ? styles.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("terkait")}
+          >
+            Peraturan Terkait ({activeConnections.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "pdf"}
+            className={`${styles.tabBtn} ${activeTab === "pdf" ? styles.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("pdf")}
+          >
+            Dokumen Resmi PDF
+          </button>
+        </div>
+
+        {/* Tab Panel: Isi Peraturan (3-Pane Workspace Konteks 1) */}
+        {activeTab === "isi" && (
+          <div className={styles.workspaceGrid}>
+            {/* Left Sidebar */}
+            <aside
+              className={styles.treeCard}
+              aria-label={pageMode === "baca" ? "Daftar pasal" : "Struktur pasal dan temuan"}
+            >
+              <div className={styles.treeHeader}>
+                <div className={styles.treeHeaderTop}>
+                  <span className={styles.cardHeading}>
+                    {pageMode === "baca" ? "DAFTAR PASAL" : "WORKING TREE"}
+                  </span>
+                  {pageMode === "perubahan" && (
+                    <span className={styles.treeDiffTotals}>
+                      <span className={styles.badgeM}>{flaggedArticleCount} sorot</span>
+                    </span>
+                  )}
+                </div>
+                <p className={styles.treeSubtitle}>
+                  {pageMode === "baca"
+                    ? `${shortCode} · ${totalArticlesCount} Pasal · ${pageCount} Hal.`
+                    : `${flaggedArticleCount} pasal disorot · ${totalRiskFindings} catatan`}
+                </p>
+
+                <div className={styles.treeSearchWrap}>
+                  <Search size={13} aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={treeQuery}
+                    onChange={(event) => setTreeQuery(event.target.value)}
+                    placeholder="Cari pasal atau bab..."
+                    aria-label="Cari pasal atau bab"
+                    className={styles.treeSearchInput}
+                  />
+                  {treeQuery ? (
+                    <button
+                      type="button"
+                      aria-label="Hapus pencarian pasal"
+                      onClick={() => setTreeQuery("")}
+                      className={styles.treeSearchClear}
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className={`${styles.treeBody} ${styles.treeBodyScroll}`}>
+                {filteredTree.length === 0 ? (
+                  <p className={styles.treeEmpty}>
+                    {documentResult.state === "failed"
+                      ? "Struktur pasal belum tersedia."
+                      : "Tidak ada pasal atau bab yang cocok."}
+                  </p>
+                ) : (
+                  renderTreeNodes(filteredTree)
+                )}
+              </div>
+
+              {pageMode === "perubahan" && (
+                <div className={styles.treeLegend}>
+                  <span>
+                    <strong className={styles.badgeM}>W</strong> Perlu Diwaspadai
+                  </span>
+                  <span>
+                    <strong className={styles.badgeM}>M</strong> Ketentuan Perubahan
+                  </span>
+                </div>
+              )}
+            </aside>
+
+            {/* Center Column: Document Reader Frame */}
+            <section
+              className={styles.docFrame}
+              aria-label={pageMode === "baca" ? "Naskah isi peraturan" : "Naskah fokus perubahan"}
+            >
+              <div className={styles.docToolbar}>
+                <div className={styles.docToolbarLeft}>
+                  <span className={styles.docFileName}>{shortCode}</span>
+                  <span className={styles.docPageMeta}>
+                    ·{" "}
+                    {pageMode === "baca"
+                      ? `Naskah Utuh (${pageCount} hal.)`
+                      : "Fokus Perubahan & Risiko"}
+                  </span>
+                </div>
+
+                <div className={styles.docToolbarRight}>
+                  {documentResult.state === "ready" && (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={showOriginalMarkers}
+                        onClick={() => setShowOriginalMarkers((prev) => !prev)}
+                        className={`${styles.toolbarToggleBtn} ${
+                          showOriginalMarkers ? styles.toolbarToggleBtnActive : ""
+                        }`}
+                      >
+                        Penanda Halaman
+                      </button>
+                      <span className={styles.toolbarDivider} aria-hidden="true" />
+                    </>
+                  )}
+
+                  <div
+                    className={styles.zoomControls}
+                    role="group"
+                    aria-label="Kontrol perbesaran dokumen"
+                  >
+                    <button
+                      type="button"
+                      className={styles.zoomBtn}
+                      aria-label="Perkecil dokumen"
+                      title="Perkecil"
+                      disabled={zoomIndex === 0}
+                      onClick={() => setZoomIndex((prev) => Math.max(0, prev - 1))}
+                    >
+                      <Minus size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.zoomLabelBtn}
+                      title="Kembalikan ke ukuran 100%"
+                      onClick={() => setZoomIndex(2)}
+                    >
+                      {zoomPercent}%
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.zoomBtn}
+                      aria-label="Perbesar dokumen"
+                      title="Perbesar"
+                      disabled={zoomIndex === ZOOM_STEPS.length - 1}
+                      onClick={() =>
+                        setZoomIndex((prev) => Math.min(ZOOM_STEPS.length - 1, prev + 1))
+                      }
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className={styles.docViewport}>
+                <div
+                  className={styles.docScaleStage}
+                  style={
+                    {
+                      "--doc-scale": zoomScale,
+                      width: `${zoomPercent}%`,
+                    } as React.CSSProperties
+                  }
+                >
+                  <div className={styles.paperSheet}>
+                    {documentResult.state === "failed" ? (
+                      <div className={styles.officialFailedBox} role="status">
+                        <h2 className={styles.officialFailedTitle}>
+                          {FAILED_REASON_COPY[documentResult.reason].heading}
+                        </h2>
+                        <p className={styles.officialFailedMsg}>
+                          {FAILED_REASON_COPY[documentResult.reason].message}
+                        </p>
+                        {(documentResult.sourceUrl ?? officialSourceHref) ? (
+                          <div className={styles.pdfInfoActions}>
+                            <a
+                              href={documentResult.sourceUrl ?? officialSourceHref ?? "#"}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={styles.actionBtnPrimary}
+                            >
+                              <ExternalLink size={14} aria-hidden="true" />
+                              <span>Buka naskah resmi</span>
+                            </a>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <>
+                        {pageMode === "perubahan" && (
+                          <div className={styles.officialModeBanner}>
+                            <div className={styles.officialModeBannerText}>
+                              <AlertTriangle size={15} aria-hidden="true" />
+                              <span>
+                                Menampilkan analisis risiko &amp; ketentuan perubahan per pasal pada
+                                naskah resmi. Ingin membandingkan dua versi teks/PDF kata demi
+                                kata?
+                              </span>
+                            </div>
+                            <Link href="/bandingkan" className={styles.officialCompareLink}>
+                              <ArrowLeftRight size={13} aria-hidden="true" />
+                              <span>Bandingkan dengan Versi Lain</span>
+                              <ArrowRight size={13} aria-hidden="true" />
+                            </Link>
+                          </div>
+                        )}
+
+                        {unloadedRootIds.length > 0 && (
+                          <div className={styles.officialLoadBanner}>
+                            <span>
+                              Bagian lanjutan dimuat otomatis saat digulir ({nodes.length - unloadedRootIds.length}/{nodes.length} bagian termuat).
+                            </span>
+                            <button
+                              type="button"
+                              className={styles.actionBtn}
+                              disabled={loadingAll}
+                              onClick={() => void handleLoadAll()}
+                            >
+                              {loadingAll ? "Memuat seluruh naskah..." : "Muat seluruh naskah"}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className={styles.officialStream}>
+                          {streamBlocks.map((block, idx) => {
+                            if (block.type === "pembukaan") {
+                              const firstPage = block.items[0]?.pageStart ?? 1;
+                              return (
+                                <section
+                                  key={`pembukaan-${idx}`}
+                                  id="pembukaan"
+                                  className={styles.officialCollapsible}
+                                  aria-label="Pembukaan: Menimbang dan Mengingat"
+                                >
+                                  <button
+                                    type="button"
+                                    aria-expanded={pembukaanOpen}
+                                    onClick={() => setPembukaanOpen((prev) => !prev)}
+                                    className={styles.officialCollapsibleTrigger}
+                                  >
+                                    <span className="inline-flex items-center gap-2">
+                                      {pembukaanOpen ? (
+                                        <ChevronDown size={15} aria-hidden="true" />
+                                      ) : (
+                                        <ChevronRight size={15} aria-hidden="true" />
+                                      )}
+                                      <span>Pembukaan (Menimbang &amp; Mengingat)</span>
+                                    </span>
+                                    <span className={styles.officialCollapsibleSub}>
+                                      {pembukaanOpen ? "Tutup" : `Hlm. ${firstPage}`}
+                                    </span>
+                                  </button>
+
+                                  {pembukaanOpen ? (
+                                    <div className={styles.officialCollapsibleBody}>
+                                      {block.items.map((item) => (
+                                        <OfficialPaperNode
+                                          key={item.id}
+                                          node={item}
+                                          pageMode={pageMode}
+                                          activeArticleId={activeArticle?.id ?? null}
+                                          risksByNodeId={risksByNodeId}
+                                          amendmentArticleIds={amendmentArticleIds}
+                                          articleAnchorByNumber={articleAnchorByNumber}
+                                          penutupOpen={penutupOpen}
+                                          showOriginalMarkers={showOriginalMarkers}
+                                          onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
+                                          onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                          onLoadStub={(id) => void fetchRootNodes([id])}
+                                          loadingNodeIds={loadingNodeIds}
+                                          failedNodeIds={failedNodeIds}
+                                        />
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                </section>
+                              );
+                            }
+
+                            return (
+                              <OfficialPaperNode
+                                key={block.node.id}
+                                node={block.node}
+                                pageMode={pageMode}
+                                activeArticleId={activeArticle?.id ?? null}
+                                risksByNodeId={risksByNodeId}
+                                amendmentArticleIds={amendmentArticleIds}
+                                articleAnchorByNumber={articleAnchorByNumber}
+                                penutupOpen={penutupOpen}
+                                showOriginalMarkers={showOriginalMarkers}
+                                onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
+                                onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                onLoadStub={(id) => void fetchRootNodes([id])}
+                                loadingNodeIds={loadingNodeIds}
+                                failedNodeIds={failedNodeIds}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        <footer className={styles.paperFooter}>
+                          <span>
+                            {initialDoc?.extraction.method === "ocr"
+                              ? "Ekstraksi teks otomatis (OCR)"
+                              : "Ekstraksi teks PDF resmi"}
+                          </span>
+                          <span>{pageCount} halaman</span>
+                        </footer>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Right Sidebar */}
+            <aside className={styles.rightRail} aria-label="Analisis, identitas, dan relasi peraturan">
+              {pageMode === "perubahan" && activeArticle && (
+                <>
+                  <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
+                    <h3 className={styles.cardHeading}>
+                      DAMPAKNYA BUAT SAYA · PASAL {activeArticle.number}
+                    </h3>
+                    <div
+                      role="tablist"
+                      aria-label="Pilih peran terdampak"
+                      className={styles.personaTabs}
+                    >
+                      {PERSONA_LABELS.map((persona) => {
+                        const isSelected = selectedPersona === persona.key;
+                        return (
+                          <button
+                            key={persona.key}
+                            type="button"
+                            role="tab"
+                            aria-selected={isSelected}
+                            className={`${styles.personaTab} ${
+                              isSelected ? styles.personaTabActive : ""
+                            }`}
+                            onClick={() => {
+                              setSelectedPersona(persona.key);
+                              void fetchExplain(activeArticle, persona.key);
+                            }}
+                          >
+                            <User size={12} aria-hidden="true" />
+                            <span>{persona.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {impactLoadingKey === currentExplainKey && !activeExplainData ? (
+                      <div className={styles.personaStatusBox} role="status">
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                        <span>Menyiapkan ringkasan dampak Pasal {activeArticle.number}...</span>
+                      </div>
+                    ) : activeExplainData ? (
+                      <>
+                        {explainStatusLabel ? (
+                          <span className={styles.personaMetaBadge}>{explainStatusLabel}</span>
+                        ) : null}
+                        <p className={styles.personaSectionTitle}>Inti ketentuan</p>
+                        <p className={styles.personaBody}>{activeExplainData.summary}</p>
+                        <p className={styles.personaSectionTitle}>Dampak utama</p>
+                        <p className={styles.personaBody}>{activeExplainData.impact}</p>
+                        {activeExplainData.citations.length > 0 ? (
+                          <ul className={styles.personaCitationList}>
+                            {activeExplainData.citations.slice(0, 2).map((cit, idx) => (
+                              <li key={idx}>
+                                <strong>{cit.label}:</strong> “{cit.quote}”
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {impactErrorKey === currentExplainKey ? (
+                          <div className={styles.personaStatusBox}>
+                            <button
+                              type="button"
+                              className={styles.actionBtn}
+                              onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
+                            >
+                              <RotateCw size={12} aria-hidden="true" />
+                              <span>Muat ulang AI</span>
+                            </button>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div className={styles.personaStatusBox}>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
+                        >
+                          <span>Jelaskan dampaknya</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <p className={styles.personaDisclaimer}>
+                      Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
+                    </p>
+                  </section>
+
+                  <section className={styles.sideCard} aria-label="Perlu Diwaspadai">
+                    <h3 className={styles.cardHeading}>
+                      PERLU DIWASPADAI · PASAL {activeArticle.number}
+                    </h3>
+                    {activeRisks.length === 0 ? (
+                      <p className={styles.riskEmpty}>
+                        Tidak ada frasa multitafsir yang terdeteksi otomatis pada Pasal{" "}
+                        {activeArticle.number}.
+                      </p>
+                    ) : (
+                      <ul className={styles.riskList}>
+                        {activeRisks.map((flag, idx) => (
+                          <li key={`${flag.code}-${idx}`} className={styles.riskItem}>
+                            <span
+                              className={`${styles.riskSeverity} ${
+                                flag.severity === "high"
+                                  ? styles.riskSeverityHigh
+                                  : flag.severity === "medium"
+                                    ? styles.riskSeverityMedium
+                                    : styles.riskSeverityLow
+                              }`}
+                            >
+                              {flag.severity === "high"
+                                ? "Kritis"
+                                : flag.severity === "medium"
+                                  ? "Sedang"
+                                  : "Rendah"}
+                            </span>
+                            <p className={styles.riskMessage}>{flag.message}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
+
+              <div className={styles.sideCard}>
+                <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
+                <dl className={styles.identityList}>
+                  <div>
+                    <dt>Jenis</dt>
+                    <dd>{kindLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Nomor &amp; Tahun</dt>
+                    <dd>
+                      {work?.number && work?.year
+                        ? `Nomor ${work.number} Tahun ${work.year}`
+                        : shortCode}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Tahun / Status</dt>
+                    <dd>
+                      {work?.year ? `Tahun ${work.year}` : "Arsip Resmi"} ·{" "}
+                      {work?.status_uncertain
+                        ? "Belum dipastikan"
+                        : work?.status
+                          ? work.status
+                          : "Berlaku"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Instansi / Penerbit</dt>
+                    <dd>{work?.issuing_body?.name ?? "Pemerintah Republik Indonesia"}</dd>
+                  </div>
+                  <div>
+                    <dt>Sumber Resmi</dt>
+                    <dd>{sourceHostLabel}</dd>
+                  </div>
+                </dl>
+
+                {officialSourceHref ? (
+                  <a
+                    href={officialSourceHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.jdihBtn}
+                  >
+                    <ExternalLink size={13} aria-hidden="true" />
+                    <span>Lihat dokumen resmi JDIH</span>
+                  </a>
+                ) : null}
+              </div>
+
+              <div className={styles.sideCard}>
+                <h3 className={styles.cardHeading}>
+                  RELASI PERATURAN{activeArticle ? ` · PASAL ${activeArticle.number}` : ""}
+                </h3>
+                {activeConnections.length === 0 ? (
+                  <p className={styles.riskEmpty}>
+                    Belum ada rujukan pasal atau kemiripan topik yang terdeteksi untuk pasal ini.
+                  </p>
+                ) : (
+                  <div className={styles.relationStack}>
+                    {activeConnections.map((conn) =>
+                      conn.targetNumber ? (
+                        <button
+                          key={conn.key}
+                          type="button"
+                          className={styles.relationBtn}
+                          onClick={() => jumpToArticleNumber(conn.targetNumber!)}
+                        >
+                          <span className={styles.relationKind}>
+                            {conn.relationType === "explicit"
+                              ? "Rujukan eksplisit"
+                              : "Kemiripan topik"}
+                          </span>
+                          <strong className={styles.relationCode}>{conn.targetLabel}</strong>
+                          <p className={styles.relationDesc}>
+                            {conn.relationType === "explicit"
+                              ? "Dirujuk langsung di dalam teks pasal aktif."
+                              : `Kemiripan kata kunci topik (${Math.round((conn.score ?? 0) * 100)}%).`}
+                          </p>
+                        </button>
+                      ) : (
+                        <div key={conn.key} className={styles.relationItem}>
+                          <span className={styles.relationKind}>Rujukan eksternal</span>
+                          <strong className={styles.relationCode}>{conn.targetLabel}</strong>
+                          <p className={styles.relationDesc}>
+                            Merujuk ketentuan pada pasal/peraturan di luar bagian termuat.
+                          </p>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* Tab Panel: Ringkasan */}
+        {activeTab === "ringkasan" && (
+          <section className={styles.altPanel} aria-label="Ringkasan peraturan dan dampak">
+            <div className={styles.summaryCard}>
+              <span className={styles.cardHeading}>RINGKASAN DOKUMEN RESMI</span>
+              <p className={styles.summaryLead}>{title}</p>
+              <p className={styles.personaBody}>
+                {documentResult.state === "ready"
+                  ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemindai deterministik mendeteksi ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${flaggedArticleCount} pasal yang termuat.`
+                  : "Metadata naskah resmi tersedia; buka tab Dokumen Resmi PDF untuk mengakses sumber asli."}
+              </p>
+            </div>
+
+            {activeArticle && (
+              <div className={styles.personaGrid}>
+                {PERSONA_LABELS.map((persona) => {
+                  const key = `${normalizedFrbr}#${activeArticle.id.toLowerCase()}:${persona.key}`;
+                  const cached = impactCache[key];
+                  return (
+                    <div key={persona.key} className={styles.personaCard}>
+                      <span className={styles.cardHeading}>
+                        DAMPAK PASAL {activeArticle.number} · {persona.label.toUpperCase()}
+                      </span>
+                      {cached ? (
+                        <p>{cached.impact}</p>
+                      ) : (
+                        <div className={styles.personaStatusBox}>
+                          <button
+                            type="button"
+                            className={styles.actionBtn}
+                            onClick={() => void fetchExplain(activeArticle, persona.key, true)}
+                          >
+                            <span>Muat ringkasan {persona.label}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Tab Panel: Riwayat Perubahan */}
+        {activeTab === "riwayat" && (
+          <section className={styles.altPanel} aria-label="Riwayat perubahan peraturan">
+            <div className={styles.timelineList}>
+              <div className={styles.timelineCard}>
+                <div className={styles.timelineTop}>
+                  <strong>{shortCode}</strong>
+                  <span className={styles.timelineStatus}>
+                    {work?.status_uncertain
+                      ? "Belum dipastikan"
+                      : work?.status ?? "Berlaku"}
+                  </span>
+                  <span className={styles.timelineDate}>
+                    {work?.year ? `Tahun ${work.year}` : "Arsip Resmi"}
+                  </span>
+                </div>
+                <p>
+                  {amendmentNodes.length > 0
+                    ? `Terdeteksi ${amendmentNodes.length} butir ketentuan perubahan di dalam naskah resmi.`
+                    : "Status keberlakuan resmi mengikuti metadata katalog Pasal.id. Untuk melihat perbedaan antarversi secara langsung, bandingkan dua naskah pada ruang kerja perbandingan."}
+                </p>
+                <div className={styles.pdfInfoActions}>
+                  <Link href="/bandingkan" className={styles.actionBtnPrimary}>
+                    <ArrowLeftRight size={14} aria-hidden="true" />
+                    <span>Bandingkan dengan Versi Lain</span>
+                  </Link>
+                </div>
+              </div>
+
+              {amendmentNodes.slice(0, 10).map((item) => (
+                <div key={item.id} className={styles.timelineCard}>
+                  <div className={styles.timelineTop}>
+                    <strong>{item.label ?? "Ketentuan Perubahan"}</strong>
+                    <span className={styles.timelineStatus}>Perubahan</span>
+                    <span className={styles.timelineDate}>Hlm. {item.pageStart}</span>
+                  </div>
+                  <p>
+                    {item.lines
+                      .filter((l) => !l.furniture)
+                      .slice(0, 2)
+                      .map((l) => l.text)
+                      .join(" ") || "Lihat butir perubahan di dalam naskah peraturan."}
+                  </p>
+                  <div className={styles.pdfInfoActions}>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => void jumpToAnchor(item.id, true)}
+                    >
+                      <span>Buka di Naskah</span>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Tab Panel: Peraturan Terkait */}
+        {activeTab === "terkait" && (
+          <section className={styles.altPanel} aria-label="Daftar peraturan dan pasal terkait">
+            {activeConnections.length === 0 ? (
+              <div className={styles.summaryCard}>
+                <span className={styles.cardHeading}>PERATURAN &amp; PASAL TERKAIT</span>
+                <p className={styles.personaBody}>
+                  Belum ada rujukan pasal eksplisit maupun topik serupa yang terdeteksi untuk pasal
+                  aktif.
+                </p>
+              </div>
+            ) : (
+              <div className={styles.personaGrid}>
+                {activeConnections.map((conn) => (
+                  <div key={conn.key} className={styles.personaCard}>
+                    <span className={styles.relationKind}>
+                      {conn.relationType === "explicit"
+                        ? "Rujukan eksplisit"
+                        : "Kemiripan topik (TF-IDF)"}
+                    </span>
+                    <strong className={styles.relationCode}>{conn.targetLabel}</strong>
+                    <p>
+                      {conn.relationType === "explicit"
+                        ? "Dirujuk langsung oleh pasal yang sedang dibuka."
+                        : `Skor kemiripan kosakata ${Math.round((conn.score ?? 0) * 100)}%.`}
+                    </p>
+                    {conn.targetNumber ? (
+                      <div className={styles.pdfInfoActions}>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={() => {
+                            setActiveTab("isi");
+                            jumpToArticleNumber(conn.targetNumber!);
+                          }}
+                        >
+                          <span>Lompat ke {conn.targetLabel}</span>
+                          <ArrowRight size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Tab Panel: Dokumen Resmi PDF */}
+        {activeTab === "pdf" && (
+          <section className={styles.altPanel} aria-label="Dokumen resmi PDF">
+            <div className={styles.pdfInfoCard}>
+              <FileText size={24} aria-hidden="true" />
+              <div>
+                <h2 className={styles.pdfInfoTitle}>{shortCode}</h2>
+                <p className={styles.pdfInfoDesc}>
+                  Sumber rujukan resmi: {sourceHostLabel} (
+                  {work?.issuing_body?.name ?? "Pemerintah Republik Indonesia"}).{" "}
+                  {initialDoc
+                    ? `Diekstrak dari ${pageCount} halaman PDF menggunakan metode ${
+                        initialDoc.extraction.method === "ocr" ? "OCR" : "text-layer"
+                      } dengan cakupan teks ${Math.round(initialDoc.extraction.coverage * 1000) / 10}%.`
+                    : "Buka tautan resmi untuk melihat berkas PDF sumber."}
+                </p>
+
+                {initialDoc && initialDoc.extraction.issues.length > 0 && (
+                  <ul className={styles.personaCitationList}>
+                    {initialDoc.extraction.issues.map((issue, idx) => (
+                      <li key={idx}>{issue}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className={styles.pdfInfoActions}>
+                  {officialSourceHref ? (
+                    <a
+                      href={officialSourceHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.actionBtnPrimary}
+                    >
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>Buka di Portal JDIH</span>
+                    </a>
+                  ) : null}
+                  <Link href="/bandingkan" className={styles.actionBtn}>
+                    <ArrowLeftRight size={14} aria-hidden="true" />
+                    <span>Uji Draf PDF Sendiri</span>
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Login Gate Modal — Konteks 1 */}
+      {loginPrompt && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => setLoginPrompt(null)}
+          role="presentation"
+        >
+          <div
+            className={styles.modalCard}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="official-auth-dialog-title"
+            aria-describedby="official-auth-dialog-desc"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className={styles.modalTop}>
+              <span className={styles.modalIconWrap} aria-hidden="true">
+                {loginPrompt === "notify" ? <Bell size={18} /> : <Bookmark size={18} />}
+              </span>
+              <button
+                type="button"
+                className={styles.modalClose}
+                aria-label="Tutup dialog"
+                onClick={() => setLoginPrompt(null)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <h2 id="official-auth-dialog-title" className={styles.modalTitle}>
+              {loginPrompt === "notify"
+                ? "Masuk untuk mengaktifkan notifikasi"
+                : "Masuk untuk menyimpan peraturan"}
+            </h2>
+
+            <p id="official-auth-dialog-desc" className={styles.modalDesc}>
+              {loginPrompt === "notify" ? (
+                <>
+                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
+                  notifikasi perubahan tentang <strong>“{title}”</strong>.
+                </>
+              ) : (
+                <>
+                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk menyimpan{" "}
+                  <strong>“{title}”</strong> ke koleksi pribadimu.
+                </>
+              )}
+            </p>
+
+            <div className={styles.modalActions}>
+              <button
+                ref={loginBtnRef}
+                type="button"
+                className={styles.modalPrimaryBtn}
+                onClick={handleConfirmLogin}
+              >
+                <LogIn size={15} aria-hidden="true" />
+                <span>Masuk Sekarang</span>
+              </button>
+              <button
+                type="button"
+                className={styles.modalCancelBtn}
+                onClick={() => setLoginPrompt(null)}
+              >
+                Nanti saja
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

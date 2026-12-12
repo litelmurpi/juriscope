@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-12 14:40 WIB] — `FEATURES.md` (v1.5 → v1.6) dan `docs/figcraft-frame-map.md` (v1.7 → v1.8)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
+- **Perubahan:** Mendokumentasikan penyatuan workflow `/jelajah` → `/pasal/[...slug]` pada [FEATURES.md](FEATURES.md) dan [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md), di mana route `/pasal/[...slug]` menangani katalog lokal 1-segmen (`RegulationPreviewView`) sekaligus FRBR regulasi resmi Pasal.id dengan ekstraksi PDF naskah asli (`OfficialPasalView` + progressive loading `/api/regulasi/nodes`) dalam tampilan 3-kolom Konteks 1, sementara route lama `/regulasi/[...frbr]` dialihkan ke `/pasal/[...frbr]?mode=baca`.
+- **Alasan:** Menyatukan pengalaman pembacaan naskah asli hasil ekstraksi PDF dan analisis perubahan/risiko ke dalam satu alur Konteks 1 yang konsisten dari pencarian `/jelajah`.
+
 ### [2026-12-08 18:22 WIB] — `FEATURES.md` (v1.4 → v1.5) dan `docs/figcraft-frame-map.md` (v1.6 → v1.7)
 - **Pelaku:** AI Agent (Antigravity — Gemini 4 Carbon)
 - **Perubahan:** Mendokumentasikan penggabungan halaman pencarian `/cari` ke dalam halaman `/jelajah` pada [FEATURES.md](FEATURES.md) dan [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md), di mana hasil pencarian (`?q=...`) tampil langsung menggantikan bagian **Perubahan Terbaru** dan route `/cari` dialihkan otomatis ke `/jelajah`.

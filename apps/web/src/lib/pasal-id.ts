@@ -41,16 +41,27 @@ async function requestPasalId(path: string) {
   if (!token) return { status: 503, body: null };
 
   try {
-    const response = await fetch(new URL(path, base), {
+    const request = () => fetch(new URL(path, base), {
       headers: { Authorization: "Bearer " + token, Accept: "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(8000),
       next: { revalidate: 300 },
     });
+    let response = await request();
+    if (response.status === 429) {
+      const header = response.headers.get("retry-after");
+      const seconds = header === null ? 0.75 : Number(header);
+      const wait = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header ?? "") - Date.now();
+      if (Number.isFinite(wait) && wait <= 2500) {
+        await response.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, Math.max(wait, 500)));
+        response = await request().catch(() => response);
+      }
+    }
     const body: unknown = response.ok ? await response.json() : null;
     return { status: response.status, body };
-  } catch {
-    return { status: 503, body: null };
+  } catch (error) {
+    return { status: error instanceof Error && error.name === "TimeoutError" ? 504 : 503, body: null };
   }
 }
 
@@ -95,7 +106,7 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
 
       return [{
         id: path,
-        href: "/regulasi/" + path + anchor,
+        href: "/pasal/" + path + anchor,
         title: work.title,
         kind: work.type,
         year: work.year ?? null,
@@ -114,13 +125,23 @@ export async function getRegulation(path: string) {
   const { status, body } = await requestPasalId("laws/" + path);
   if (status === 404) return { state: "not-found" as const };
 
-  const parsed = z.object({ work: workSchema }).safeParse(body);
-  if (!parsed.success) return { state: "offline" as const };
+  const parsed = z.object({ work: workSchema, source_url: z.string().nullish() }).safeParse(body);
+  if (!parsed.success) {
+    return {
+      state: "offline" as const,
+      reason:
+        status === 429
+          ? ("rate-limited" as const)
+          : status === 504
+            ? ("timeout" as const)
+            : ("source-unreachable" as const),
+    };
+  }
 
   const work = parsed.data.work;
   return {
     state: "ready" as const,
     work,
-    sourceUrl: httpsLink(work.source_url),
+    sourceUrl: httpsLink(parsed.data.source_url ?? work.source_url),
   };
 }
