@@ -50,18 +50,21 @@ const CitationGraphPanel = dynamic(
   },
 );
 import {
+  buildOutlineTree,
   collectStubNodeIds,
   deriveTitleFromDocument,
   extractArticleNumber,
   extractArticlesFromNodes,
   groupArticleLines,
   groupAttachmentLines,
+  hasInternalPasalMention,
+  INLINE_PASAL_RE,
+  isExternalPasalMatch,
   isStubRootNode,
   mergeFetchedNodes,
   mergeWrappedOfficialLines,
   nodePlainText,
   resolveAnchorTarget,
-  buildOutlineTree,
   type FlattenedOfficialArticle,
   type OfficialLineWithFurniture,
   type OutlineTreeItem,
@@ -97,13 +100,6 @@ const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
 const ZOOM_STEPS = [75, 90, 100, 110, 125, 150] as const;
 const CHAPTER_PREVIEW_LIMIT = 12;
 const LOAD_ALL_BATCH_SIZE = 4;
-const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Z])?)\b/g;
-const EXTERNAL_PASAL_LOCATOR =
-  "(?:ayat\\s*\\(\\d+[a-z]?\\)|huruf\\s+[a-z0-9]+|angka\\s+\\d+|\\(\\d+[a-z]?\\))";
-const EXTERNAL_PASAL_TAIL_RE = new RegExp(
-  `^(?:\\s*(?:,|dan|atau)?\\s*${EXTERNAL_PASAL_LOCATOR})*\\s+(?:UU|Undang-Undang|PP|Peraturan|Perpres|Permen|Perda|Perppu)\\b`,
-  "i",
-);
 
 const VALID_KINDS = new Set<RegulationKindCode>([
   "uu",
@@ -273,22 +269,6 @@ function findNodeById(nodes: OfficialNode[], targetId: string): OfficialNode | n
     }
   }
   return null;
-}
-
-function isExternalPasalMatch(text: string, matchEndIndex: number): boolean {
-  return EXTERNAL_PASAL_TAIL_RE.test(text.slice(matchEndIndex));
-}
-
-function hasInternalPasalMention(text: string, targetNumUpper: string): boolean {
-  for (const match of text.matchAll(INLINE_PASAL_RE)) {
-    const num = match[1].replace(/\s+/g, "").toUpperCase();
-    if (num !== targetNumUpper) continue;
-    const endIdx = (match.index ?? 0) + match[0].length;
-    if (!isExternalPasalMatch(text, endIdx)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function renderInlinePasalRefs(
@@ -1138,7 +1118,7 @@ export function OfficialPasalView({
 
   const [selectedPersona, setSelectedPersona] = React.useState<PersonaKey>("warga");
   const [impactCache, setImpactCache] = React.useState<Record<string, ExplainResponse>>({});
-  const [impactLoadingKey, setImpactLoadingKey] = React.useState<string | null>(null);
+  const [impactLoadingKeys, setImpactLoadingKeys] = React.useState<Record<string, boolean>>({});
   const [impactErrorKeys, setImpactErrorKeys] = React.useState<Record<string, boolean>>({});
   const [requestedExplainRefs, setRequestedExplainRefs] = React.useState<Set<string>>(() => new Set());
   const [activeInitialDraft, setActiveInitialDraft] = React.useState<string | undefined>(initialDraft);
@@ -1171,6 +1151,7 @@ export function OfficialPasalView({
   const [mobileTocOpen, setMobileTocOpen] = React.useState(false);
   const [mobileAnalysisOpen, setMobileAnalysisOpen] = React.useState(false);
 
+  const loginDialogRef = React.useRef<HTMLDivElement | null>(null);
   const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const backgroundContentRef = React.useRef<HTMLDivElement | null>(null);
   const tocDialogRef = React.useRef<HTMLDivElement | null>(null);
@@ -1190,10 +1171,9 @@ export function OfficialPasalView({
   const inFlightFetchesRef = React.useRef<Map<string, Promise<boolean>>>(new Map());
   const suppressScrollspyUntilRef = React.useRef(0);
   const pendingJumpRef = React.useRef<{ targetId: string; instant: boolean } | null>(null);
-  const explainAbortRef = React.useRef<AbortController | null>(null);
+  const explainControllersRef = React.useRef<Map<string, AbortController>>(new Map());
   const impactCacheRef = React.useRef(impactCache);
   impactCacheRef.current = impactCache;
-  const inFlightExplainKeyRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     setPageMode(resolvedInitialMode);
@@ -1479,15 +1459,40 @@ export function OfficialPasalView({
             }
             const payload = (await response.json()) as { nodes?: OfficialNode[] };
             const incoming = payload.nodes ?? [];
+            const returnedIds = new Set(incoming.map((node) => node.id));
             if (incoming.length > 0) {
               const byId = new Map(incoming.map((n) => [n.id, n]));
               setNodes((prev) => mergeFetchedNodes(prev, byId));
             }
-            setFetchedNodeIds((prev) => {
-              const next = new Set(prev);
-              for (const id of toFetch) next.add(id);
-              return next;
-            });
+            const resolvedIds: string[] = [];
+            const missingIds: string[] = [];
+            for (const id of toFetch) {
+              if (returnedIds.has(id)) {
+                resolvedIds.push(id);
+                continue;
+              }
+              const existing = findNodeById(nodesRef.current, id);
+              if (existing && !isStubRootNode(existing)) {
+                resolvedIds.push(id);
+              } else {
+                missingIds.push(id);
+              }
+            }
+            if (resolvedIds.length > 0) {
+              setFetchedNodeIds((prev) => {
+                const next = new Set(prev);
+                for (const id of resolvedIds) next.add(id);
+                return next;
+              });
+            }
+            if (missingIds.length > 0) {
+              setFailedNodeIds((prev) => {
+                const next = new Set(prev);
+                for (const id of missingIds) next.add(id);
+                return next;
+              });
+              return false;
+            }
             return true;
           } catch {
             setFailedNodeIds((prev) => {
@@ -1512,7 +1517,9 @@ export function OfficialPasalView({
       }
 
       const waiters = newPromise ? [...existingPromises, newPromise] : existingPromises;
-      if (waiters.length === 0) return false;
+      if (waiters.length === 0) {
+        return ids.length > 0 && ids.every((id) => fetchedRef.current.has(id));
+      }
       const results = await Promise.all(waiters);
       return results.every(Boolean);
     },
@@ -1580,6 +1587,10 @@ export function OfficialPasalView({
     const el = window.document.getElementById(pending.targetId);
     if (!el) return;
     pendingJumpRef.current = null;
+    suppressScrollspyUntilRef.current = Math.max(
+      suppressScrollspyUntilRef.current,
+      Date.now() + 1200,
+    );
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         scrollTargetIntoView(pending.targetId, pending.instant);
@@ -1894,7 +1905,8 @@ export function OfficialPasalView({
     async (article: FlattenedOfficialArticle, persona: PersonaKey, force = false) => {
       const ref = `${normalizedFrbr}#${article.id.toLowerCase()}`;
       const key = `${ref}:${persona}`;
-      if (inFlightExplainKeyRef.current === key) {
+      const existingController = explainControllersRef.current.get(key);
+      if (existingController && !force) {
         return;
       }
       if (!force && impactCacheRef.current[key]) {
@@ -1917,14 +1929,14 @@ export function OfficialPasalView({
         return;
       }
 
-      if (explainAbortRef.current && (inFlightExplainKeyRef.current !== key || force)) {
-        explainAbortRef.current.abort();
+      if (existingController) {
+        existingController.abort();
+        explainControllersRef.current.delete(key);
       }
       const controller = new AbortController();
-      explainAbortRef.current = controller;
-      inFlightExplainKeyRef.current = key;
+      explainControllersRef.current.set(key, controller);
 
-      setImpactLoadingKey(key);
+      setImpactLoadingKeys((prev) => ({ ...prev, [key]: true }));
       try {
         const response = await fetch("/api/ai/explain", {
           method: "POST",
@@ -1943,22 +1955,38 @@ export function OfficialPasalView({
           delete next[key];
           return next;
         });
-        if (inFlightExplainKeyRef.current === key) {
-          inFlightExplainKeyRef.current = null;
+        if (explainControllersRef.current.get(key) === controller) {
+          explainControllersRef.current.delete(key);
+          setImpactLoadingKeys((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
         }
-        setImpactLoadingKey((prev) => (prev === key ? null : prev));
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
-          if (inFlightExplainKeyRef.current === key) {
-            inFlightExplainKeyRef.current = null;
+          if (explainControllersRef.current.get(key) === controller) {
+            explainControllersRef.current.delete(key);
+            setImpactLoadingKeys((prev) => {
+              if (!prev[key]) return prev;
+              const next = { ...prev };
+              delete next[key];
+              return next;
+            });
           }
           return;
         }
-        if (inFlightExplainKeyRef.current === key) {
-          inFlightExplainKeyRef.current = null;
+        if (explainControllersRef.current.get(key) === controller) {
+          explainControllersRef.current.delete(key);
+          setImpactLoadingKeys((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
         }
         setImpactErrorKeys((prev) => ({ ...prev, [key]: true }));
-        setImpactLoadingKey((prev) => (prev === key ? null : prev));
         setImpactCache((prev) => ({
           ...prev,
           [key]: buildDeterministicFallback(article, persona, risks),
@@ -1969,7 +1997,13 @@ export function OfficialPasalView({
   );
 
   React.useEffect(() => {
-    return () => explainAbortRef.current?.abort();
+    const controllers = explainControllersRef.current;
+    return () => {
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
+    };
   }, []);
 
   // Save / Collection & Chat actions
@@ -2175,6 +2209,8 @@ export function OfficialPasalView({
     setDiscussionArticleId(nextId);
     setActiveArticleId(nextId);
     setActiveOutlineId(nextId);
+    pendingJumpRef.current = { targetId: nextId, instant: true };
+    suppressScrollspyUntilRef.current = Date.now() + 1200;
     if (typeof window !== "undefined") {
       window.history.replaceState(
         null,
@@ -2272,19 +2308,14 @@ export function OfficialPasalView({
     }
   }, [activeUserId, frbrPath, normalizedFrbr, shortCode, startAssistantChat, title]);
 
-  // Accessible modal dialog Escape + focus
-  React.useEffect(() => {
-    if (!loginPrompt) return;
-    const raf = window.requestAnimationFrame(() => loginBtnRef.current?.focus());
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setLoginPrompt(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [loginPrompt]);
+  // Accessible login prompt modal (focus trap, inert background, focus restore, Escape, scroll lock)
+  useAccessibleDialog(
+    Boolean(loginPrompt),
+    loginDialogRef,
+    loginBtnRef,
+    backgroundContentRef,
+    () => setLoginPrompt(null),
+  );
 
   // Accessible mobile drawers (focus trap, inert background, focus restore, Escape, scroll lock)
   useAccessibleDialog(
@@ -2662,7 +2693,7 @@ export function OfficialPasalView({
           })}
         </div>
 
-        {impactLoadingKey === currentExplainKey && !activeExplainData ? (
+        {currentExplainKey && impactLoadingKeys[currentExplainKey] && !activeExplainData ? (
           <div className={styles.personaStatusBox} role="status">
             <Loader2 size={14} className="animate-spin" aria-hidden="true" />
             <span>Menyiapkan ringkasan dampak Pasal {activeArticle.number}...</span>
@@ -2700,16 +2731,16 @@ export function OfficialPasalView({
                 <button
                   type="button"
                   className={styles.actionBtn}
-                  disabled={impactLoadingKey === currentExplainKey}
+                  disabled={Boolean(impactLoadingKeys[currentExplainKey])}
                   onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
                 >
-                  {impactLoadingKey === currentExplainKey ? (
+                  {impactLoadingKeys[currentExplainKey] ? (
                     <Loader2 size={12} className="animate-spin" aria-hidden="true" />
                   ) : (
                     <RotateCw size={12} aria-hidden="true" />
                   )}
                   <span>
-                    {impactLoadingKey === currentExplainKey ? "Memuat ulang..." : "Muat ulang AI"}
+                    {impactLoadingKeys[currentExplainKey] ? "Memuat ulang..." : "Muat ulang AI"}
                   </span>
                 </button>
               </div>
@@ -3400,7 +3431,7 @@ export function OfficialPasalView({
                   </div>
                   <div>
                     <dt>Instansi / Penerbit</dt>
-                    <dd>{work?.issuing_body?.name ?? "Pemerintah Republik Indonesia"}</dd>
+                    <dd>{work?.issuing_body?.name?.trim() || "Belum tersedia di katalog"}</dd>
                   </div>
                   <div>
                     <dt>Sumber Resmi</dt>
@@ -3506,10 +3537,10 @@ export function OfficialPasalView({
                           <button
                             type="button"
                             className={styles.actionBtn}
-                            disabled={impactLoadingKey === key}
+                            disabled={Boolean(impactLoadingKeys[key])}
                             onClick={() => void fetchExplain(activeArticle, persona.key)}
                           >
-                            {impactLoadingKey === key ? (
+                            {impactLoadingKeys[key] ? (
                               <>
                                 <Loader2 size={12} className="animate-spin" aria-hidden="true" />
                                 <span>Memuat...</span>
@@ -3792,8 +3823,11 @@ export function OfficialPasalView({
               <div>
                 <h2 className={styles.pdfInfoTitle}>{shortCode}</h2>
                 <p className={styles.pdfInfoDesc}>
-                  Sumber rujukan resmi: {sourceHostLabel} (
-                  {work?.issuing_body?.name ?? "Pemerintah Republik Indonesia"}).{" "}
+                  Sumber rujukan resmi: {sourceHostLabel}
+                  {work?.issuing_body?.name?.trim()
+                    ? ` (${work.issuing_body.name.trim()})`
+                    : ""}
+                  .{" "}
                   {initialDoc
                     ? `Diekstrak dari ${pageCount} halaman PDF menggunakan metode ${
                         initialDoc.extraction.method === "ocr" ? "OCR" : "text-layer"
@@ -4026,6 +4060,7 @@ export function OfficialPasalView({
           role="presentation"
         >
           <div
+            ref={loginDialogRef}
             className={styles.modalCard}
             role="dialog"
             aria-modal="true"

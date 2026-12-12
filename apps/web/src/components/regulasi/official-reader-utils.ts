@@ -463,3 +463,42 @@ export function deriveTitleFromDocument(doc: OfficialDocument): string {
   }
   return lines.slice(0, 4).join(" ");
 }
+
+export const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Z])?)\b/g;
+
+const EXTERNAL_PASAL_LOCATOR =
+  "(?:ayat\\s*\\(\\d+[a-z]?\\)|huruf\\s+[a-z0-9]+|angka\\s+\\d+|\\(\\d+[a-z]?\\))";
+const EXTERNAL_PASAL_INSTRUMENT_PREFIX_RE = new RegExp(
+  `^(?:\\s*(?:,|dan|atau)?\\s*${EXTERNAL_PASAL_LOCATOR})*\\s+(?=(?:UU|Undang-Undang|PP|Peraturan|Perpres|Permen|Perda|Perppu)\\b)`,
+  "i",
+);
+const SELF_REFERENTIAL_INSTRUMENT_RE =
+  /^(?:Peraturan(?:\s+(?:Pemerintah(?:\s+Pengganti\s+Undang-Undang)?|Presiden|Menteri|Daerah))?|Undang-Undang|Perppu|UU|PP|Perpres|Permen|Perda)\s+ini\b/i;
+
+/**
+ * Menentukan apakah kemunculan "Pasal X" diikuti penyebutan instrumen hukum eksternal
+ * (bukan rujukan internal ke peraturan yang sedang dibaca seperti "Peraturan ini").
+ */
+export function isExternalPasalMatch(text: string, matchEndIndex: number): boolean {
+  const tail = text.slice(matchEndIndex);
+  const prefixMatch = EXTERNAL_PASAL_INSTRUMENT_PREFIX_RE.exec(tail);
+  if (!prefixMatch) return false;
+  const instrumentTail = tail.slice(prefixMatch[0].length);
+  return !SELF_REFERENTIAL_INSTRUMENT_RE.test(instrumentTail);
+}
+
+/**
+ * Mengecek apakah teks memuat minimal satu rujukan internal ke "Pasal <targetNumUpper>"
+ * yang bukan rujukan ke peraturan eksternal.
+ */
+export function hasInternalPasalMention(text: string, targetNumUpper: string): boolean {
+  for (const match of text.matchAll(INLINE_PASAL_RE)) {
+    const num = match[1].replace(/\s+/g, "").toUpperCase();
+    if (num !== targetNumUpper) continue;
+    const endIdx = (match.index ?? 0) + match[0].length;
+    if (!isExternalPasalMatch(text, endIdx)) {
+      return true;
+    }
+  }
+  return false;
+}

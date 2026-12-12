@@ -121,18 +121,34 @@ async function OfficialPasalLoader({
   initialTab?: string;
   initialDraft?: string;
 }) {
-  const [regResult, docResult, user] = await Promise.all([
-    getRegulation(frbrPath),
+  const regPromise = getRegulation(frbrPath).catch(
+    () => ({ state: "offline" as const, reason: "source-unreachable" as const }),
+  );
+  const [docResult, user] = await Promise.all([
     getOfficialDocument(frbrPath),
     getOptionalWorkspaceUser(),
   ]);
 
-  if (regResult.state === "not-found" && docResult.state === "failed") {
-    notFound();
+  let regResult: Awaited<typeof regPromise> | null = null;
+  if (docResult.state === "ready") {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    regResult = await Promise.race([
+      regPromise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 250);
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  } else {
+    regResult = await regPromise;
+    if (regResult.state === "not-found") {
+      notFound();
+    }
   }
 
-  const work: OfficialWorkMetadata | null = regResult.state === "ready" ? regResult.work : null;
-  const sourceFallback = regResult.state === "ready" ? regResult.sourceUrl : null;
+  const work: OfficialWorkMetadata | null = regResult?.state === "ready" ? regResult.work : null;
+  const sourceFallback = regResult?.state === "ready" ? regResult.sourceUrl : null;
   const initialSaved = await isRegulationSaved(user?.id, frbrPath);
 
   const preparedResult =
