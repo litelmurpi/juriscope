@@ -186,12 +186,9 @@ export function ArticleDiscussionPanel({
 
   useEffect(() => {
     onDraftStateChange?.(
-      composerOpen ||
-        body.trim().length > 0 ||
-        proposedText.trim().length > 0 ||
-        polishPreview !== null,
+      composerOpen && (body.trim().length > 0 || proposedText.trim().length > 0),
     );
-  }, [body, composerOpen, onDraftStateChange, polishPreview, proposedText]);
+  }, [body, composerOpen, onDraftStateChange, proposedText]);
 
   const performVote = useCallback(
     async (commentId: string) => {
@@ -543,6 +540,8 @@ export function ArticleDiscussionPanel({
               onClick={() => {
                 setComposerOpen(false);
                 setEditingDraftId(null);
+                setBody("");
+                setProposedText("");
                 setFormError(null);
                 setPolishPreview(null);
               }}

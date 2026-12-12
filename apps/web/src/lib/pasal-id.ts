@@ -1,7 +1,13 @@
+import * as React from "react";
 import { z } from "zod";
 import { officialSourceUrl } from "./official-document/source";
 import type { RegulationChangeStatus } from "./regulation-catalog";
 import { findLocalResults, type RegulationSearch } from "./regulation-search";
+
+const requestCache =
+  typeof React.cache === "function"
+    ? React.cache
+    : <T extends (...args: never[]) => unknown>(fn: T) => fn;
 
 const base = "https://pasal.id/api/v1/";
 const frbrPath = /^akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/i;
@@ -122,8 +128,8 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
   };
 }
 
-export async function getRegulation(path: string) {
-  const { status, body } = await requestPasalId("laws/" + path);
+const getRegulationCached = requestCache(async (normalizedPath: string) => {
+  const { status, body } = await requestPasalId("laws/" + normalizedPath);
   if (status === 404) return { state: "not-found" as const };
 
   const parsed = z.object({ work: workSchema, source_url: z.string().nullish() }).safeParse(body);
@@ -149,4 +155,8 @@ export async function getRegulation(path: string) {
     work,
     sourceUrl: officialCandidate ?? httpsLink(parsed.data.source_url) ?? httpsLink(work.source_url),
   };
+});
+
+export function getRegulation(path: string) {
+  return getRegulationCached(path.replace(/^\//, "").toLowerCase());
 }

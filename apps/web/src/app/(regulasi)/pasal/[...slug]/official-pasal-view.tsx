@@ -1133,6 +1133,14 @@ export function OfficialPasalView({
   const [discussionMounted, setDiscussionMounted] = React.useState(
     () => resolveInitialTab(initialTab) === "diskusi",
   );
+  const [resolvingLinkedArticle, setResolvingLinkedArticle] = React.useState(
+    () => Boolean(initialDoc) && resolveInitialTab(initialTab) === "diskusi",
+  );
+  const [failedLinkedAnchor, setFailedLinkedAnchor] = React.useState<{
+    rawAnchor: string;
+    targetId: string;
+    rootId: string;
+  } | null>(null);
   const [mobileTocOpen, setMobileTocOpen] = React.useState(false);
   const [mobileAnalysisOpen, setMobileAnalysisOpen] = React.useState(false);
 
@@ -1154,7 +1162,7 @@ export function OfficialPasalView({
   failedRef.current = failedNodeIds;
   const inFlightFetchesRef = React.useRef<Map<string, Promise<boolean>>>(new Map());
   const suppressScrollspyUntilRef = React.useRef(0);
-  const pendingJumpRef = React.useRef<string | null>(null);
+  const pendingJumpRef = React.useRef<{ targetId: string; instant: boolean } | null>(null);
   const explainAbortRef = React.useRef<AbortController | null>(null);
   const impactCacheRef = React.useRef(impactCache);
   impactCacheRef.current = impactCache;
@@ -1193,10 +1201,24 @@ export function OfficialPasalView({
     [activeArticleId, articles],
   );
 
-  const discussionArticle: FlattenedOfficialArticle | null = React.useMemo(
-    () => articles.find((a) => a.id === discussionArticleId) ?? activeArticle ?? articles[0] ?? null,
-    [activeArticle, articles, discussionArticleId],
+  const targetDiscussionArticle: FlattenedOfficialArticle | null = React.useMemo(
+    () =>
+      discussionArticleId
+        ? articles.find((a) => a.id === discussionArticleId) ?? null
+        : null,
+    [articles, discussionArticleId],
   );
+
+  const discussionArticle: FlattenedOfficialArticle | null = React.useMemo(
+    () => targetDiscussionArticle ?? activeArticle ?? articles[0] ?? null,
+    [activeArticle, articles, targetDiscussionArticle],
+  );
+
+  const isWaitingForLinkedArticle =
+    resolvingLinkedArticle ||
+    (Boolean(discussionArticleId) &&
+      !targetDiscussionArticle &&
+      loadingNodeIds.size > 0);
 
   const risksByNodeId = React.useMemo(() => {
     const map = new Map<string, OfficialArticleRisk[]>();
@@ -1230,38 +1252,13 @@ export function OfficialPasalView({
     [articles],
   );
 
-  const outlineArticleNumberByKey = React.useMemo(() => {
-    const map = new Map<string, { id: string; number: string }>();
-    for (const item of outline) {
-      if (item.kind !== "article") continue;
-      const number = extractArticleNumber(item.label, item.id);
-      const key = number.replace(/\s+/g, "").toUpperCase();
-      if (key && key !== "—" && !map.has(key)) {
-        map.set(key, { id: item.id, number });
-      }
-    }
-    return map;
-  }, [outline]);
-
-  const activeConnections = React.useMemo(() => {
-    if (!activeArticle) return [];
-    const base = getOfficialArticleConnections(activeArticle.number, analysisArticleItems);
-    return base.map((conn) => {
-      if (conn.relationType !== "explicit" || conn.targetNumber !== null) {
-        return conn;
-      }
-      const match = /^Pasal\s+(.+)$/i.exec(conn.targetLabel.trim());
-      if (!match) return conn;
-      const key = match[1].replace(/\s+/g, "").toUpperCase();
-      const outlineTarget = outlineArticleNumberByKey.get(key);
-      if (!outlineTarget) return conn;
-      return {
-        ...conn,
-        targetNumber: outlineTarget.number,
-        targetLabel: `Pasal ${outlineTarget.number}`,
-      };
-    });
-  }, [activeArticle, analysisArticleItems, outlineArticleNumberByKey]);
+  const activeConnections = React.useMemo(
+    () =>
+      activeArticle
+        ? getOfficialArticleConnections(activeArticle.number, analysisArticleItems)
+        : [],
+    [activeArticle, analysisArticleItems],
+  );
 
   const articleAnchorByNumber = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -1269,11 +1266,8 @@ export function OfficialPasalView({
       const key = art.number.replace(/\s+/g, "").toUpperCase();
       if (!map.has(key)) map.set(key, art.id);
     }
-    for (const [key, entry] of outlineArticleNumberByKey) {
-      if (!map.has(key)) map.set(key, entry.id);
-    }
     return map;
-  }, [articles, outlineArticleNumberByKey]);
+  }, [articles]);
 
   const unloadedRootIds = React.useMemo(
     () => collectStubNodeIds(nodes, fetchedNodeIds),
@@ -1473,29 +1467,33 @@ export function OfficialPasalView({
     return () => observer.disconnect();
   }, [activeTab, fetchRootNodes, unloadedRootIds]);
 
-  const scrollTargetIntoView = React.useCallback((targetId: string) => {
+  const scrollTargetIntoView = React.useCallback((targetId: string, instant = false) => {
     const el = window.document.getElementById(targetId);
     if (!el) return false;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reducedMotion =
+      instant ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    el.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "start" });
     return true;
   }, []);
 
   // Fulfill pending jump after stub fetch / tab switch commits
   React.useEffect(() => {
-    const targetId = pendingJumpRef.current;
-    if (!targetId || activeTab !== "isi") return;
-    const el = window.document.getElementById(targetId);
+    const pending = pendingJumpRef.current;
+    if (!pending || activeTab !== "isi") return;
+    const el = window.document.getElementById(pending.targetId);
     if (!el) return;
     pendingJumpRef.current = null;
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        scrollTargetIntoView(targetId);
+        scrollTargetIntoView(pending.targetId, pending.instant);
       });
     });
   }, [activeTab, nodes, pembukaanOpen, penutupOpen, scrollTargetIntoView]);
 
   const jumpToAnchor = React.useCallback(
-    async (rawAnchor: string, switchToIsi = true) => {
+    async (rawAnchor: string, switchToIsi = true, instant = false) => {
       if (switchToIsi && activeTab !== "isi") {
         setActiveTab("isi");
       }
@@ -1511,19 +1509,38 @@ export function OfficialPasalView({
         setPenutupOpen(true);
       }
 
+      let fetchFailed = false;
       if (resolved?.rootId) {
         const hasStub = collectStubNodeIds(nodesRef.current).includes(resolved.rootId);
         if (hasStub) {
-          pendingJumpRef.current = targetId;
+          setResolvingLinkedArticle(true);
+          setFailedLinkedAnchor(null);
+          pendingJumpRef.current = { targetId, instant };
           suppressScrollspyUntilRef.current = Date.now() + 15000;
-          await fetchRootNodes([resolved.rootId]);
+          const ok = await fetchRootNodes([resolved.rootId]);
           suppressScrollspyUntilRef.current = Date.now() + 1200;
+          if (!ok) {
+            fetchFailed = true;
+            setFailedLinkedAnchor({ rawAnchor, targetId, rootId: resolved.rootId });
+          } else {
+            setFailedLinkedAnchor(null);
+          }
+          setResolvingLinkedArticle(false);
+        } else {
+          setFailedLinkedAnchor(null);
         }
+      } else {
+        setFailedLinkedAnchor(null);
+      }
+
+      if (fetchFailed) {
+        pendingJumpRef.current = null;
+        return;
       }
 
       setActiveOutlineId(targetId);
       setActiveArticleId(targetId);
-      pendingJumpRef.current = targetId;
+      pendingJumpRef.current = { targetId, instant };
 
       const nextHash = `#${targetId}`;
       if (typeof window !== "undefined" && window.location.hash.toLowerCase() !== nextHash.toLowerCase()) {
@@ -1536,7 +1553,7 @@ export function OfficialPasalView({
 
       window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => {
-          if (scrollTargetIntoView(targetId)) {
+          if (scrollTargetIntoView(targetId, instant)) {
             pendingJumpRef.current = null;
           }
         });
@@ -1547,6 +1564,11 @@ export function OfficialPasalView({
 
   const jumpToAnchorRef = React.useRef(jumpToAnchor);
   jumpToAnchorRef.current = jumpToAnchor;
+
+  const retryLinkedAnchor = React.useCallback(async () => {
+    if (!failedLinkedAnchor) return;
+    await jumpToAnchorRef.current(failedLinkedAnchor.rawAnchor, false, true);
+  }, [failedLinkedAnchor]);
 
   const jumpToArticleNumber = React.useCallback(
     (articleNumber: string) => {
@@ -1559,19 +1581,35 @@ export function OfficialPasalView({
 
   // Sync initial URL hash (#pasal-N) on mount & bind initial draft target
   React.useEffect(() => {
-    const rawHash = window.location.hash;
-    if (rawHash) {
-      const resolved = resolveAnchorTarget(rawHash, outline, nodesRef.current);
-      const targetId = resolved?.targetId ?? rawHash.replace(/^#/, "");
-      setDraftTargetId(targetId);
-      setDiscussionArticleId(targetId);
-      void jumpToAnchorRef.current(rawHash, false);
-    } else {
-      const initialArticles = extractArticlesFromNodes(nodesRef.current);
-      const firstId = initialArticles[0]?.id ?? null;
-      setDraftTargetId(firstId);
-      setDiscussionArticleId(firstId);
+    async function syncInitialLocation() {
+      const rawHash = window.location.hash;
+      const isSmallViewport =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        !window.matchMedia("(min-width: 1024px)").matches;
+
+      if (rawHash) {
+        const resolved = resolveAnchorTarget(rawHash, outline, nodesRef.current);
+        const targetId = resolved?.targetId ?? rawHash.replace(/^#/, "");
+        setDraftTargetId(targetId);
+        setDiscussionArticleId(targetId);
+        setActiveArticleId(targetId);
+        setActiveOutlineId(targetId);
+        await jumpToAnchorRef.current(rawHash, false, true);
+      } else {
+        const initialArticles = extractArticlesFromNodes(nodesRef.current);
+        const firstId = initialArticles[0]?.id ?? null;
+        setDraftTargetId(firstId);
+        setDiscussionArticleId(firstId);
+      }
+      setResolvingLinkedArticle(false);
+
+      if (initialTab === "dampak" && isSmallViewport) {
+        setMobileAnalysisOpen(true);
+      }
     }
+
+    void syncInitialLocation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -2014,6 +2052,8 @@ export function OfficialPasalView({
     setPendingDiscussionSwitchId(null);
     setActiveInitialDraft(undefined);
     setHasActiveDiscussionDraft(false);
+    setFailedLinkedAnchor(null);
+    setResolvingLinkedArticle(false);
     setDiscussionArticleId(nextId);
     setActiveArticleId(nextId);
     setActiveOutlineId(nextId);
@@ -2030,9 +2070,12 @@ export function OfficialPasalView({
     setDiscussionMounted(true);
     if (!hasActiveDiscussionDraft && activeArticleId) {
       setDiscussionArticleId(activeArticleId);
+      if (failedLinkedAnchor && failedLinkedAnchor.targetId !== activeArticleId) {
+        setFailedLinkedAnchor(null);
+      }
     }
     setActiveTab("diskusi");
-  }, [activeArticleId, hasActiveDiscussionDraft]);
+  }, [activeArticleId, failedLinkedAnchor, hasActiveDiscussionDraft]);
 
   const handleToggleNotification = React.useCallback(() => {
     if (!activeUserId) {
@@ -3491,7 +3534,30 @@ export function OfficialPasalView({
             aria-label="Diskusi publik pasal"
             hidden={activeTab !== "diskusi"}
           >
-            {discussionArticle && discussionArticleRef ? (() => {
+            {isWaitingForLinkedArticle ? (
+              <div className={styles.summaryCard}>
+                <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
+                <div className={styles.personaStatusBox} role="status">
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <span>Memuat pasal tertaut untuk membuka diskusi...</span>
+                </div>
+              </div>
+            ) : failedLinkedAnchor ? (
+              <div className={styles.summaryCard}>
+                <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
+                <div className={styles.personaStatusBox} role="alert">
+                  <span>Gagal memuat pasal tertaut untuk membuka diskusi.</span>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => void retryLinkedAnchor()}
+                  >
+                    <RotateCw size={12} aria-hidden="true" />
+                    <span>Coba lagi</span>
+                  </button>
+                </div>
+              </div>
+            ) : discussionArticle && discussionArticleRef ? (() => {
               const pendingDiscussionArticle = pendingDiscussionSwitchId
                 ? articles.find((a) => a.id === pendingDiscussionSwitchId) ?? null
                 : null;
@@ -3750,7 +3816,13 @@ export function OfficialPasalView({
               <div>
                 <span className={styles.cardHeading}>ANALISIS &amp; DISKUSI</span>
                 <p className={styles.treeSubtitle}>
-                  {activeArticle ? `Pasal ${activeArticle.number}` : shortCode}
+                  {isWaitingForLinkedArticle
+                    ? "Memuat pasal tertaut..."
+                    : failedLinkedAnchor
+                      ? shortCode
+                      : activeArticle
+                        ? `Pasal ${activeArticle.number}`
+                        : shortCode}
                 </p>
               </div>
               <button
@@ -3765,34 +3837,55 @@ export function OfficialPasalView({
             </div>
 
             <div className={styles.mobileSheetBody}>
-              <div className={styles.mobileShortcutRow}>
-                <button
-                  type="button"
-                  className={styles.actionBtnPrimary}
-                  onClick={() => {
-                    setMobileAnalysisOpen(false);
-                    openDiscussionTab();
-                  }}
-                >
-                  <MessageSquare size={14} aria-hidden="true" />
-                  <span>Diskusi</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.actionBtn}
-                  onClick={() => {
-                    setMobileAnalysisOpen(false);
-                    setActiveTab("terkait");
-                  }}
-                >
-                  <GitCompare size={14} aria-hidden="true" />
-                  <span>Peraturan Terkait</span>
-                </button>
-              </div>
+              {isWaitingForLinkedArticle ? (
+                <div className={styles.personaStatusBox} role="status">
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <span>Memuat pasal tertaut untuk membuka diskusi...</span>
+                </div>
+              ) : failedLinkedAnchor ? (
+                <div className={styles.personaStatusBox} role="alert">
+                  <span>Gagal memuat pasal tertaut untuk membuka diskusi.</span>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => void retryLinkedAnchor()}
+                  >
+                    <RotateCw size={12} aria-hidden="true" />
+                    <span>Coba lagi</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={styles.mobileShortcutRow}>
+                    <button
+                      type="button"
+                      className={styles.actionBtnPrimary}
+                      onClick={() => {
+                        setMobileAnalysisOpen(false);
+                        openDiscussionTab();
+                      }}
+                    >
+                      <MessageSquare size={14} aria-hidden="true" />
+                      <span>Diskusi</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => {
+                        setMobileAnalysisOpen(false);
+                        setActiveTab("terkait");
+                      }}
+                    >
+                      <GitCompare size={14} aria-hidden="true" />
+                      <span>Peraturan Terkait</span>
+                    </button>
+                  </div>
 
-              {renderImpactCard()}
-              {renderRiskCard()}
-              {renderExportCard()}
+                  {renderImpactCard()}
+                  {renderRiskCard()}
+                  {renderExportCard()}
+                </>
+              )}
             </div>
           </div>
         </div>
