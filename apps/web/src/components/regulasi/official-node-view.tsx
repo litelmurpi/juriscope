@@ -15,6 +15,7 @@ import type { OfficialNode } from "@/lib/official-document/types";
 import type { OfficialArticleRisk } from "@/lib/official-analysis";
 import {
   extractArticleNumber,
+  findInlinePasalRefs,
   groupArticleLines,
   groupAttachmentLines,
   isStubRootNode,
@@ -43,46 +44,37 @@ interface OfficialNodeViewProps {
   failedNodeIds?: Set<string>;
 }
 
-const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Z])?)\b/g;
-
 function renderLineWithInlineRefs(
   text: string,
   ownNumber: string | null,
   articleAnchorByNumber: Map<string, string>,
   onJumpToAnchor: (anchorId: string) => void,
 ): ReactNode {
-  if (!articleAnchorByNumber.size) return text;
+  const segments = findInlinePasalRefs(text, ownNumber, articleAnchorByNumber);
+  if (segments.length === 0) return text;
   const parts: ReactNode[] = [];
   let lastIndex = 0;
 
-  for (const match of text.matchAll(INLINE_PASAL_RE)) {
-    const idx = match.index ?? 0;
-    const rawNum = match[1].replace(/\s+/g, "").toUpperCase();
-    const targetId = articleAnchorByNumber.get(rawNum);
-    if (!targetId || (ownNumber && rawNum === ownNumber.toUpperCase())) {
-      continue;
-    }
-
-    if (idx > lastIndex) {
-      parts.push(text.slice(lastIndex, idx));
+  for (const seg of segments) {
+    if (seg.start > lastIndex) {
+      parts.push(text.slice(lastIndex, seg.start));
     }
     parts.push(
       <a
-        key={`${idx}-${rawNum}`}
-        href={`#${targetId}`}
+        key={`${seg.start}-${seg.normalizedNumber}`}
+        href={`#${seg.targetId}`}
         onClick={(event) => {
           event.preventDefault();
-          onJumpToAnchor(targetId);
+          onJumpToAnchor(seg.targetId);
         }}
         className={styles.inlineRefLink}
       >
-        {match[0]}
+        {seg.rawText}
       </a>,
     );
-    lastIndex = idx + match[0].length;
+    lastIndex = seg.end;
   }
 
-  if (lastIndex === 0) return text;
   if (lastIndex < text.length) parts.push(text.slice(lastIndex));
   return parts;
 }

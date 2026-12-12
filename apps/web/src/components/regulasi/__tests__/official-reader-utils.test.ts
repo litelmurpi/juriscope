@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  findInlinePasalRefs,
   hasInternalPasalMention,
   INLINE_PASAL_RE,
   isExternalPasalMatch,
@@ -56,5 +57,41 @@ describe("official-reader-utils self-reference detection", () => {
     expect(matches).toHaveLength(2);
     expect(isExternalPasalMatch(text, (matches[0].index ?? 0) + matches[0][0].length)).toBe(false);
     expect(isExternalPasalMatch(text, (matches[1].index ?? 0) + matches[1][0].length)).toBe(true);
+  });
+
+  it("supports lowercase article letter suffixes such as Pasal 27a for internal and inline refs", () => {
+    const internalText = "Ketentuan sebagaimana dimaksud dalam Pasal 27a Peraturan ini.";
+    const externalText = "Setiap orang dilarang melanggar Pasal 27a UU 11/2008.";
+    const inlineText =
+      "Merujuk pada Pasal 27a, pasal 28 b Peraturan ini, Pasal 1, serta Pasal 27c UU 1/2024.";
+
+    const match = Array.from(internalText.matchAll(new RegExp(INLINE_PASAL_RE.source, INLINE_PASAL_RE.flags)))[0];
+    expect(match?.[1]).toBe("27a");
+    expect(hasInternalPasalMention(internalText, "27A")).toBe(true);
+    expect(hasInternalPasalMention(externalText, "27A")).toBe(false);
+
+    const anchorMap = new Map([
+      ["1", "pasal-1"],
+      ["27A", "pasal-27a"],
+      ["27C", "pasal-27c"],
+      ["28B", "pasal-28b"],
+    ]);
+    const segments = findInlinePasalRefs(inlineText, "1", anchorMap);
+    expect(segments).toEqual([
+      {
+        start: inlineText.indexOf("Pasal 27a"),
+        end: inlineText.indexOf("Pasal 27a") + "Pasal 27a".length,
+        rawText: "Pasal 27a",
+        normalizedNumber: "27A",
+        targetId: "pasal-27a",
+      },
+      {
+        start: inlineText.indexOf("pasal 28 b"),
+        end: inlineText.indexOf("pasal 28 b") + "pasal 28 b".length,
+        rawText: "pasal 28 b",
+        normalizedNumber: "28B",
+        targetId: "pasal-28b",
+      },
+    ]);
   });
 });

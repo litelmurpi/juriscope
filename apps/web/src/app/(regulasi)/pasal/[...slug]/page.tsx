@@ -8,6 +8,7 @@ import { JuriscopePageFrame } from "@/components/juriscope-landing";
 import { getDb } from "@/db";
 import { collectionItems } from "@/db/schema";
 import { getOfficialDocument } from "@/lib/official-document";
+import { readCachedDocument } from "@/lib/official-document/cache";
 import { buildInitialReaderDocument } from "@/lib/official-document/initial-document";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import { findPreviewBySlug } from "@/lib/regulation-preview-data";
@@ -240,11 +241,21 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
   const frbrPath = regulationPath(slug.join("/"));
   if (!frbrPath) notFound();
 
+  const cachedDoc = await readCachedDocument(frbrPath.toLowerCase());
+  let skeletonWork: OfficialWorkMetadata | null = null;
+  if (!cachedDoc || cachedDoc.state !== "ready") {
+    const regResult = await getRegulation(frbrPath);
+    if (regResult.state === "not-found") notFound();
+    if (regResult.state === "ready") {
+      skeletonWork = regResult.work;
+    }
+  }
+
   void getOfficialDocument(frbrPath);
 
   return (
     <JuriscopePageFrame currentPage="/jelajah">
-      <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={null} />}>
+      <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={skeletonWork} />}>
         <OfficialPasalLoader
           frbrPath={frbrPath}
           initialMode={initialMode}

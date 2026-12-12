@@ -1075,7 +1075,8 @@
   color: var(--ink-primary);
 }
 
-.shell .jdihBtn {
+.shell .jdihBtn,
+.shell .relationGraphBtn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1091,7 +1092,12 @@
   transition: background-color 0.18s var(--ease), border-color 0.18s var(--ease);
 }
 
-.shell .jdihBtn:hover {
+.shell .relationGraphBtn {
+  margin-top: 12px;
+}
+
+.shell .jdihBtn:hover,
+.shell .relationGraphBtn:hover {
   background: var(--bg-soft);
   border-color: var(--line-strong);
 }

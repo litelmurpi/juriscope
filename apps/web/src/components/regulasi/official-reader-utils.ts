@@ -464,7 +464,15 @@ export function deriveTitleFromDocument(doc: OfficialDocument): string {
   return lines.slice(0, 4).join(" ");
 }
 
-export const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Z])?)\b/g;
+export const INLINE_PASAL_RE = /\bPasal\s+(\d{1,4}(?:\s*[A-Za-z])?)\b/gi;
+
+export interface InlinePasalRefSegment {
+  start: number;
+  end: number;
+  rawText: string;
+  normalizedNumber: string;
+  targetId: string;
+}
 
 const EXTERNAL_PASAL_LOCATOR =
   "(?:ayat\\s*\\(\\d+[a-z]?\\)|huruf\\s+[a-z0-9]+|angka\\s+\\d+|\\(\\d+[a-z]?\\))";
@@ -497,13 +505,52 @@ export function isExternalPasalMatch(text: string, matchEndIndex: number): boole
  * yang bukan rujukan ke peraturan eksternal.
  */
 export function hasInternalPasalMention(text: string, targetNumUpper: string): boolean {
-  for (const match of text.matchAll(INLINE_PASAL_RE)) {
+  const normalizedTarget = targetNumUpper.replace(/\s+/g, "").toUpperCase();
+  const regex = new RegExp(INLINE_PASAL_RE.source, INLINE_PASAL_RE.flags);
+  for (const match of text.matchAll(regex)) {
     const num = match[1].replace(/\s+/g, "").toUpperCase();
-    if (num !== targetNumUpper) continue;
+    if (num !== normalizedTarget) continue;
     const endIdx = (match.index ?? 0) + match[0].length;
     if (!isExternalPasalMatch(text, endIdx)) {
       return true;
     }
   }
   return false;
+}
+
+/**
+ * Menemukan segmen tautan rujukan pasal internal yang valid di dalam teks pasal.
+ */
+export function findInlinePasalRefs(
+  text: string,
+  ownNumber: string | null,
+  articleAnchorByNumber: ReadonlyMap<string, string>,
+): InlinePasalRefSegment[] {
+  if (!articleAnchorByNumber.size) return [];
+  const ownUpper = ownNumber ? ownNumber.replace(/\s+/g, "").toUpperCase() : null;
+  const segments: InlinePasalRefSegment[] = [];
+  const regex = new RegExp(INLINE_PASAL_RE.source, INLINE_PASAL_RE.flags);
+
+  for (const match of text.matchAll(regex)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const normalizedNumber = match[1].replace(/\s+/g, "").toUpperCase();
+    const targetId = articleAnchorByNumber.get(normalizedNumber);
+    if (
+      !targetId ||
+      (ownUpper && normalizedNumber === ownUpper) ||
+      isExternalPasalMatch(text, end)
+    ) {
+      continue;
+    }
+    segments.push({
+      start,
+      end,
+      rawText: match[0],
+      normalizedNumber,
+      targetId,
+    });
+  }
+
+  return segments;
 }

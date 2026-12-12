@@ -55,11 +55,10 @@ import {
   deriveTitleFromDocument,
   extractArticleNumber,
   extractArticlesFromNodes,
+  findInlinePasalRefs,
   groupArticleLines,
   groupAttachmentLines,
   hasInternalPasalMention,
-  INLINE_PASAL_RE,
-  isExternalPasalMatch,
   isStubRootNode,
   mergeFetchedNodes,
   mergeWrappedOfficialLines,
@@ -277,43 +276,31 @@ function renderInlinePasalRefs(
   articleAnchorByNumber: Map<string, string>,
   onJumpToAnchor: (id: string) => void,
 ): React.ReactNode {
-  if (!articleAnchorByNumber.size) return text;
+  const segments = findInlinePasalRefs(text, ownNumber, articleAnchorByNumber);
+  if (segments.length === 0) return text;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
 
-  for (const match of text.matchAll(INLINE_PASAL_RE)) {
-    const idx = match.index ?? 0;
-    const endIdx = idx + match[0].length;
-    const rawNum = match[1].replace(/\s+/g, "").toUpperCase();
-    const targetId = articleAnchorByNumber.get(rawNum);
-    if (
-      !targetId ||
-      (ownNumber && rawNum === ownNumber.toUpperCase()) ||
-      isExternalPasalMatch(text, endIdx)
-    ) {
-      continue;
-    }
-
-    if (idx > lastIndex) {
-      parts.push(text.slice(lastIndex, idx));
+  for (const seg of segments) {
+    if (seg.start > lastIndex) {
+      parts.push(text.slice(lastIndex, seg.start));
     }
     parts.push(
       <a
-        key={`${idx}-${rawNum}`}
-        href={`#${targetId}`}
+        key={`${seg.start}-${seg.normalizedNumber}`}
+        href={`#${seg.targetId}`}
         className={styles.officialInlineRef}
         onClick={(event) => {
           event.preventDefault();
-          onJumpToAnchor(targetId);
+          onJumpToAnchor(seg.targetId);
         }}
       >
-        {match[0]}
+        {seg.rawText}
       </a>,
     );
-    lastIndex = idx + match[0].length;
+    lastIndex = seg.end;
   }
 
-  if (lastIndex === 0) return text;
   if (lastIndex < text.length) parts.push(text.slice(lastIndex));
   return parts;
 }
@@ -1232,6 +1219,9 @@ export function OfficialPasalView({
   const [discussionArticleId, setDiscussionArticleId] = React.useState<string | null>(
     () => articles[0]?.id ?? null,
   );
+  const [graphArticleId, setGraphArticleId] = React.useState<string | null>(
+    () => articles[0]?.id ?? null,
+  );
   const [activeOutlineId, setActiveOutlineId] = React.useState<string | null>(
     () => articles[0]?.id ?? outline[0]?.id ?? null,
   );
@@ -1248,6 +1238,12 @@ export function OfficialPasalView({
       setDiscussionArticleId(articles[0].id);
     }
   }, [articles, discussionArticleId]);
+
+  React.useEffect(() => {
+    if (!graphArticleId && articles.length > 0) {
+      setGraphArticleId(articles[0].id);
+    }
+  }, [articles, graphArticleId]);
 
   const activeArticle: FlattenedOfficialArticle | null = React.useMemo(
     () =>
@@ -1274,6 +1270,21 @@ export function OfficialPasalView({
   );
 
   const isActiveArticleMissing = Boolean(activeArticleId && !activeArticle);
+  const targetGraphArticle: FlattenedOfficialArticle | null = React.useMemo(
+    () =>
+      graphArticleId
+        ? articles.find((a) => a.id === graphArticleId) ?? null
+        : null,
+    [articles, graphArticleId],
+  );
+
+  const graphArticle: FlattenedOfficialArticle | null = React.useMemo(
+    () =>
+      targetGraphArticle ??
+      activeArticle ??
+      (isActiveArticleMissing ? null : articles[0] ?? null),
+    [activeArticle, articles, isActiveArticleMissing, targetGraphArticle],
+  );
   const activeTargetResolution = React.useMemo(
     () =>
       isActiveArticleMissing && activeArticleId
@@ -1313,8 +1324,7 @@ export function OfficialPasalView({
     return extracted !== "—" ? extracted : null;
   }, [activeArticle, activeArticleId, outline]);
 
-  const isDiscussionTargetMissing =
-    Boolean(discussionArticleId) && !targetDiscussionArticle;
+  const isDiscussionTargetMissing = !discussionArticle && Boolean(discussionArticleId);
   const discussionTargetResolution = React.useMemo(
     () =>
       isDiscussionTargetMissing && discussionArticleId
@@ -1328,12 +1338,14 @@ export function OfficialPasalView({
       : discussionTargetResolution?.rootId ?? null;
   const isWaitingForDiscussionArticle =
     activeTab === "diskusi" &&
+    !discussionArticle &&
     (resolvingLinkedArticle ||
       (isDiscussionTargetMissing &&
         (loadingNodeIds.size > 0 ||
           Boolean(discussionTargetRootId && loadingNodeIds.has(discussionTargetRootId)))));
   const failedDiscussionAnchor =
     activeTab === "diskusi" &&
+    !discussionArticle &&
     isDiscussionTargetMissing &&
     !isWaitingForDiscussionArticle &&
     ((failedLinkedAnchor && failedLinkedAnchor.targetId === discussionArticleId) ||
@@ -1413,35 +1425,51 @@ export function OfficialPasalView({
     return map;
   }, [outlineNumberMap]);
 
-  const activeConnections = React.useMemo(() => {
-    if (!activeArticle) return [];
-    const raw = getOfficialArticleConnections(activeArticle.number, analysisArticleItems);
-    return raw.map((conn) => {
-      if (conn.relationType !== "explicit") return conn;
-      const numKey = conn.key.replace(/^explicit-/i, "").trim().toUpperCase();
-      const hasInternal = hasInternalPasalMention(activeArticle.text, numKey);
-      if (conn.targetNumber === null) {
-        if (hasInternal) {
-          const outlineTarget = outlineNumberMap.get(numKey);
-          if (outlineTarget) {
-            return {
-              ...conn,
-              targetNumber: outlineTarget.number,
-              targetLabel: `Pasal ${outlineTarget.number}`,
-            };
+  const computeArticleConnections = React.useCallback(
+    (article: FlattenedOfficialArticle | null) => {
+      if (!article) return [];
+      const raw = getOfficialArticleConnections(article.number, analysisArticleItems);
+      return raw.map((conn) => {
+        if (conn.relationType !== "explicit") return conn;
+        const numKey = conn.key.replace(/^explicit-/i, "").trim().toUpperCase();
+        const hasInternal = hasInternalPasalMention(article.text, numKey);
+        if (conn.targetNumber === null) {
+          if (hasInternal) {
+            const outlineTarget = outlineNumberMap.get(numKey);
+            if (outlineTarget) {
+              return {
+                ...conn,
+                targetNumber: outlineTarget.number,
+                targetLabel: `Pasal ${outlineTarget.number}`,
+              };
+            }
           }
+          return conn;
+        }
+        if (!hasInternal) {
+          return {
+            ...conn,
+            targetNumber: null,
+          };
         }
         return conn;
-      }
-      if (!hasInternal) {
-        return {
-          ...conn,
-          targetNumber: null,
-        };
-      }
-      return conn;
-    });
-  }, [activeArticle, analysisArticleItems, outlineNumberMap]);
+      });
+    },
+    [analysisArticleItems, outlineNumberMap],
+  );
+
+  const activeConnections = React.useMemo(
+    () => computeArticleConnections(activeArticle),
+    [activeArticle, computeArticleConnections],
+  );
+
+  const graphConnections = React.useMemo(
+    () =>
+      graphArticle && activeArticle && graphArticle.id === activeArticle.id
+        ? activeConnections
+        : computeArticleConnections(graphArticle),
+    [activeArticle, activeConnections, computeArticleConnections, graphArticle],
+  );
 
   const articleAnchorByNumber = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -1858,11 +1886,13 @@ export function OfficialPasalView({
         if (isTargetArticle) {
           setDraftTargetId(targetId);
           setDiscussionArticleId(targetId);
+          setGraphArticleId(targetId);
           setActiveArticleId(targetId);
         } else {
           const firstId = articlesRef.current[0]?.id ?? null;
           setDraftTargetId(firstId);
           setDiscussionArticleId(firstId);
+          setGraphArticleId(firstId);
         }
         setActiveOutlineId(targetId);
         await jumpToAnchorRef.current(rawHash, false, true);
@@ -1871,6 +1901,7 @@ export function OfficialPasalView({
         const firstId = initialArticles[0]?.id ?? null;
         setDraftTargetId(firstId);
         setDiscussionArticleId(firstId);
+        setGraphArticleId(firstId);
       }
       setResolvingLinkedArticle(false);
 
@@ -2317,7 +2348,8 @@ export function OfficialPasalView({
   const handleCopyLink = React.useCallback(
     async (nodeId: string): Promise<boolean> => {
       if (typeof window === "undefined") return false;
-      const nextUrl = `${window.location.pathname}${window.location.search}#${nodeId}`;
+      const modeQuery = pageMode === "baca" ? "?mode=baca" : "";
+      const nextUrl = `/pasal/${frbrPath}${modeQuery}#${nodeId}`;
       const fullUrl = `${window.location.origin}${nextUrl}`;
       window.history.replaceState(null, "", nextUrl);
       setActiveOutlineId(nodeId);
@@ -2326,7 +2358,7 @@ export function OfficialPasalView({
         "Gagal menyalin otomatis. Salin tautan secara manual.",
       );
     },
-    [writeClipboardText],
+    [frbrPath, pageMode, writeClipboardText],
   );
 
   const handleCopyText = React.useCallback(
@@ -2371,6 +2403,26 @@ export function OfficialPasalView({
     }
     setActiveTab("diskusi");
   }, [activeArticleId, failedLinkedAnchor, hasActiveDiscussionDraft]);
+
+  const openRelatedTab = React.useCallback(
+    (scrollToTop = false) => {
+      if (activeArticle) {
+        setGraphArticleId(activeArticle.id);
+      } else if (activeArticleId) {
+        setGraphArticleId(activeArticleId);
+      }
+      setActiveTab("terkait");
+      if (scrollToTop && typeof window !== "undefined") {
+        window.requestAnimationFrame(() => {
+          const reducedMotion =
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          window.scrollTo({ top: 0, behavior: reducedMotion ? "instant" : "smooth" });
+        });
+      }
+    },
+    [activeArticle, activeArticleId],
+  );
 
   const handleToggleNotification = React.useCallback(() => {
     if (!activeUserId) {
@@ -3012,6 +3064,79 @@ export function OfficialPasalView({
       </section>
     ) : null;
 
+  const renderRelationsCard = (closeMobileSheet?: () => void) => (
+    <div className={styles.sideCard}>
+      <h3 className={styles.cardHeading}>
+        RELASI PERATURAN
+        {activeArticle
+          ? ` · PASAL ${activeArticle.number}`
+          : isActiveArticleMissing
+            ? ` · ${pendingPasalLabel.toUpperCase()}`
+            : ""}
+      </h3>
+      {!activeArticle && isActiveArticleMissing ? (
+        renderPendingArticleStatus()
+      ) : (
+        <>
+          {activeConnections.length === 0 ? (
+            <p className={styles.riskEmpty}>
+              Belum ada rujukan pasal atau kemiripan topik yang terdeteksi untuk pasal ini.
+            </p>
+          ) : (
+            <div className={styles.relationStack}>
+              {activeConnections.map((conn) =>
+                conn.targetNumber ? (
+                  <button
+                    key={conn.key}
+                    type="button"
+                    className={styles.relationBtn}
+                    onClick={() => {
+                      closeMobileSheet?.();
+                      jumpToArticleNumber(conn.targetNumber!);
+                    }}
+                  >
+                    <span className={styles.relationKind}>
+                      {conn.relationType === "explicit"
+                        ? "Rujukan eksplisit"
+                        : "Kemiripan topik"}
+                    </span>
+                    <strong className={styles.relationCode}>{conn.targetLabel}</strong>
+                    <p className={styles.relationDesc}>
+                      {conn.relationType === "explicit"
+                        ? "Dirujuk langsung di dalam teks pasal aktif."
+                        : `Kemiripan kata kunci topik (${Math.round((conn.score ?? 0) * 100)}%).`}
+                    </p>
+                  </button>
+                ) : (
+                  <div key={conn.key} className={styles.relationItem}>
+                    <span className={styles.relationKind}>Rujukan eksternal</span>
+                    <strong className={styles.relationCode}>{conn.targetLabel}</strong>
+                    <p className={styles.relationDesc}>
+                      Merujuk ketentuan pada pasal/peraturan di luar bagian termuat.
+                    </p>
+                  </div>
+                ),
+              )}
+            </div>
+          )}
+          {activeArticle ? (
+            <button
+              type="button"
+              className={styles.relationGraphBtn}
+              onClick={() => {
+                closeMobileSheet?.();
+                openRelatedTab(true);
+              }}
+            >
+              <GitCompare size={13} aria-hidden="true" />
+              <span>Buka Peta Graf</span>
+            </button>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div className={styles.shell}>
       {metadataPromise ? (
@@ -3238,9 +3363,10 @@ export function OfficialPasalView({
             role="tab"
             aria-selected={activeTab === "terkait"}
             className={`${styles.tabBtn} ${activeTab === "terkait" ? styles.tabBtnActive : ""}`}
-            onClick={() => setActiveTab("terkait")}
+            onClick={() => openRelatedTab(false)}
           >
-            Peraturan Terkait ({activeConnections.length})
+            Peraturan Terkait (
+            {(activeTab === "terkait" ? graphConnections : activeConnections).length})
           </button>
           <button
             type="button"
@@ -3656,56 +3782,7 @@ export function OfficialPasalView({
                 ) : null}
               </div>
 
-              <div className={styles.sideCard}>
-                <h3 className={styles.cardHeading}>
-                  RELASI PERATURAN
-                  {activeArticle
-                    ? ` · PASAL ${activeArticle.number}`
-                    : isActiveArticleMissing
-                      ? ` · ${pendingPasalLabel.toUpperCase()}`
-                      : ""}
-                </h3>
-                {!activeArticle && isActiveArticleMissing ? (
-                  renderPendingArticleStatus()
-                ) : activeConnections.length === 0 ? (
-                  <p className={styles.riskEmpty}>
-                    Belum ada rujukan pasal atau kemiripan topik yang terdeteksi untuk pasal ini.
-                  </p>
-                ) : (
-                  <div className={styles.relationStack}>
-                    {activeConnections.map((conn) =>
-                      conn.targetNumber ? (
-                        <button
-                          key={conn.key}
-                          type="button"
-                          className={styles.relationBtn}
-                          onClick={() => jumpToArticleNumber(conn.targetNumber!)}
-                        >
-                          <span className={styles.relationKind}>
-                            {conn.relationType === "explicit"
-                              ? "Rujukan eksplisit"
-                              : "Kemiripan topik"}
-                          </span>
-                          <strong className={styles.relationCode}>{conn.targetLabel}</strong>
-                          <p className={styles.relationDesc}>
-                            {conn.relationType === "explicit"
-                              ? "Dirujuk langsung di dalam teks pasal aktif."
-                              : `Kemiripan kata kunci topik (${Math.round((conn.score ?? 0) * 100)}%).`}
-                          </p>
-                        </button>
-                      ) : (
-                        <div key={conn.key} className={styles.relationItem}>
-                          <span className={styles.relationKind}>Rujukan eksternal</span>
-                          <strong className={styles.relationCode}>{conn.targetLabel}</strong>
-                          <p className={styles.relationDesc}>
-                            Merujuk ketentuan pada pasal/peraturan di luar bagian termuat.
-                          </p>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                )}
-              </div>
+              {renderRelationsCard()}
             </aside>
           </div>
         )}
@@ -3845,7 +3922,7 @@ export function OfficialPasalView({
         {/* Tab Panel: Peraturan Terkait */}
         {activeTab === "terkait" && (
           <section className={styles.altPanel} aria-label="Daftar peraturan dan pasal terkait">
-            {!activeArticle && isActiveArticleMissing ? (
+            {!graphArticle && isActiveArticleMissing ? (
               <div className={styles.summaryCard}>
                 <span className={styles.cardHeading}>
                   PERATURAN &amp; PASAL TERKAIT · {pendingPasalLabel.toUpperCase()}
@@ -3854,11 +3931,41 @@ export function OfficialPasalView({
               </div>
             ) : (
               <>
-                {activeArticle ? (
+                {graphArticle ? (
                   <div className={`ws-embedded ${styles.summaryCard}`}>
+                    <div className={styles.discussionArticleBar}>
+                      <div>
+                        <span className={styles.cardHeading}>PETA KETERKAITAN PASAL</span>
+                        <p className={styles.discussionArticleSubtitle}>
+                          {shortCode} · Pasal {graphArticle.number}
+                        </p>
+                      </div>
+                      {articles.length > 1 ? (
+                        <div className={styles.discussionPickerWrap}>
+                          <label
+                            htmlFor="official-graph-article-select"
+                            className={styles.discussionPickerLabel}
+                          >
+                            Pilih pasal:
+                          </label>
+                          <select
+                            id="official-graph-article-select"
+                            value={graphArticle.id}
+                            onChange={(event) => setGraphArticleId(event.target.value)}
+                            className={styles.discussionSelect}
+                          >
+                            {articles.map((art) => (
+                              <option key={art.id} value={art.id}>
+                                Pasal {art.number} (Hlm. {art.page})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : null}
+                    </div>
                     <CitationGraphPanel
-                      activeNumber={activeArticle.number}
-                      connections={activeConnections}
+                      activeNumber={graphArticle.number}
+                      connections={graphConnections}
                       onSelectArticle={(num) => {
                         setActiveTab("isi");
                         jumpToArticleNumber(num);
@@ -3867,17 +3974,17 @@ export function OfficialPasalView({
                   </div>
                 ) : null}
 
-                {activeConnections.length === 0 ? (
+                {graphConnections.length === 0 ? (
                   <div className={styles.summaryCard}>
                     <span className={styles.cardHeading}>PERATURAN &amp; PASAL TERKAIT</span>
                     <p className={styles.personaBody}>
-                      Belum ada rujukan pasal eksplisit maupun topik serupa yang terdeteksi untuk pasal
-                      aktif.
+                      Belum ada rujukan pasal eksplisit maupun topik serupa yang terdeteksi untuk{" "}
+                      {graphArticle ? `Pasal ${graphArticle.number}` : "pasal aktif"}.
                     </p>
                   </div>
                 ) : (
                   <div className={styles.personaGrid}>
-                    {activeConnections.map((conn) => (
+                    {graphConnections.map((conn) => (
                       <div key={conn.key} className={styles.personaCard}>
                         <span className={styles.relationKind}>
                           {conn.relationType === "explicit"
@@ -4275,7 +4382,7 @@ export function OfficialPasalView({
                       className={styles.actionBtn}
                       onClick={() => {
                         setMobileAnalysisOpen(false);
-                        setActiveTab("terkait");
+                        openRelatedTab(true);
                       }}
                     >
                       <GitCompare size={14} aria-hidden="true" />
@@ -4286,6 +4393,7 @@ export function OfficialPasalView({
                   {renderImpactCard()}
                   {renderRiskCard()}
                   {renderExportCard()}
+                  {renderRelationsCard(() => setMobileAnalysisOpen(false))}
                 </>
               )}
             </div>
