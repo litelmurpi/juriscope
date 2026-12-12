@@ -13,14 +13,19 @@ import {
   Bookmark,
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   ExternalLink,
   FileText,
   GitCompare,
+  Link2,
+  List,
   Loader2,
   LogIn,
+  MessageSquare,
   Minus,
   Pencil,
   Plus,
@@ -31,6 +36,9 @@ import {
   X,
 } from "lucide-react";
 import type { z } from "zod";
+import { FactCardPngButton, RdpuPdfButton } from "@/components/export/download-buttons";
+import { ArticleDiscussionPanel } from "@/components/regulasi/article-discussion-panel";
+import { CitationGraphPanel } from "@/components/regulasi/citation-graph-panel";
 import {
   collectStubNodeIds,
   deriveTitleFromDocument,
@@ -41,6 +49,7 @@ import {
   isStubRootNode,
   mergeFetchedNodes,
   mergeWrappedOfficialLines,
+  nodePlainText,
   resolveAnchorTarget,
   buildOutlineTree,
   type FlattenedOfficialArticle,
@@ -67,7 +76,11 @@ import type {
 } from "@/lib/official-document/types";
 import type { RegulationKindCode } from "@/lib/regulation-catalog";
 import { articleRefPattern } from "@/lib/workspace/article-reference";
-import type { aiExplainResponseSchema, personaSchema } from "@/lib/workspace/contract";
+import type {
+  aiExplainResponseSchema,
+  ChatSession,
+  personaSchema,
+} from "@/lib/workspace/contract";
 import styles from "./pasal.module.css";
 
 const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
@@ -85,11 +98,32 @@ const VALID_KINDS = new Set<RegulationKindCode>([
   "perda",
 ]);
 
-type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "pdf";
+type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi" | "pdf";
 type PageMode = "baca" | "perubahan";
 type PersonaKey = z.infer<typeof personaSchema>;
 type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
 type LoginPromptReason = "save" | "notify" | null;
+type OfficialStatusCode = "diubah" | "dicabut" | "berlaku" | "uncertain";
+
+function resolveInitialTab(initialTab?: string): TopTab {
+  if (initialTab === "diskusi") return "diskusi";
+  if (initialTab === "rujukan") return "terkait";
+  if (initialTab === "dampak") return "isi";
+  return "isi";
+}
+
+function formatOfficialStatus(
+  status?: string | null,
+  statusUncertain?: boolean,
+): { code: OfficialStatusCode; label: string } {
+  if (!statusUncertain) {
+    const normalized = status?.trim().toLowerCase();
+    if (normalized === "diubah") return { code: "diubah", label: "Diubah" };
+    if (normalized === "dicabut") return { code: "dicabut", label: "Dicabut" };
+    if (normalized === "berlaku") return { code: "berlaku", label: "Berlaku" };
+  }
+  return { code: "uncertain", label: "Belum dipastikan" };
+}
 
 export interface OfficialWorkMetadata {
   title: string;
@@ -148,35 +182,35 @@ function StatusPill({
   status?: string | null;
   statusUncertain?: boolean;
 }) {
-  if (statusUncertain || !status) {
+  const resolved = formatOfficialStatus(status, statusUncertain);
+  if (resolved.code === "uncertain") {
     return (
       <span className={`${styles.statusBadge} ${styles.statusBaru}`}>
         <Sparkles size={12} aria-hidden="true" />
-        Belum dipastikan
+        {resolved.label}
       </span>
     );
   }
-  const normalized = status.toLowerCase();
-  if (normalized === "diubah") {
+  if (resolved.code === "diubah") {
     return (
       <span className={`${styles.statusBadge} ${styles.statusDiubah}`}>
         <Pencil size={12} aria-hidden="true" />
-        Diubah
+        {resolved.label}
       </span>
     );
   }
-  if (normalized === "dicabut") {
+  if (resolved.code === "dicabut") {
     return (
       <span className={`${styles.statusBadge} ${styles.statusRancangan}`}>
         <AlertCircle size={12} aria-hidden="true" />
-        Dicabut
+        {resolved.label}
       </span>
     );
   }
   return (
     <span className={`${styles.statusBadge} ${styles.statusBerlaku}`}>
       <CheckCircle2 size={12} aria-hidden="true" />
-      Berlaku
+      {resolved.label}
     </span>
   );
 }
@@ -368,10 +402,13 @@ function OfficialPaperNode({
   risksByNodeId,
   amendmentArticleIds,
   articleAnchorByNumber,
+  startingChatNodeId,
   penutupOpen,
   showOriginalMarkers,
   onTogglePenutup,
   onJumpToAnchor,
+  onCopyLink,
+  onAskJuris,
   onLoadStub,
   loadingNodeIds,
   failedNodeIds,
@@ -383,14 +420,19 @@ function OfficialPaperNode({
   risksByNodeId: Map<string, OfficialArticleRisk[]>;
   amendmentArticleIds: Set<string>;
   articleAnchorByNumber: Map<string, string>;
+  startingChatNodeId: string | null;
   penutupOpen: boolean;
   showOriginalMarkers: boolean;
   onTogglePenutup: () => void;
   onJumpToAnchor: (id: string) => void;
+  onCopyLink: (id: string) => void;
+  onAskJuris: (articleNumber: string, nodeId: string, text: string) => void;
   onLoadStub: (id: string) => void;
   loadingNodeIds: Set<string>;
   failedNodeIds: Set<string>;
 }) {
+  const [copiedLink, setCopiedLink] = React.useState(false);
+  const [copiedText, setCopiedText] = React.useState(false);
   const isStub = isStubRootNode(node);
   const isLoading = loadingNodeIds.has(node.id);
   const isFailed = failedNodeIds.has(node.id);
@@ -406,10 +448,13 @@ function OfficialPaperNode({
         risksByNodeId={risksByNodeId}
         amendmentArticleIds={amendmentArticleIds}
         articleAnchorByNumber={articleAnchorByNumber}
+        startingChatNodeId={startingChatNodeId}
         penutupOpen={penutupOpen}
         showOriginalMarkers={showOriginalMarkers}
         onTogglePenutup={onTogglePenutup}
         onJumpToAnchor={onJumpToAnchor}
+        onCopyLink={onCopyLink}
+        onAskJuris={onAskJuris}
         onLoadStub={onLoadStub}
         loadingNodeIds={loadingNodeIds}
         failedNodeIds={failedNodeIds}
@@ -595,6 +640,7 @@ function OfficialPaperNode({
 
   if (node.kind === "article") {
     const articleNumber = extractArticleNumber(node.label, node.id);
+    const plainText = nodePlainText(node, true);
     const bodyLines =
       node.lines.length > 0 && node.label && node.lines[0].text.trim() === node.label.trim()
         ? node.lines.slice(1)
@@ -604,6 +650,8 @@ function OfficialPaperNode({
     const isAmendment = amendmentArticleIds.has(node.id);
     const isActive = activeArticleId === node.id;
     const isFlagged = pageMode === "perubahan" && (risks.length > 0 || isAmendment);
+    const isStartingChat = startingChatNodeId === node.id;
+    const articleHeading = node.label ?? `Pasal ${articleNumber}`;
     let lastArticlePage = node.pageStart;
 
     return (
@@ -616,9 +664,7 @@ function OfficialPaperNode({
         }`}
       >
         <header className={styles.officialArticleHeader}>
-          <h4 className={styles.officialArticleTitle}>
-            {node.label ?? `Pasal ${articleNumber}`}
-          </h4>
+          <h4 className={styles.officialArticleTitle}>{articleHeading}</h4>
           <div className={styles.officialArticleMeta}>
             <span className={styles.officialArticlePageTag}>Hlm. {node.pageStart}</span>
             {risks.length > 0 ? (
@@ -633,6 +679,63 @@ function OfficialPaperNode({
                 <span>Ketentuan Perubahan</span>
               </span>
             ) : null}
+          </div>
+
+          <div className={styles.officialArticleActions} role="group" aria-label={`Aksi ${articleHeading}`}>
+            <button
+              type="button"
+              className={styles.officialArticleActionBtn}
+              aria-label={`Salin tautan ${articleHeading}`}
+              onClick={() => {
+                onCopyLink(node.id);
+                setCopiedLink(true);
+                window.setTimeout(() => setCopiedLink(false), 1800);
+              }}
+            >
+              {copiedLink ? (
+                <Check size={12} aria-hidden="true" />
+              ) : (
+                <Link2 size={12} aria-hidden="true" />
+              )}
+              <span>{copiedLink ? "Tersalin" : "Salin tautan"}</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.officialArticleActionBtn}
+              aria-label={`Salin teks ${articleHeading}`}
+              onClick={async () => {
+                const payload = `${articleHeading}\n${plainText}`.trim();
+                try {
+                  await navigator.clipboard?.writeText(payload);
+                } catch {
+                  // Ignore clipboard restrictions in headless contexts.
+                }
+                setCopiedText(true);
+                window.setTimeout(() => setCopiedText(false), 1800);
+              }}
+            >
+              {copiedText ? (
+                <Check size={12} aria-hidden="true" />
+              ) : (
+                <Copy size={12} aria-hidden="true" />
+              )}
+              <span>{copiedText ? "Tersalin" : "Salin teks"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isStartingChat}
+              className={styles.officialArticleJurisBtn}
+              onClick={() => onAskJuris(articleNumber, node.id, plainText)}
+            >
+              {isStartingChat ? (
+                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <MessageSquare size={12} aria-hidden="true" />
+              )}
+              <span>{isStartingChat ? "Membuka..." : "Tanya Juris"}</span>
+            </button>
           </div>
         </header>
 
@@ -802,6 +905,12 @@ const OUTLINE_FALLBACK_LABELS: Record<string, string> = {
   attachment: "Lampiran",
 };
 
+function nodeSelfMatchesQuery(node: OutlineTreeItem, query: string): boolean {
+  if (!query) return true;
+  const selfText = [node.item.label, node.item.heading].filter(Boolean).join(" ").toLowerCase();
+  return selfText.includes(query);
+}
+
 function treeMatchesFilter(
   node: OutlineTreeItem,
   query: string,
@@ -809,10 +918,9 @@ function treeMatchesFilter(
   risksByNodeId: Map<string, OfficialArticleRisk[]>,
   amendmentIds: Set<string>,
 ): boolean {
-  const selfText = [node.item.label, node.item.heading].filter(Boolean).join(" ").toLowerCase();
   const isFlagged =
     (risksByNodeId.get(node.item.id)?.length ?? 0) > 0 || amendmentIds.has(node.item.id);
-  const selfMatch = (!query || selfText.includes(query)) && (!riskOnly || isFlagged);
+  const selfMatch = nodeSelfMatchesQuery(node, query) && (!riskOnly || isFlagged);
   if (selfMatch) return true;
   return node.children.some((child) =>
     treeMatchesFilter(child, query, riskOnly, risksByNodeId, amendmentIds),
@@ -859,6 +967,7 @@ export function OfficialPasalView({
   initialSaved = false,
   initialMode = "baca",
   initialTab,
+  initialDraft,
 }: {
   frbrPath: string;
   work: OfficialWorkMetadata | null;
@@ -868,6 +977,7 @@ export function OfficialPasalView({
   initialSaved?: boolean;
   initialMode?: PageMode;
   initialTab?: string;
+  initialDraft?: string;
 }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -887,10 +997,9 @@ export function OfficialPasalView({
   const [failedNodeIds, setFailedNodeIds] = React.useState<Set<string>>(() => new Set());
   const [loadingAll, setLoadingAll] = React.useState(false);
 
-  const [pageMode, setPageMode] = React.useState<PageMode>(initialMode);
-  const [activeTab, setActiveTab] = React.useState<TopTab>(() =>
-    initialTab === "rujukan" ? "terkait" : "isi",
-  );
+  const resolvedInitialMode: PageMode = initialTab === "dampak" ? "perubahan" : initialMode;
+  const [pageMode, setPageMode] = React.useState<PageMode>(resolvedInitialMode);
+  const [activeTab, setActiveTab] = React.useState<TopTab>(() => resolveInitialTab(initialTab));
   const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
   const [showOriginalMarkers, setShowOriginalMarkers] = React.useState(false);
   const [pembukaanOpen, setPembukaanOpen] = React.useState(false);
@@ -907,9 +1016,14 @@ export function OfficialPasalView({
 
   const [isSaved, setIsSaved] = React.useState(initialSaved);
   const [savingCollection, setSavingCollection] = React.useState(false);
+  const [collectionError, setCollectionError] = React.useState<string | null>(null);
   const [savedItemId, setSavedItemId] = React.useState<string | null>(null);
   const [isWatched, setIsWatched] = React.useState(false);
   const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
+  const [startingChatNodeId, setStartingChatNodeId] = React.useState<string | null>(null);
+  const [chatError, setChatError] = React.useState<string | null>(null);
+  const [mobileTocOpen, setMobileTocOpen] = React.useState(false);
+  const [mobileAnalysisOpen, setMobileAnalysisOpen] = React.useState(false);
 
   const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const resumedRef = React.useRef(false);
@@ -925,10 +1039,14 @@ export function OfficialPasalView({
   const suppressScrollspyUntilRef = React.useRef(0);
   const pendingJumpRef = React.useRef<string | null>(null);
   const explainAbortRef = React.useRef<AbortController | null>(null);
+  const impactCacheRef = React.useRef(impactCache);
+  impactCacheRef.current = impactCache;
+  const inFlightExplainKeyRef = React.useRef<string | null>(null);
+  const prevExplainArticleIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    setPageMode(initialMode);
-  }, [initialMode]);
+    setPageMode(resolvedInitialMode);
+  }, [resolvedInitialMode]);
 
   const articles = React.useMemo(() => extractArticlesFromNodes(nodes), [nodes]);
   const [activeArticleId, setActiveArticleId] = React.useState<string | null>(
@@ -1006,6 +1124,12 @@ export function OfficialPasalView({
     () => collectStubNodeIds(nodes, fetchedNodeIds),
     [fetchedNodeIds, nodes],
   );
+  const initialNonStubRootCount = React.useMemo(
+    () => (initialDoc?.nodes ?? []).filter((node) => !isStubRootNode(node)).length,
+    [initialDoc],
+  );
+  const loadedSectionCount = initialNonStubRootCount + fetchedNodeIds.size;
+  const totalSectionCount = loadedSectionCount + unloadedRootIds.length;
 
   // Derived metadata for Konteks 1 header & Identitas Resmi
   const frbrMeta = parseFrbrMeta(frbrPath);
@@ -1031,7 +1155,8 @@ export function OfficialPasalView({
     return outlineCount > 0 ? outlineCount : articles.length;
   }, [articles.length, outline]);
   const pageCount = initialDoc?.pageCount ?? 0;
-  const officialSourceHref = initialDoc?.sources[0]?.url ?? sourceFallback ?? work?.source_url ?? null;
+  const officialSourceHref = initialDoc?.sources[0]?.url ?? sourceFallback ?? null;
+  const officialStatus = formatOfficialStatus(work?.status, work?.status_uncertain);
   const sourceHostLabel = React.useMemo(() => {
     if (!officialSourceHref) return "Portal JDIH / Pasal.id";
     try {
@@ -1325,6 +1450,7 @@ export function OfficialPasalView({
   const activeArticleRef = activeArticle
     ? `${normalizedFrbr}#${activeArticle.id.toLowerCase()}`
     : null;
+  const isValidExportRef = Boolean(activeArticleRef && articleRefPattern.test(activeArticleRef));
   const currentExplainKey = activeArticleRef ? `${activeArticleRef}:${selectedPersona}` : null;
   const activeExplainData = currentExplainKey ? impactCache[currentExplainKey] : undefined;
 
@@ -1332,7 +1458,9 @@ export function OfficialPasalView({
     async (article: FlattenedOfficialArticle, persona: PersonaKey, force = false) => {
       const ref = `${normalizedFrbr}#${article.id.toLowerCase()}`;
       const key = `${ref}:${persona}`;
-      if (!force && impactCache[key]) return;
+      if (!force && (impactCacheRef.current[key] || inFlightExplainKeyRef.current === key)) {
+        return;
+      }
 
       const risks = risksByNodeId.get(article.id) ?? [];
       if (!articleRefPattern.test(ref)) {
@@ -1343,9 +1471,12 @@ export function OfficialPasalView({
         return;
       }
 
-      explainAbortRef.current?.abort();
+      if (explainAbortRef.current && (inFlightExplainKeyRef.current !== key || force)) {
+        explainAbortRef.current.abort();
+      }
       const controller = new AbortController();
       explainAbortRef.current = controller;
+      inFlightExplainKeyRef.current = key;
 
       setImpactLoadingKey(key);
       setImpactErrorKey(null);
@@ -1361,39 +1492,57 @@ export function OfficialPasalView({
         }
         const payload = (await response.json()) as ExplainResponse;
         setImpactCache((prev) => ({ ...prev, [key]: payload }));
-        setImpactLoadingKey(null);
+        if (inFlightExplainKeyRef.current === key) {
+          inFlightExplainKeyRef.current = null;
+        }
+        setImpactLoadingKey((prev) => (prev === key ? null : prev));
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (err instanceof DOMException && err.name === "AbortError") {
+          if (inFlightExplainKeyRef.current === key) {
+            inFlightExplainKeyRef.current = null;
+          }
+          return;
+        }
+        if (inFlightExplainKeyRef.current === key) {
+          inFlightExplainKeyRef.current = null;
+        }
         setImpactErrorKey(key);
-        setImpactLoadingKey(null);
+        setImpactLoadingKey((prev) => (prev === key ? null : prev));
         setImpactCache((prev) => ({
           ...prev,
           [key]: buildDeterministicFallback(article, persona, risks),
         }));
       }
     },
-    [impactCache, normalizedFrbr, risksByNodeId],
+    [normalizedFrbr, risksByNodeId],
   );
 
   React.useEffect(() => {
-    if (pageMode !== "perubahan" && activeTab !== "ringkasan") return;
+    if (pageMode !== "perubahan" && activeTab !== "ringkasan" && !mobileAnalysisOpen) return;
     if (!activeArticle || !currentExplainKey) return;
-    if (impactCache[currentExplainKey]) return;
+    if (impactCacheRef.current[currentExplainKey]) {
+      prevExplainArticleIdRef.current = activeArticle.id;
+      return;
+    }
+
+    const sameArticle = prevExplainArticleIdRef.current === activeArticle.id;
+    prevExplainArticleIdRef.current = activeArticle.id;
+    const delayMs = sameArticle ? 0 : 420;
 
     const timer = window.setTimeout(() => {
       void fetchExplain(activeArticle, selectedPersona);
-    }, 420);
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [activeArticle, activeTab, currentExplainKey, fetchExplain, impactCache, pageMode, selectedPersona]);
+  }, [activeArticle, activeTab, currentExplainKey, fetchExplain, mobileAnalysisOpen, pageMode, selectedPersona]);
 
   React.useEffect(() => {
     return () => explainAbortRef.current?.abort();
   }, []);
 
-  // Save / Collection actions
+  // Save / Collection & Chat actions
   const currentReturnUrl = React.useCallback(() => {
     if (typeof window !== "undefined") {
       return `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -1409,6 +1558,7 @@ export function OfficialPasalView({
     if (savingCollection) return;
 
     setSavingCollection(true);
+    setCollectionError(null);
     try {
       if (!isSaved) {
         const response = await fetch("/api/collection", {
@@ -1425,36 +1575,130 @@ export function OfficialPasalView({
           setLoginPrompt("save");
           return;
         }
-        if (response.ok) {
-          const item = (await response.json()) as { id?: string };
-          if (item.id) setSavedItemId(item.id);
-          setIsSaved(true);
+        if (!response.ok) {
+          setCollectionError("Gagal menyimpan ke koleksi. Silakan coba lagi.");
+          return;
         }
+        const item = (await response.json()) as { id?: string };
+        if (item.id) setSavedItemId(item.id);
+        setIsSaved(true);
       } else {
         let targetId = savedItemId;
         if (!targetId) {
           const listRes = await fetch("/api/collection?kind=regulation");
-          if (listRes.ok) {
-            const payload = (await listRes.json()) as {
-              items?: Array<{ id: string; frbr?: string }>;
-            };
-            const targetFrbr = "/" + frbrPath.replace(/^\//, "").toLowerCase();
-            targetId =
-              payload.items?.find((item) => item.frbr?.toLowerCase() === targetFrbr)?.id ?? null;
+          if (listRes.status === 401) {
+            setLoginPrompt("save");
+            return;
           }
-        }
-        if (targetId) {
-          const delRes = await fetch(`/api/collection/${targetId}`, { method: "DELETE" });
-          if (delRes.ok) {
-            setSavedItemId(null);
-            setIsSaved(false);
+          if (!listRes.ok) {
+            setCollectionError("Gagal memeriksa status koleksi. Silakan coba lagi.");
+            return;
           }
+          const payload = (await listRes.json()) as {
+            items?: Array<{ id: string; frbr?: string }>;
+          };
+          const targetFrbr = "/" + frbrPath.replace(/^\//, "").toLowerCase();
+          targetId =
+            payload.items?.find((item) => item.frbr?.toLowerCase() === targetFrbr)?.id ?? null;
         }
+        if (!targetId) {
+          setCollectionError("Item koleksi tidak ditemukan untuk dihapus.");
+          return;
+        }
+        const delRes = await fetch(`/api/collection/${targetId}`, { method: "DELETE" });
+        if (delRes.status === 401) {
+          setLoginPrompt("save");
+          return;
+        }
+        if (!delRes.ok) {
+          setCollectionError("Gagal menghapus dari koleksi. Silakan coba lagi.");
+          return;
+        }
+        setSavedItemId(null);
+        setIsSaved(false);
       }
+    } catch {
+      setCollectionError("Koneksi terganggu saat memperbarui koleksi. Silakan coba lagi.");
     } finally {
       setSavingCollection(false);
     }
   }, [activeUserId, frbrPath, isSaved, savedItemId, savingCollection, shortCode, title]);
+
+  const startAssistantChat = React.useCallback(
+    async (
+      nodeId: string,
+      chatTitle: string,
+      context: { kind: "article"; ref: string; selectedText: string },
+    ) => {
+      const returnUrl = currentReturnUrl();
+      if (!activeUserId) {
+        savePendingIntent({ kind: "start_chat", title: chatTitle, context, returnUrl });
+        router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+        return;
+      }
+
+      setStartingChatNodeId(nodeId);
+      setChatError(null);
+      try {
+        const response = await fetch("/api/chat/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: chatTitle, context }),
+        });
+        if (response.status === 401) {
+          savePendingIntent({ kind: "start_chat", title: chatTitle, context, returnUrl });
+          setStartingChatNodeId(null);
+          router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+          return;
+        }
+        if (!response.ok) {
+          setChatError("Sesi asisten gagal dibuat. Teks pasal tetap bisa dibaca, silakan coba lagi.");
+          setStartingChatNodeId(null);
+          return;
+        }
+        const created = (await response.json()) as ChatSession;
+        router.push(`/asisten/${created.id}`);
+      } catch {
+        setChatError("Koneksi terganggu saat membuka asisten. Silakan coba lagi.");
+        setStartingChatNodeId(null);
+      }
+    },
+    [activeUserId, currentReturnUrl, router],
+  );
+
+  const handleAskJuris = React.useCallback(
+    (articleNumber: string, nodeId: string, text: string) => {
+      if (startingChatNodeId) return;
+      const normalizedArticle = text.replace(/\s+/g, " ").trim();
+      const rawSelection =
+        typeof window !== "undefined"
+          ? window.getSelection()?.toString().replace(/\s+/g, " ").trim() ?? ""
+          : "";
+      const selectedText =
+        rawSelection && normalizedArticle.includes(rawSelection)
+          ? rawSelection
+          : normalizedArticle;
+      if (!selectedText) return;
+
+      const ref = `${normalizedFrbr}#${nodeId.toLowerCase()}`;
+      const chatTitle = `${title} — Pasal ${articleNumber}`.slice(0, 200);
+      void startAssistantChat(nodeId, chatTitle, {
+        kind: "article",
+        ref,
+        selectedText,
+      });
+    },
+    [normalizedFrbr, startAssistantChat, startingChatNodeId, title],
+  );
+
+  const handleCopyLink = React.useCallback((nodeId: string) => {
+    if (typeof window === "undefined") return;
+    const nextUrl = `${window.location.pathname}${window.location.search}#${nodeId}`;
+    const fullUrl = `${window.location.origin}${nextUrl}`;
+    window.history.replaceState(null, "", nextUrl);
+    setActiveOutlineId(nodeId);
+    void navigator.clipboard?.writeText(fullUrl).catch(() => {});
+  }, []);
 
   const handleToggleNotification = React.useCallback(() => {
     if (!activeUserId) {
@@ -1481,20 +1725,30 @@ export function OfficialPasalView({
       resumedRef.current = true;
       clearPendingIntent();
       void (async () => {
-        const res = await fetch("/api/collection", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            kind: "regulation",
-            frbr: frbrPath,
-            title: title.slice(0, 200),
-            subtitle: shortCode.slice(0, 300),
-          }),
-        }).catch(() => null);
-        if (res?.ok) {
+        setSavingCollection(true);
+        setCollectionError(null);
+        try {
+          const res = await fetch("/api/collection", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              kind: "regulation",
+              frbr: frbrPath,
+              title: title.slice(0, 200),
+              subtitle: shortCode.slice(0, 300),
+            }),
+          });
+          if (!res.ok) {
+            setCollectionError("Gagal menyimpan ke koleksi setelah masuk. Silakan coba lagi.");
+            return;
+          }
           const item = (await res.json()) as { id?: string };
           if (item.id) setSavedItemId(item.id);
           setIsSaved(true);
+        } catch {
+          setCollectionError("Koneksi terganggu saat menyimpan ke koleksi.");
+        } finally {
+          setSavingCollection(false);
         }
       })();
     } else if (
@@ -1507,8 +1761,21 @@ export function OfficialPasalView({
       const next = current.includes(frbrPath) ? current : [...current, frbrPath];
       writeStoredNotifications(activeUserId, next);
       setIsWatched(true);
+    } else if (
+      pending.kind === "start_chat" &&
+      pending.context.kind === "article" &&
+      "ref" in pending.context &&
+      pending.context.ref.startsWith(`${normalizedFrbr}#`)
+    ) {
+      resumedRef.current = true;
+      clearPendingIntent();
+      void startAssistantChat("resumed", pending.title, {
+        kind: "article",
+        ref: pending.context.ref,
+        selectedText: pending.context.selectedText,
+      });
     }
-  }, [activeUserId, frbrPath, normalizedFrbr, shortCode, title]);
+  }, [activeUserId, frbrPath, normalizedFrbr, shortCode, startAssistantChat, title]);
 
   // Accessible modal dialog Escape + focus
   React.useEffect(() => {
@@ -1523,6 +1790,24 @@ export function OfficialPasalView({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [loginPrompt]);
+
+  // Mobile drawer / sheet Escape + scroll lock
+  React.useEffect(() => {
+    if (!mobileTocOpen && !mobileAnalysisOpen) return;
+    const prevOverflow = window.document.body.style.overflow;
+    window.document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileTocOpen(false);
+        setMobileAnalysisOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileAnalysisOpen, mobileTocOpen]);
 
   const handleConfirmLogin = () => {
     const returnUrl = currentReturnUrl();
@@ -1587,10 +1872,17 @@ export function OfficialPasalView({
     setCollapsedChapters((prev) => ({ ...prev, [chapterId]: !prev[chapterId] }));
   };
 
-  const renderTreeNodes = (items: OutlineTreeItem[]) =>
+  const renderTreeNodes = (
+    items: OutlineTreeItem[],
+    onSelectAnchor: (id: string) => void,
+    depth = 0,
+    ancestorMatched = false,
+  ): React.ReactNode =>
     items.map((node) => {
+      const selfMatches = nodeSelfMatchesQuery(node, normalizedTreeQuery);
       if (
         normalizedTreeQuery &&
+        !ancestorMatched &&
         !treeMatchesFilter(node, normalizedTreeQuery, false, risksByNodeId, amendmentArticleIds)
       ) {
         return null;
@@ -1604,13 +1896,26 @@ export function OfficialPasalView({
       if (hasChildren || isChapter) {
         const isCollapsed = normalizedTreeQuery ? false : Boolean(collapsedChapters[node.item.id]);
         const isExpandedAll = Boolean(expandedChapters[node.item.id]) || Boolean(normalizedTreeQuery);
+        const nextAncestorMatched = ancestorMatched || selfMatches;
+        const matchingChildren =
+          normalizedTreeQuery && !nextAncestorMatched
+            ? node.children.filter((child) =>
+                treeMatchesFilter(
+                  child,
+                  normalizedTreeQuery,
+                  false,
+                  risksByNodeId,
+                  amendmentArticleIds,
+                ),
+              )
+            : node.children;
         const visibleChildren = isExpandedAll
-          ? node.children
-          : node.children.slice(0, CHAPTER_PREVIEW_LIMIT);
-        const hiddenCount = Math.max(0, node.children.length - visibleChildren.length);
+          ? matchingChildren
+          : matchingChildren.slice(0, CHAPTER_PREVIEW_LIMIT);
+        const hiddenCount = Math.max(0, matchingChildren.length - visibleChildren.length);
 
         return (
-          <div key={node.item.id} className={styles.chapterGroup}>
+          <li key={node.item.id} className={styles.chapterGroup}>
             <button
               type="button"
               className={styles.chapterBtn}
@@ -1627,60 +1932,9 @@ export function OfficialPasalView({
               </span>
             </button>
 
-            {!isCollapsed && (
-              <ul className={styles.articleList}>
-                {visibleChildren.map((child) => {
-                  if (
-                    normalizedTreeQuery &&
-                    !treeMatchesFilter(
-                      child,
-                      normalizedTreeQuery,
-                      false,
-                      risksByNodeId,
-                      amendmentArticleIds,
-                    )
-                  ) {
-                    return null;
-                  }
-                  const childLabel =
-                    child.item.label ??
-                    OUTLINE_FALLBACK_LABELS[child.item.kind] ??
-                    child.item.id;
-                  const isActive = activeOutlineId === child.item.id;
-                  const riskCount = risksByNodeId.get(child.item.id)?.length ?? 0;
-                  const isAmended = amendmentArticleIds.has(child.item.id);
-                  return (
-                    <li key={child.item.id}>
-                      <button
-                        type="button"
-                        className={`${styles.articleItem} ${
-                          isActive ? styles.articleItemActive : ""
-                        }`}
-                        onClick={() => void jumpToAnchor(child.item.id, true)}
-                      >
-                        <span className={styles.articleLabel}>
-                          {child.item.heading
-                            ? `${childLabel} · ${child.item.heading}`
-                            : childLabel}
-                        </span>
-                        {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
-                          <span className={styles.articleDiffMeta}>
-                            {riskCount > 0 && (
-                              <span className={styles.badgeM} title="Perlu Diwaspadai">
-                                W{riskCount}
-                              </span>
-                            )}
-                            {isAmended && (
-                              <span className={styles.badgeM} title="Ketentuan Perubahan">
-                                M
-                              </span>
-                            )}
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })}
+            {!isCollapsed && visibleChildren.length > 0 && (
+              <ul className={depth === 0 ? styles.articleList : styles.treeNestedList}>
+                {renderTreeNodes(visibleChildren, onSelectAnchor, depth + 1, nextAncestorMatched)}
                 {hiddenCount > 0 && (
                   <li>
                     <button
@@ -1696,7 +1950,7 @@ export function OfficialPasalView({
                 )}
               </ul>
             )}
-          </div>
+          </li>
         );
       }
 
@@ -1705,25 +1959,31 @@ export function OfficialPasalView({
       const isAmended = amendmentArticleIds.has(node.item.id);
 
       return (
-        <ul key={node.item.id} className={styles.articleList}>
-          <li>
-            <button
-              type="button"
-              className={`${styles.articleItem} ${isActive ? styles.articleItemActive : ""}`}
-              onClick={() => void jumpToAnchor(node.item.id, true)}
-            >
-              <span className={styles.articleLabel}>
-                {node.item.heading ? `${displayLabel} · ${node.item.heading}` : displayLabel}
+        <li key={node.item.id}>
+          <button
+            type="button"
+            className={`${styles.articleItem} ${isActive ? styles.articleItemActive : ""}`}
+            onClick={() => onSelectAnchor(node.item.id)}
+          >
+            <span className={styles.articleLabel}>
+              {node.item.heading ? `${displayLabel} · ${node.item.heading}` : displayLabel}
+            </span>
+            {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
+              <span className={styles.articleDiffMeta}>
+                {riskCount > 0 && (
+                  <span className={styles.badgeM} title="Perlu Diwaspadai">
+                    W{riskCount}
+                  </span>
+                )}
+                {isAmended && (
+                  <span className={styles.badgeM} title="Ketentuan Perubahan">
+                    M
+                  </span>
+                )}
               </span>
-              {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
-                <span className={styles.articleDiffMeta}>
-                  {riskCount > 0 && <span className={styles.badgeM}>W{riskCount}</span>}
-                  {isAmended && <span className={styles.badgeM}>M</span>}
-                </span>
-              ) : null}
-            </button>
-          </li>
-        </ul>
+            ) : null}
+          </button>
+        </li>
       );
     });
 
@@ -1759,6 +2019,181 @@ export function OfficialPasalView({
         ? "Ringkasan tersimpan berbasis pasal"
         : "Penjelasan AI berbasis naskah resmi"
     : null;
+
+  const renderTreeSearchControls = (inputId: string) => (
+    <div className={styles.treeSearchWrap}>
+      <Search size={13} aria-hidden="true" />
+      <label htmlFor={inputId} className="sr-only">
+        Cari pasal atau bab
+      </label>
+      <input
+        id={inputId}
+        type="search"
+        value={treeQuery}
+        onChange={(event) => setTreeQuery(event.target.value)}
+        placeholder="Cari pasal atau bab..."
+        aria-label="Cari pasal atau bab"
+        className={styles.treeSearchInput}
+      />
+      {treeQuery ? (
+        <button
+          type="button"
+          aria-label="Hapus pencarian pasal"
+          onClick={() => setTreeQuery("")}
+          className={styles.treeSearchClear}
+        >
+          <X size={12} aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
+
+  const renderImpactCard = () =>
+    activeArticle ? (
+      <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
+        <h3 className={styles.cardHeading}>
+          DAMPAKNYA BUAT SAYA · PASAL {activeArticle.number}
+        </h3>
+        <div
+          role="tablist"
+          aria-label="Pilih peran terdampak"
+          className={styles.personaTabs}
+        >
+          {PERSONA_LABELS.map((persona) => {
+            const isSelected = selectedPersona === persona.key;
+            return (
+              <button
+                key={persona.key}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`${styles.personaTab} ${
+                  isSelected ? styles.personaTabActive : ""
+                }`}
+                onClick={() => setSelectedPersona(persona.key)}
+              >
+                <User size={12} aria-hidden="true" />
+                <span>{persona.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {impactLoadingKey === currentExplainKey && !activeExplainData ? (
+          <div className={styles.personaStatusBox} role="status">
+            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            <span>Menyiapkan ringkasan dampak Pasal {activeArticle.number}...</span>
+          </div>
+        ) : activeExplainData ? (
+          <>
+            {explainStatusLabel ? (
+              <span className={styles.personaMetaBadge}>{explainStatusLabel}</span>
+            ) : null}
+            <p className={styles.personaSectionTitle}>Inti ketentuan</p>
+            <p className={styles.personaBody}>{activeExplainData.summary}</p>
+            <p className={styles.personaSectionTitle}>Dampak utama</p>
+            <p className={styles.personaBody}>{activeExplainData.impact}</p>
+            {activeExplainData.watchOut.length > 0 ? (
+              <>
+                <p className={styles.personaSectionTitle}>Hal yang perlu dicermati</p>
+                <ul className={styles.personaWatchList}>
+                  {activeExplainData.watchOut.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {activeExplainData.citations.length > 0 ? (
+              <ul className={styles.personaCitationList}>
+                {activeExplainData.citations.slice(0, 2).map((cit, idx) => (
+                  <li key={idx}>
+                    <strong>{cit.label}:</strong> “{cit.quote}”
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {impactErrorKey === currentExplainKey ? (
+              <div className={styles.personaStatusBox}>
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
+                >
+                  <RotateCw size={12} aria-hidden="true" />
+                  <span>Muat ulang AI</span>
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className={styles.personaStatusBox}>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
+            >
+              <span>Jelaskan dampaknya</span>
+            </button>
+          </div>
+        )}
+
+        <p className={styles.personaDisclaimer}>
+          Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
+        </p>
+      </section>
+    ) : null;
+
+  const renderRiskCard = () =>
+    activeArticle ? (
+      <section className={styles.sideCard} aria-label="Perlu Diwaspadai">
+        <h3 className={styles.cardHeading}>
+          PERLU DIWASPADAI · PASAL {activeArticle.number}
+        </h3>
+        {activeRisks.length === 0 ? (
+          <p className={styles.riskEmpty}>
+            Tidak ada frasa multitafsir yang terdeteksi otomatis pada Pasal{" "}
+            {activeArticle.number}.
+          </p>
+        ) : (
+          <ul className={styles.riskList}>
+            {activeRisks.map((flag, idx) => (
+              <li key={`${flag.code}-${idx}`} className={styles.riskItem}>
+                <span
+                  className={`${styles.riskSeverity} ${
+                    flag.severity === "high"
+                      ? styles.riskSeverityHigh
+                      : flag.severity === "medium"
+                        ? styles.riskSeverityMedium
+                        : styles.riskSeverityLow
+                  }`}
+                >
+                  {flag.severity === "high"
+                    ? "Kritis"
+                    : flag.severity === "medium"
+                      ? "Sedang"
+                      : "Rendah"}
+                </span>
+                <p className={styles.riskMessage}>{flag.message}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    ) : null;
+
+  const renderExportCard = () =>
+    activeArticle && activeArticleRef && isValidExportRef ? (
+      <section
+        className={`${styles.sideCard} ws-embedded`}
+        aria-label={`Ekspor Pasal ${activeArticle.number}`}
+      >
+        <h3 className={styles.cardHeading}>EKSPOR PASAL {activeArticle.number}</h3>
+        <div className={styles.exportActionsStack}>
+          <RdpuPdfButton targets={[activeArticleRef]} />
+          <FactCardPngButton articleRef={activeArticleRef} />
+        </div>
+      </section>
+    ) : null;
 
   return (
     <div className={styles.shell}>
@@ -1888,6 +2323,46 @@ export function OfficialPasalView({
           </div>
         </header>
 
+        {/* Alert Banners for Collection / Chat Errors */}
+        {collectionError ? (
+          <div role="alert" className={styles.officialAlertBanner}>
+            <span>{collectionError}</span>
+            <div className={styles.officialAlertActions}>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                disabled={savingCollection}
+                onClick={() => void performSaveToCollection()}
+              >
+                <RotateCw size={12} aria-hidden="true" />
+                <span>Coba lagi</span>
+              </button>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setCollectionError(null)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {chatError ? (
+          <div role="alert" className={styles.officialAlertBanner}>
+            <span>{chatError}</span>
+            <div className={styles.officialAlertActions}>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setChatError(null)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {/* Sub-Navigation Tabs — Konteks 1 */}
         <div className={styles.tabsBar} role="tablist" aria-label="Bagian dokumen">
           <button
@@ -1929,6 +2404,15 @@ export function OfficialPasalView({
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === "diskusi"}
+            className={`${styles.tabBtn} ${activeTab === "diskusi" ? styles.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("diskusi")}
+          >
+            Diskusi
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === "pdf"}
             className={`${styles.tabBtn} ${activeTab === "pdf" ? styles.tabBtnActive : ""}`}
             onClick={() => setActiveTab("pdf")}
@@ -1940,9 +2424,9 @@ export function OfficialPasalView({
         {/* Tab Panel: Isi Peraturan (3-Pane Workspace Konteks 1) */}
         {activeTab === "isi" && (
           <div className={styles.workspaceGrid}>
-            {/* Left Sidebar */}
+            {/* Left Sidebar (Desktop >= 1024px) */}
             <aside
-              className={styles.treeCard}
+              className={`${styles.treeCard} ${styles.officialDesktopOnly}`}
               aria-label={pageMode === "baca" ? "Daftar pasal" : "Struktur pasal dan temuan"}
             >
               <div className={styles.treeHeader}>
@@ -1962,27 +2446,7 @@ export function OfficialPasalView({
                     : `${flaggedArticleCount} pasal disorot · ${totalRiskFindings} catatan`}
                 </p>
 
-                <div className={styles.treeSearchWrap}>
-                  <Search size={13} aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={treeQuery}
-                    onChange={(event) => setTreeQuery(event.target.value)}
-                    placeholder="Cari pasal atau bab..."
-                    aria-label="Cari pasal atau bab"
-                    className={styles.treeSearchInput}
-                  />
-                  {treeQuery ? (
-                    <button
-                      type="button"
-                      aria-label="Hapus pencarian pasal"
-                      onClick={() => setTreeQuery("")}
-                      className={styles.treeSearchClear}
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
+                {renderTreeSearchControls("official-tree-search-desktop")}
               </div>
 
               <div className={`${styles.treeBody} ${styles.treeBodyScroll}`}>
@@ -1993,7 +2457,9 @@ export function OfficialPasalView({
                       : "Tidak ada pasal atau bab yang cocok."}
                   </p>
                 ) : (
-                  renderTreeNodes(filteredTree)
+                  <ul className={styles.articleList}>
+                    {renderTreeNodes(filteredTree, (id) => void jumpToAnchor(id, true))}
+                  </ul>
                 )}
               </div>
 
@@ -2137,7 +2603,7 @@ export function OfficialPasalView({
                         {unloadedRootIds.length > 0 && (
                           <div className={styles.officialLoadBanner}>
                             <span>
-                              Bagian lanjutan dimuat otomatis saat digulir ({nodes.length - unloadedRootIds.length}/{nodes.length} bagian termuat).
+                              Bagian lanjutan dimuat otomatis saat digulir ({loadedSectionCount}/{totalSectionCount} bagian termuat).
                             </span>
                             <button
                               type="button"
@@ -2191,10 +2657,13 @@ export function OfficialPasalView({
                                           risksByNodeId={risksByNodeId}
                                           amendmentArticleIds={amendmentArticleIds}
                                           articleAnchorByNumber={articleAnchorByNumber}
+                                          startingChatNodeId={startingChatNodeId}
                                           penutupOpen={penutupOpen}
                                           showOriginalMarkers={showOriginalMarkers}
                                           onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
                                           onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                          onCopyLink={handleCopyLink}
+                                          onAskJuris={handleAskJuris}
                                           onLoadStub={(id) => void fetchRootNodes([id])}
                                           loadingNodeIds={loadingNodeIds}
                                           failedNodeIds={failedNodeIds}
@@ -2215,10 +2684,13 @@ export function OfficialPasalView({
                                 risksByNodeId={risksByNodeId}
                                 amendmentArticleIds={amendmentArticleIds}
                                 articleAnchorByNumber={articleAnchorByNumber}
+                                startingChatNodeId={startingChatNodeId}
                                 penutupOpen={penutupOpen}
                                 showOriginalMarkers={showOriginalMarkers}
                                 onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
                                 onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                onCopyLink={handleCopyLink}
+                                onAskJuris={handleAskJuris}
                                 onLoadStub={(id) => void fetchRootNodes([id])}
                                 loadingNodeIds={loadingNodeIds}
                                 failedNodeIds={failedNodeIds}
@@ -2244,129 +2716,14 @@ export function OfficialPasalView({
 
             {/* Right Sidebar */}
             <aside className={styles.rightRail} aria-label="Analisis, identitas, dan relasi peraturan">
-              {pageMode === "perubahan" && activeArticle && (
+              {pageMode === "perubahan" && (
                 <>
-                  <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
-                    <h3 className={styles.cardHeading}>
-                      DAMPAKNYA BUAT SAYA · PASAL {activeArticle.number}
-                    </h3>
-                    <div
-                      role="tablist"
-                      aria-label="Pilih peran terdampak"
-                      className={styles.personaTabs}
-                    >
-                      {PERSONA_LABELS.map((persona) => {
-                        const isSelected = selectedPersona === persona.key;
-                        return (
-                          <button
-                            key={persona.key}
-                            type="button"
-                            role="tab"
-                            aria-selected={isSelected}
-                            className={`${styles.personaTab} ${
-                              isSelected ? styles.personaTabActive : ""
-                            }`}
-                            onClick={() => {
-                              setSelectedPersona(persona.key);
-                              void fetchExplain(activeArticle, persona.key);
-                            }}
-                          >
-                            <User size={12} aria-hidden="true" />
-                            <span>{persona.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {impactLoadingKey === currentExplainKey && !activeExplainData ? (
-                      <div className={styles.personaStatusBox} role="status">
-                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                        <span>Menyiapkan ringkasan dampak Pasal {activeArticle.number}...</span>
-                      </div>
-                    ) : activeExplainData ? (
-                      <>
-                        {explainStatusLabel ? (
-                          <span className={styles.personaMetaBadge}>{explainStatusLabel}</span>
-                        ) : null}
-                        <p className={styles.personaSectionTitle}>Inti ketentuan</p>
-                        <p className={styles.personaBody}>{activeExplainData.summary}</p>
-                        <p className={styles.personaSectionTitle}>Dampak utama</p>
-                        <p className={styles.personaBody}>{activeExplainData.impact}</p>
-                        {activeExplainData.citations.length > 0 ? (
-                          <ul className={styles.personaCitationList}>
-                            {activeExplainData.citations.slice(0, 2).map((cit, idx) => (
-                              <li key={idx}>
-                                <strong>{cit.label}:</strong> “{cit.quote}”
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                        {impactErrorKey === currentExplainKey ? (
-                          <div className={styles.personaStatusBox}>
-                            <button
-                              type="button"
-                              className={styles.actionBtn}
-                              onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
-                            >
-                              <RotateCw size={12} aria-hidden="true" />
-                              <span>Muat ulang AI</span>
-                            </button>
-                          </div>
-                        ) : null}
-                      </>
-                    ) : (
-                      <div className={styles.personaStatusBox}>
-                        <button
-                          type="button"
-                          className={styles.actionBtn}
-                          onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
-                        >
-                          <span>Jelaskan dampaknya</span>
-                        </button>
-                      </div>
-                    )}
-
-                    <p className={styles.personaDisclaimer}>
-                      Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
-                    </p>
-                  </section>
-
-                  <section className={styles.sideCard} aria-label="Perlu Diwaspadai">
-                    <h3 className={styles.cardHeading}>
-                      PERLU DIWASPADAI · PASAL {activeArticle.number}
-                    </h3>
-                    {activeRisks.length === 0 ? (
-                      <p className={styles.riskEmpty}>
-                        Tidak ada frasa multitafsir yang terdeteksi otomatis pada Pasal{" "}
-                        {activeArticle.number}.
-                      </p>
-                    ) : (
-                      <ul className={styles.riskList}>
-                        {activeRisks.map((flag, idx) => (
-                          <li key={`${flag.code}-${idx}`} className={styles.riskItem}>
-                            <span
-                              className={`${styles.riskSeverity} ${
-                                flag.severity === "high"
-                                  ? styles.riskSeverityHigh
-                                  : flag.severity === "medium"
-                                    ? styles.riskSeverityMedium
-                                    : styles.riskSeverityLow
-                              }`}
-                            >
-                              {flag.severity === "high"
-                                ? "Kritis"
-                                : flag.severity === "medium"
-                                  ? "Sedang"
-                                  : "Rendah"}
-                            </span>
-                            <p className={styles.riskMessage}>{flag.message}</p>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
+                  {renderImpactCard()}
+                  {renderRiskCard()}
                 </>
               )}
+
+              {renderExportCard()}
 
               <div className={styles.sideCard}>
                 <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
@@ -2386,12 +2743,7 @@ export function OfficialPasalView({
                   <div>
                     <dt>Tahun / Status</dt>
                     <dd>
-                      {work?.year ? `Tahun ${work.year}` : "Arsip Resmi"} ·{" "}
-                      {work?.status_uncertain
-                        ? "Belum dipastikan"
-                        : work?.status
-                          ? work.status
-                          : "Berlaku"}
+                      {work?.year ? `Tahun ${work.year}` : "Arsip Resmi"} · {officialStatus.label}
                     </dd>
                   </div>
                   <div>
@@ -2515,11 +2867,7 @@ export function OfficialPasalView({
               <div className={styles.timelineCard}>
                 <div className={styles.timelineTop}>
                   <strong>{shortCode}</strong>
-                  <span className={styles.timelineStatus}>
-                    {work?.status_uncertain
-                      ? "Belum dipastikan"
-                      : work?.status ?? "Berlaku"}
-                  </span>
+                  <span className={styles.timelineStatus}>{officialStatus.label}</span>
                   <span className={styles.timelineDate}>
                     {work?.year ? `Tahun ${work.year}` : "Arsip Resmi"}
                   </span>
@@ -2570,6 +2918,19 @@ export function OfficialPasalView({
         {/* Tab Panel: Peraturan Terkait */}
         {activeTab === "terkait" && (
           <section className={styles.altPanel} aria-label="Daftar peraturan dan pasal terkait">
+            {activeArticle ? (
+              <div className={`ws-embedded ${styles.summaryCard}`}>
+                <CitationGraphPanel
+                  activeNumber={activeArticle.number}
+                  connections={activeConnections}
+                  onSelectArticle={(num) => {
+                    setActiveTab("isi");
+                    jumpToArticleNumber(num);
+                  }}
+                />
+              </div>
+            ) : null}
+
             {activeConnections.length === 0 ? (
               <div className={styles.summaryCard}>
                 <span className={styles.cardHeading}>PERATURAN &amp; PASAL TERKAIT</span>
@@ -2610,6 +2971,70 @@ export function OfficialPasalView({
                     ) : null}
                   </div>
                 ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Tab Panel: Diskusi */}
+        {activeTab === "diskusi" && (
+          <section className={styles.altPanel} aria-label="Diskusi publik pasal">
+            {activeArticle && activeArticleRef ? (
+              <div className={`ws-embedded ${styles.summaryCard}`}>
+                <div className={styles.discussionArticleBar}>
+                  <div>
+                    <span className={styles.cardHeading}>PASAL YANG DIDISKUSIKAN</span>
+                    <p className={styles.discussionArticleSubtitle}>
+                      {shortCode} · Pasal {activeArticle.number}
+                    </p>
+                  </div>
+                  {articles.length > 1 ? (
+                    <div className={styles.discussionPickerWrap}>
+                      <label htmlFor="official-discussion-article-select" className={styles.discussionPickerLabel}>
+                        Pilih pasal:
+                      </label>
+                      <select
+                        id="official-discussion-article-select"
+                        value={activeArticle.id}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          setActiveArticleId(nextId);
+                          setActiveOutlineId(nextId);
+                          if (typeof window !== "undefined") {
+                            window.history.replaceState(
+                              null,
+                              "",
+                              `${window.location.pathname}${window.location.search}#${nextId}`,
+                            );
+                          }
+                        }}
+                        className={styles.discussionSelect}
+                      >
+                        {articles.map((art) => (
+                          <option key={art.id} value={art.id}>
+                            Pasal {art.number} (Hlm. {art.page})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+
+                <ArticleDiscussionPanel
+                  articleRef={activeArticleRef}
+                  articleNumber={activeArticle.number}
+                  regulationPath={frbrPath}
+                  isLoggedIn={isLoggedIn}
+                  initialDraftId={initialDraft}
+                  returnPathPrefix="/pasal"
+                />
+              </div>
+            ) : (
+              <div className={styles.summaryCard}>
+                <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
+                <p className={styles.personaBody}>
+                  Daftar pasal belum tersedia untuk membuka utas diskusi pada peraturan ini.
+                </p>
               </div>
             )}
           </section>
@@ -2656,12 +3081,165 @@ export function OfficialPasalView({
                     <ArrowLeftRight size={14} aria-hidden="true" />
                     <span>Uji Draf PDF Sendiri</span>
                   </Link>
+                  {activeArticleRef && isValidExportRef ? (
+                    <div className="ws-embedded flex flex-wrap gap-2">
+                      <RdpuPdfButton targets={[activeArticleRef]} />
+                      <FactCardPngButton articleRef={activeArticleRef} />
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </div>
           </section>
         )}
       </div>
+
+      {/* Mobile (< 1024px) Sticky Bottom Bar */}
+      <div className={styles.mobileBottomBar} role="region" aria-label="Navigasi cepat pembaca">
+        <button
+          type="button"
+          className={`${styles.mobilePillBtn} ${styles.mobilePillBtnSecondary}`}
+          onClick={() => {
+            setMobileAnalysisOpen(false);
+            setMobileTocOpen(true);
+          }}
+        >
+          <List size={15} aria-hidden="true" />
+          <span>Daftar Pasal</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.mobilePillBtn} ${styles.mobilePillBtnPrimary}`}
+          onClick={() => {
+            setMobileTocOpen(false);
+            setMobileAnalysisOpen(true);
+          }}
+        >
+          <MessageSquare size={15} aria-hidden="true" />
+          <span className={styles.mobilePillText}>
+            Analisis &amp; Diskusi{activeArticle ? ` · Pasal ${activeArticle.number}` : ""}
+          </span>
+        </button>
+      </div>
+
+      {/* Mobile Daftar Pasal Drawer (< 1024px) */}
+      {mobileTocOpen && (
+        <div
+          className={styles.mobileSheetBackdrop}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setMobileTocOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Daftar Pasal"
+            className={styles.mobileTocDrawer}
+          >
+            <div className={styles.mobileSheetHeader}>
+              <div>
+                <span className={styles.cardHeading}>DAFTAR PASAL</span>
+                <p className={styles.treeSubtitle}>
+                  {shortCode} · {totalArticlesCount} Pasal
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup daftar pasal"
+                className={styles.mobileSheetClose}
+                onClick={() => setMobileTocOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            {renderTreeSearchControls("official-tree-search-mobile")}
+
+            <div className={styles.mobileDrawerBody}>
+              {filteredTree.length === 0 ? (
+                <p className={styles.treeEmpty}>
+                  {documentResult.state === "failed"
+                    ? "Struktur pasal belum tersedia."
+                    : "Tidak ada pasal atau bab yang cocok."}
+                </p>
+              ) : (
+                <ul className={styles.articleList}>
+                  {renderTreeNodes(filteredTree, (id) => {
+                    setMobileTocOpen(false);
+                    void jumpToAnchor(id, true);
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Analisis & Diskusi Bottom Sheet (< 1024px) */}
+      {mobileAnalysisOpen && (
+        <div
+          className={styles.mobileSheetBackdrop}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setMobileAnalysisOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Analisis, ekspor, dan diskusi pasal"
+            className={styles.mobileBottomSheet}
+          >
+            <div className={styles.mobileSheetHeader}>
+              <div>
+                <span className={styles.cardHeading}>ANALISIS &amp; DISKUSI</span>
+                <p className={styles.treeSubtitle}>
+                  {activeArticle ? `Pasal ${activeArticle.number}` : shortCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup panel analisis dan diskusi"
+                className={styles.mobileSheetClose}
+                onClick={() => setMobileAnalysisOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className={styles.mobileSheetBody}>
+              <div className={styles.mobileShortcutRow}>
+                <button
+                  type="button"
+                  className={styles.actionBtnPrimary}
+                  onClick={() => {
+                    setMobileAnalysisOpen(false);
+                    setActiveTab("diskusi");
+                  }}
+                >
+                  <MessageSquare size={14} aria-hidden="true" />
+                  <span>Diskusi</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  onClick={() => {
+                    setMobileAnalysisOpen(false);
+                    setActiveTab("terkait");
+                  }}
+                >
+                  <GitCompare size={14} aria-hidden="true" />
+                  <span>Peraturan Terkait</span>
+                </button>
+              </div>
+
+              {renderImpactCard()}
+              {renderRiskCard()}
+              {renderExportCard()}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Login Gate Modal — Konteks 1 */}
       {loginPrompt && (

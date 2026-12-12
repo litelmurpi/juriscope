@@ -82,12 +82,14 @@ export function ArticleDiscussionPanel({
   regulationPath,
   isLoggedIn,
   initialDraftId,
+  returnPathPrefix = "/regulasi",
 }: {
   articleRef: string;
   articleNumber: string;
   regulationPath: string;
   isLoggedIn: boolean;
   initialDraftId?: string;
+  returnPathPrefix?: "/pasal" | "/regulasi";
 }) {
   const router = useRouter();
   const [thread, setThread] = useState<ThreadData | null>(null);
@@ -122,7 +124,7 @@ export function ArticleDiscussionPanel({
   const articleAnchor = articleRef.includes("#")
     ? articleRef.slice(articleRef.indexOf("#") + 1)
     : `pasal-${articleNumber.toLowerCase()}`;
-  const returnUrl = `/regulasi/${regulationPath}?tab=diskusi#${articleAnchor}`;
+  const returnUrl = `${returnPathPrefix}/${regulationPath}?tab=diskusi#${articleAnchor}`;
 
   const loadThread = useCallback(async () => {
     setLoadingThread(true);

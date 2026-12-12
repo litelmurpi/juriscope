@@ -117,6 +117,7 @@ async function OfficialPasalLoader({
   userId,
   initialMode,
   initialTab,
+  initialDraft,
 }: {
   frbrPath: string;
   work: OfficialWorkMetadata | null;
@@ -124,6 +125,7 @@ async function OfficialPasalLoader({
   userId: string | null;
   initialMode: "baca" | "perubahan";
   initialTab?: string;
+  initialDraft?: string;
 }) {
   const [result, initialSaved] = await Promise.all([
     getOfficialDocument(frbrPath),
@@ -149,6 +151,7 @@ async function OfficialPasalLoader({
       initialSaved={initialSaved}
       initialMode={initialMode}
       initialTab={initialTab}
+      initialDraft={initialDraft}
     />
   );
 }
@@ -188,7 +191,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function UnifiedPasalPage({ params, searchParams }: Props) {
-  const [{ slug }, { mode, tab }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { mode, tab, draft }] = await Promise.all([params, searchParams]);
   const initialMode = mode === "baca" ? "baca" : "perubahan";
 
   // Jalur 1: Katalog Lokal 1-segmen
@@ -237,6 +240,7 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
           userId={user?.id ?? null}
           initialMode={initialMode}
           initialTab={tab}
+          initialDraft={draft}
         />
       </Suspense>
     </JuriscopePageFrame>

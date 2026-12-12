@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { toUnifiedPasalHref } from "@/lib/regulation-search";
 import {
   Bookmark,
   Download,
@@ -172,7 +173,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
             return (
               <li key={item.id}>
                 <Link
-                  href={item.href}
+                  href={toUnifiedPasalHref(item.href)}
                   title={item.title}
                   aria-label={`${item.title}, ${item.meta}`}
                   className="ws-interactive flex items-center gap-3.5 px-4 py-4 hover:bg-[#f7f7f7]"

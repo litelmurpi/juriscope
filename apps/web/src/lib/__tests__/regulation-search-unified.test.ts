@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchRegulations } from "../pasal-id";
-import { buildReadHref } from "../regulation-search";
+import { buildReadHref, toUnifiedPasalHref } from "../regulation-search";
 
 describe("unified /pasal search routing", () => {
   afterEach(() => {
@@ -21,6 +21,25 @@ describe("unified /pasal search routing", () => {
       "/pasal/akn/id/act/uu/2008/20?mode=baca#pasal-39",
     );
     expect(buildReadHref("/bandingkan")).toBe("/bandingkan");
+  });
+
+  it("rewrites legacy /regulasi/ links to unified /pasal/ while preserving query & #pasal fragment", () => {
+    expect(
+      toUnifiedPasalHref("/regulasi/akn/id/act/uu/2008/11?tab=diskusi#pasal-27"),
+    ).toBe("/pasal/akn/id/act/uu/2008/11?tab=diskusi&mode=baca#pasal-27");
+    expect(
+      toUnifiedPasalHref("/regulasi/akn/id/act/uu/2008/11?tab=diskusi&draft=d1#pasal-27"),
+    ).toBe("/pasal/akn/id/act/uu/2008/11?tab=diskusi&draft=d1&mode=baca#pasal-27");
+    expect(toUnifiedPasalHref("/regulasi/akn/id/act/uu/2008/20#pasal-39")).toBe(
+      "/pasal/akn/id/act/uu/2008/20?mode=baca#pasal-39",
+    );
+    expect(toUnifiedPasalHref("/pasal/akn/id/act/uu/2008/20#pasal-39")).toBe(
+      "/pasal/akn/id/act/uu/2008/20#pasal-39",
+    );
+    expect(toUnifiedPasalHref("/bandingkan/abc-123")).toBe("/bandingkan/abc-123");
+    expect(toUnifiedPasalHref("https://peraturan.go.id/uu-11-2008.pdf#page=3")).toBe(
+      "https://peraturan.go.id/uu-11-2008.pdf#page=3",
+    );
   });
 
   it("maps Pasal.id search results to /pasal/<frbr>#pasal-N with hasComparison=true", async () => {

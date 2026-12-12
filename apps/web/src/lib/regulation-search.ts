@@ -50,6 +50,14 @@ export function buildReadHref(href: string): string {
   return `${basePath}?${params.toString()}${hash}`;
 }
 
+export function toUnifiedPasalHref(href: string): string {
+  if (!href.startsWith("/regulasi/")) {
+    return href;
+  }
+  const rewritten = `/pasal/${href.slice("/regulasi/".length)}`;
+  return buildReadHref(rewritten);
+}
+
 export function findRegulations(query: string) {
   const terms = query.toLocaleLowerCase("id-ID").split(/[\s-]+/).filter(Boolean);
   const articleNumber = query.match(/\bpasal\s+(\d+)\b/i)?.[1];

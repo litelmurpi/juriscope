@@ -142,6 +142,6 @@ export async function getRegulation(path: string) {
   return {
     state: "ready" as const,
     work,
-    sourceUrl: httpsLink(parsed.data.source_url ?? work.source_url),
+    sourceUrl: httpsLink(parsed.data.source_url) ?? httpsLink(work.source_url),
   };
 }

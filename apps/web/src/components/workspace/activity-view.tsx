@@ -11,6 +11,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toUnifiedPasalHref } from "@/lib/regulation-search";
 import type { ActivityKind, ActivityPageData } from "./types";
 import { WorkspaceErrorCard } from "./workspace-error-card";
 
@@ -134,7 +135,7 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
             return (
               <li key={item.id}>
                 <Link
-                  href={item.href}
+                  href={toUnifiedPasalHref(item.href)}
                   title={item.title}
                   aria-label={`${item.title}, ${item.regulationTitle}, ${presentation.badge}`}
                   className="ws-interactive flex items-center justify-between gap-3 px-4 py-4 hover:bg-[#f7f7f7]"

@@ -1939,6 +1939,236 @@
   background: var(--bg-soft);
 }
 
+/* ── Official Reader Fixup Extensions (Konteks 1) ───────────────────── */
+.officialAlertBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid color-mix(in oklab, var(--diff-del-ink) 32%, transparent);
+  background: var(--diff-del-bg);
+  color: var(--diff-del-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.officialAlertActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.treeNestedList {
+  margin: 2px 0 4px 10px;
+  padding: 0 0 0 8px;
+  list-style: none;
+  border-left: 1px solid var(--line-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.officialArticleActions {
+  margin-top: 6px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.shell .officialArticleActionBtn,
+.shell .officialArticleJurisBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.shell .officialArticleActionBtn {
+  border: 1px solid var(--line-border);
+  background: var(--bg-card);
+  color: var(--ink-mute);
+}
+
+.shell .officialArticleActionBtn:hover {
+  background: var(--bg-soft);
+  border-color: var(--line-strong);
+  color: var(--ink-primary);
+}
+
+.shell .officialArticleJurisBtn {
+  border: 1px solid var(--ink-strong);
+  background: var(--ink-strong);
+  color: #ffffff;
+}
+
+.shell .officialArticleJurisBtn:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+:global(.dark) .shell .officialArticleJurisBtn {
+  background: #eeeeee;
+  border-color: #eeeeee;
+  color: #111111;
+}
+
+.personaWatchList {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.exportActionsStack {
+  margin-top: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.discussionArticleBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.shell .discussionArticleSubtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.discussionPickerWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.discussionPickerLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+
+.shell .discussionSelect {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-border);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Mobile Sticky Bottom Bar & Drawers (< 1024px) */
+.mobileBottomBar {
+  display: none;
+}
+
+.mobileSheetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(12, 12, 12, 0.48);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+}
+
+@media (min-width: 1024px) {
+  .mobileSheetBackdrop {
+    display: none;
+  }
+}
+
+.mobileTocDrawer {
+  width: min(88vw, 380px);
+  height: 100dvh;
+  background: var(--bg-card);
+  border-right: 1px solid var(--line-border);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 24px 56px -18px rgba(0, 0, 0, 0.45);
+}
+
+.mobileBottomSheet {
+  width: 100%;
+  max-height: 86dvh;
+  background: var(--bg-card);
+  border-top: 1px solid var(--line-border);
+  border-radius: 14px 14px 0 0;
+  padding: 16px 16px max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 -16px 40px -16px rgba(0, 0, 0, 0.35);
+}
+
+.mobileSheetHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-border);
+  flex-shrink: 0;
+}
+
+.shell .mobileSheetClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--ink-primary);
+}
+
+.mobileDrawerBody,
+.mobileSheetBody {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.mobileShortcutRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* ── Responsive ─────────────────────────────────────────────────────── */
 @media (max-width: 1120px) {
   .workspaceGrid {
@@ -1949,6 +2179,73 @@
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .officialDesktopOnly {
+    display: none;
+  }
+
+  .workspaceGrid:has(.officialDesktopOnly) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell:has(.mobileBottomBar) .container {
+    padding-bottom: 92px;
+  }
+
+  .mobileBottomBar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 45;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--line-border);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--bg-card) 92%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    backdrop-filter: blur(14px) saturate(1.3);
+    box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.32);
+  }
+
+  .shell .mobilePillBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 15px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    min-width: 0;
+  }
+
+  .shell .mobilePillBtnSecondary {
+    border: 1px solid var(--line-border);
+    background: var(--bg-card);
+    color: var(--ink-primary);
+  }
+
+  .shell .mobilePillBtnPrimary {
+    background: var(--ink-strong);
+    color: #ffffff;
+  }
+
+  :global(.dark) .shell .mobilePillBtnPrimary {
+    background: #eeeeee;
+    color: #111111;
+  }
+
+  .mobilePillText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

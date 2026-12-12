@@ -39,6 +39,7 @@ import {
 import JuriscopeMark from "@/components/juriscope-mark";
 import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar";
 import { signOut } from "@/lib/auth-client";
+import { toUnifiedPasalHref } from "@/lib/regulation-search";
 import {
   hasFallbackSourceSummary,
   shouldShowAssistantActions,
@@ -113,10 +114,10 @@ function formatContextFromChat(title: string, ctx: ChatContext): AssistantMockCo
       selectedText: "selectedText" in ctx ? ctx.selectedText : undefined,
     };
   }
-  const href = "href" in ctx ? ctx.href : `/regulasi/${ctx.ref.replace(/^\//, "")}`;
+  const rawHref = "href" in ctx ? ctx.href : `/regulasi/${ctx.ref.replace(/^\//, "")}`;
   return {
     label: cleanTitle,
-    href,
+    href: toUnifiedPasalHref(rawHref),
     selectedText: "selectedText" in ctx ? ctx.selectedText : undefined,
   };
 }
@@ -136,7 +137,7 @@ function InlineSegments({ segments }: { segments: AssistantInlineSegment[] }) {
           return (
             <Link
               key={idx}
-              href={seg.href}
+              href={toUnifiedPasalHref(seg.href)}
               className="font-medium text-[var(--ws-ink)] underline decoration-[var(--ws-ink-muted)] underline-offset-4 hover:decoration-[var(--ws-ink)]"
             >
               {seg.label}
@@ -175,7 +176,7 @@ function AssistantStructuredBody({
                 ? section.split(/(\[\d+\])/g).map((part, i) => {
                     const marker = /^\[(\d+)\]$/.exec(part);
                     const source = marker && citations[Number(marker[1]) - 1];
-                    return source ? <Link key={i} href={source.href} aria-label={source.label}
+                    return source ? <Link key={i} href={toUnifiedPasalHref(source.href)} aria-label={source.label}
                       target={source.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer"
                       title={source.label} className="font-semibold underline underline-offset-2">{part}</Link> : part;
                   })
@@ -236,7 +237,7 @@ function ExpandableCitationCard({
     <div className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)]">
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <Link
-          href={citation.href}
+          href={toUnifiedPasalHref(citation.href)}
           target={citation.href.startsWith("https://") ? "_blank" : undefined}
           rel="noreferrer"
           className="ws-interactive inline-flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:underline hover:underline-offset-2"
@@ -278,7 +279,7 @@ function ExpandableCitationCard({
             “{citation.quote}”
           </blockquote>
           <Link
-            href={citation.href}
+            href={toUnifiedPasalHref(citation.href)}
             target={citation.href.startsWith("https://") ? "_blank" : undefined}
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ws-ink)] underline underline-offset-4 hover:text-[var(--ws-ink-muted)]"
