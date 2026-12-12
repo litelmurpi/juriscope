@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { officialSourceUrl } from "./official-document/source";
 import type { RegulationChangeStatus } from "./regulation-catalog";
 import { findLocalResults, type RegulationSearch } from "./regulation-search";
 
@@ -139,9 +140,13 @@ export async function getRegulation(path: string) {
   }
 
   const work = parsed.data.work;
+  const officialCandidate = [parsed.data.source_url, work.source_url]
+    .map((candidate) => (candidate ? officialSourceUrl(candidate) : null))
+    .find((url): url is string => url !== null);
+
   return {
     state: "ready" as const,
     work,
-    sourceUrl: httpsLink(parsed.data.source_url) ?? httpsLink(work.source_url),
+    sourceUrl: officialCandidate ?? httpsLink(parsed.data.source_url) ?? httpsLink(work.source_url),
   };
 }

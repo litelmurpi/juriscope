@@ -438,6 +438,50 @@
   gap: 3px;
 }
 
+.chapterRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.shell .chapterToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  color: var(--ink-mute);
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.shell .chapterToggleBtn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.shell .chapterNavBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  text-align: left;
+  transition: background-color 0.16s var(--ease);
+}
+
+.shell .chapterNavBtn:hover {
+  background: var(--bg-subtle);
+}
+
 .shell .chapterBtn {
   display: flex;
   align-items: center;
@@ -1099,6 +1143,10 @@
   gap: 16px;
 }
 
+.altPanel[hidden] {
+  display: none;
+}
+
 .summaryCard,
 .personaCard,
 .timelineCard,
@@ -1130,6 +1178,15 @@
   font-size: 14.5px;
   line-height: 1.6;
   color: var(--ink-mute);
+}
+
+.shell .personaCard p.personaDisclaimer {
+  margin: 10px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-hairline);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-faint);
 }
 
 .timelineList {

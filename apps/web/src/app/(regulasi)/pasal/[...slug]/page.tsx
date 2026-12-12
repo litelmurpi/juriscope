@@ -112,34 +112,37 @@ function OfficialPasalSkeleton({
 
 async function OfficialPasalLoader({
   frbrPath,
-  work,
-  sourceFallback,
-  userId,
   initialMode,
   initialTab,
   initialDraft,
 }: {
   frbrPath: string;
-  work: OfficialWorkMetadata | null;
-  sourceFallback: string | null;
-  userId: string | null;
   initialMode: "baca" | "perubahan";
   initialTab?: string;
   initialDraft?: string;
 }) {
-  const [result, initialSaved] = await Promise.all([
+  const [regResult, docResult, user] = await Promise.all([
+    getRegulation(frbrPath),
     getOfficialDocument(frbrPath),
-    isRegulationSaved(userId ?? undefined, frbrPath),
+    getOptionalWorkspaceUser(),
   ]);
 
+  if (regResult.state === "not-found" && docResult.state === "failed") {
+    notFound();
+  }
+
+  const work: OfficialWorkMetadata | null = regResult.state === "ready" ? regResult.work : null;
+  const sourceFallback = regResult.state === "ready" ? regResult.sourceUrl : null;
+  const initialSaved = await isRegulationSaved(user?.id, frbrPath);
+
   const preparedResult =
-    result.state === "ready"
+    docResult.state === "ready"
       ? {
           state: "ready" as const,
-          document: buildInitialReaderDocument(result.document),
-          outline: result.outline,
+          document: buildInitialReaderDocument(docResult.document),
+          outline: docResult.outline,
         }
-      : result;
+      : docResult;
 
   return (
     <OfficialPasalView
@@ -147,7 +150,7 @@ async function OfficialPasalLoader({
       work={work}
       sourceFallback={sourceFallback}
       documentResult={preparedResult}
-      initialUserId={userId}
+      initialUserId={user?.id ?? null}
       initialSaved={initialSaved}
       initialMode={initialMode}
       initialTab={initialTab}
@@ -218,26 +221,12 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
   if (!frbrPath) notFound();
 
   void getOfficialDocument(frbrPath);
-  const [regResult, user] = await Promise.all([
-    getRegulation(frbrPath),
-    getOptionalWorkspaceUser(),
-  ]);
-
-  if (regResult.state === "not-found") {
-    notFound();
-  }
-
-  const work: OfficialWorkMetadata | null = regResult.state === "ready" ? regResult.work : null;
-  const sourceFallback = regResult.state === "ready" ? regResult.sourceUrl : null;
 
   return (
-    <JuriscopePageFrame currentPage="/jelajah" isLoggedIn={Boolean(user)}>
-      <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={work} />}>
+    <JuriscopePageFrame currentPage="/jelajah">
+      <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={null} />}>
         <OfficialPasalLoader
           frbrPath={frbrPath}
-          work={work}
-          sourceFallback={sourceFallback}
-          userId={user?.id ?? null}
           initialMode={initialMode}
           initialTab={tab}
           initialDraft={draft}

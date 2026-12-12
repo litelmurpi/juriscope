@@ -394,6 +394,12 @@ function renderScaledLines(
   });
 }
 
+function getExplainStatusLabel(mode: ExplainResponse["mode"]): string {
+  if (mode === "fallback") return "Ringkasan otomatis (non-AI)";
+  if (mode === "cache") return "Ringkasan tersimpan berbasis pasal";
+  return "Penjelasan AI berbasis naskah resmi";
+}
+
 function OfficialPaperNode({
   node,
   depth = 0,
@@ -408,6 +414,7 @@ function OfficialPaperNode({
   onTogglePenutup,
   onJumpToAnchor,
   onCopyLink,
+  onCopyText,
   onAskJuris,
   onLoadStub,
   loadingNodeIds,
@@ -425,7 +432,8 @@ function OfficialPaperNode({
   showOriginalMarkers: boolean;
   onTogglePenutup: () => void;
   onJumpToAnchor: (id: string) => void;
-  onCopyLink: (id: string) => void;
+  onCopyLink: (id: string) => Promise<boolean>;
+  onCopyText: (payload: string) => Promise<boolean>;
   onAskJuris: (articleNumber: string, nodeId: string, text: string) => void;
   onLoadStub: (id: string) => void;
   loadingNodeIds: Set<string>;
@@ -454,6 +462,7 @@ function OfficialPaperNode({
         onTogglePenutup={onTogglePenutup}
         onJumpToAnchor={onJumpToAnchor}
         onCopyLink={onCopyLink}
+        onCopyText={onCopyText}
         onAskJuris={onAskJuris}
         onLoadStub={onLoadStub}
         loadingNodeIds={loadingNodeIds}
@@ -686,10 +695,12 @@ function OfficialPaperNode({
               type="button"
               className={styles.officialArticleActionBtn}
               aria-label={`Salin tautan ${articleHeading}`}
-              onClick={() => {
-                onCopyLink(node.id);
-                setCopiedLink(true);
-                window.setTimeout(() => setCopiedLink(false), 1800);
+              onClick={async () => {
+                const ok = await onCopyLink(node.id);
+                if (ok) {
+                  setCopiedLink(true);
+                  window.setTimeout(() => setCopiedLink(false), 1800);
+                }
               }}
             >
               {copiedLink ? (
@@ -706,13 +717,11 @@ function OfficialPaperNode({
               aria-label={`Salin teks ${articleHeading}`}
               onClick={async () => {
                 const payload = `${articleHeading}\n${plainText}`.trim();
-                try {
-                  await navigator.clipboard?.writeText(payload);
-                } catch {
-                  // Ignore clipboard restrictions in headless contexts.
+                const ok = await onCopyText(payload);
+                if (ok) {
+                  setCopiedText(true);
+                  window.setTimeout(() => setCopiedText(false), 1800);
                 }
-                setCopiedText(true);
-                window.setTimeout(() => setCopiedText(false), 1800);
               }}
             >
               {copiedText ? (
@@ -1106,6 +1115,11 @@ export function OfficialPasalView({
   const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
   const [startingChatNodeId, setStartingChatNodeId] = React.useState<string | null>(null);
   const [chatError, setChatError] = React.useState<string | null>(null);
+  const [clipboardError, setClipboardError] = React.useState<string | null>(null);
+  const [hasActiveDiscussionDraft, setHasActiveDiscussionDraft] = React.useState(false);
+  const [discussionMounted, setDiscussionMounted] = React.useState(
+    () => resolveInitialTab(initialTab) === "diskusi",
+  );
   const [mobileTocOpen, setMobileTocOpen] = React.useState(false);
   const [mobileAnalysisOpen, setMobileAnalysisOpen] = React.useState(false);
 
@@ -1141,6 +1155,9 @@ export function OfficialPasalView({
   const [activeArticleId, setActiveArticleId] = React.useState<string | null>(
     () => articles[0]?.id ?? null,
   );
+  const [discussionArticleId, setDiscussionArticleId] = React.useState<string | null>(
+    () => articles[0]?.id ?? null,
+  );
   const [activeOutlineId, setActiveOutlineId] = React.useState<string | null>(
     () => articles[0]?.id ?? outline[0]?.id ?? null,
   );
@@ -1152,9 +1169,20 @@ export function OfficialPasalView({
     }
   }, [activeArticleId, articles]);
 
+  React.useEffect(() => {
+    if (!discussionArticleId && articles.length > 0) {
+      setDiscussionArticleId(articles[0].id);
+    }
+  }, [articles, discussionArticleId]);
+
   const activeArticle: FlattenedOfficialArticle | null = React.useMemo(
     () => articles.find((a) => a.id === activeArticleId) ?? articles[0] ?? null,
     [activeArticleId, articles],
+  );
+
+  const discussionArticle: FlattenedOfficialArticle | null = React.useMemo(
+    () => articles.find((a) => a.id === discussionArticleId) ?? activeArticle ?? articles[0] ?? null,
+    [activeArticle, articles, discussionArticleId],
   );
 
   const risksByNodeId = React.useMemo(() => {
@@ -1173,6 +1201,11 @@ export function OfficialPasalView({
     for (const list of risksByNodeId.values()) count += list.length;
     return count;
   }, [risksByNodeId]);
+
+  const riskArticleCount = React.useMemo(
+    () => articles.filter((art) => (risksByNodeId.get(art.id)?.length ?? 0) > 0).length,
+    [articles, risksByNodeId],
+  );
 
   const flaggedArticleCount = React.useMemo(
     () =>
@@ -1493,14 +1526,36 @@ export function OfficialPasalView({
     const rawHash = window.location.hash;
     if (rawHash) {
       const resolved = resolveAnchorTarget(rawHash, outline, nodesRef.current);
-      setDraftTargetId(resolved?.targetId ?? rawHash.replace(/^#/, ""));
+      const targetId = resolved?.targetId ?? rawHash.replace(/^#/, "");
+      setDraftTargetId(targetId);
+      setDiscussionArticleId(targetId);
       void jumpToAnchorRef.current(rawHash, false);
     } else {
       const initialArticles = extractArticlesFromNodes(nodesRef.current);
-      setDraftTargetId(initialArticles[0]?.id ?? null);
+      const firstId = initialArticles[0]?.id ?? null;
+      setDraftTargetId(firstId);
+      setDiscussionArticleId(firstId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const lastSyncedOutlineRef = React.useRef<string | null>(activeOutlineId);
+  React.useEffect(() => {
+    if (typeof window === "undefined" || activeTab !== "isi" || !activeOutlineId) return;
+    if (activeOutlineId === lastSyncedOutlineRef.current) return;
+    lastSyncedOutlineRef.current = activeOutlineId;
+    const timer = window.setTimeout(() => {
+      if (Date.now() < suppressScrollspyUntilRef.current) return;
+      const nextHash = `#${activeOutlineId}`;
+      if (window.location.hash.toLowerCase() === nextHash.toLowerCase()) return;
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}${nextHash}`,
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [activeOutlineId, activeTab]);
 
   React.useEffect(() => {
     const onHashChange = () => {
@@ -1635,6 +1690,9 @@ export function OfficialPasalView({
   const normalizedFrbr = frbrPath.replace(/^\//, "").toLowerCase();
   const activeArticleRef = activeArticle
     ? `${normalizedFrbr}#${activeArticle.id.toLowerCase()}`
+    : null;
+  const discussionArticleRef = discussionArticle
+    ? `${normalizedFrbr}#${discussionArticle.id.toLowerCase()}`
     : null;
   const isValidExportRef = Boolean(activeArticleRef && articleRefPattern.test(activeArticleRef));
   const currentExplainKey = activeArticleRef ? `${activeArticleRef}:${selectedPersona}` : null;
@@ -1866,14 +1924,52 @@ export function OfficialPasalView({
     [normalizedFrbr, startAssistantChat, startingChatNodeId, title],
   );
 
-  const handleCopyLink = React.useCallback((nodeId: string) => {
-    if (typeof window === "undefined") return;
-    const nextUrl = `${window.location.pathname}${window.location.search}#${nodeId}`;
-    const fullUrl = `${window.location.origin}${nextUrl}`;
-    window.history.replaceState(null, "", nextUrl);
-    setActiveOutlineId(nodeId);
-    void navigator.clipboard?.writeText(fullUrl).catch(() => {});
-  }, []);
+  const writeClipboardText = React.useCallback(
+    async (text: string, errorMessage: string): Promise<boolean> => {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        setClipboardError(errorMessage);
+        return false;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        setClipboardError(null);
+        return true;
+      } catch {
+        setClipboardError(errorMessage);
+        return false;
+      }
+    },
+    [],
+  );
+
+  const handleCopyLink = React.useCallback(
+    async (nodeId: string): Promise<boolean> => {
+      if (typeof window === "undefined") return false;
+      const nextUrl = `${window.location.pathname}${window.location.search}#${nodeId}`;
+      const fullUrl = `${window.location.origin}${nextUrl}`;
+      window.history.replaceState(null, "", nextUrl);
+      setActiveOutlineId(nodeId);
+      return writeClipboardText(
+        fullUrl,
+        "Gagal menyalin otomatis. Salin tautan secara manual.",
+      );
+    },
+    [writeClipboardText],
+  );
+
+  const handleCopyText = React.useCallback(
+    (payload: string) =>
+      writeClipboardText(payload, "Gagal menyalin otomatis. Salin teks secara manual."),
+    [writeClipboardText],
+  );
+
+  const openDiscussionTab = React.useCallback(() => {
+    setDiscussionMounted(true);
+    if (!hasActiveDiscussionDraft && activeArticleId) {
+      setDiscussionArticleId(activeArticleId);
+    }
+    setActiveTab("diskusi");
+  }, [activeArticleId, hasActiveDiscussionDraft]);
 
   const handleToggleNotification = React.useCallback(() => {
     if (!activeUserId) {
@@ -2108,6 +2204,9 @@ export function OfficialPasalView({
         node.item.label ?? OUTLINE_FALLBACK_LABELS[node.item.kind] ?? node.item.id;
       const isChapter = node.item.kind === "chapter";
       const hasChildren = node.children.length > 0;
+      const isActive = activeOutlineId === node.item.id;
+      const riskCount = risksByNodeId.get(node.item.id)?.length ?? 0;
+      const isAmended = amendmentArticleIds.has(node.item.id);
 
       if (hasChildren || isChapter) {
         const isCollapsed = isTreeFiltering ? false : Boolean(collapsedChapters[node.item.id]);
@@ -2132,21 +2231,44 @@ export function OfficialPasalView({
 
         return (
           <li key={node.item.id} className={styles.chapterGroup}>
-            <button
-              type="button"
-              className={styles.chapterBtn}
-              aria-expanded={!isCollapsed}
-              onClick={() => toggleChapterCollapsed(node.item.id)}
-            >
-              <ChevronDown
-                size={12}
-                aria-hidden="true"
-                className={isCollapsed ? styles.chevronCollapsed : undefined}
-              />
-              <span className="truncate">
-                {node.item.heading ? `${displayLabel} — ${node.item.heading}` : displayLabel}
-              </span>
-            </button>
+            <div className={styles.chapterRow}>
+              <button
+                type="button"
+                className={styles.chapterToggleBtn}
+                aria-expanded={!isCollapsed}
+                aria-label={`${isCollapsed ? "Bentangkan" : "Ciutkan"} ${displayLabel}`}
+                onClick={() => toggleChapterCollapsed(node.item.id)}
+              >
+                <ChevronDown
+                  size={12}
+                  aria-hidden="true"
+                  className={isCollapsed ? styles.chevronCollapsed : undefined}
+                />
+              </button>
+              <button
+                type="button"
+                className={`${styles.chapterNavBtn} ${isActive ? styles.articleItemActive : ""}`}
+                onClick={() => onSelectAnchor(node.item.id)}
+              >
+                <span className="truncate">
+                  {node.item.heading ? `${displayLabel} — ${node.item.heading}` : displayLabel}
+                </span>
+                {pageMode === "perubahan" && (riskCount > 0 || isAmended) ? (
+                  <span className={styles.articleDiffMeta}>
+                    {riskCount > 0 && (
+                      <span className={styles.badgeM} title="Perlu Diwaspadai">
+                        W{riskCount}
+                      </span>
+                    )}
+                    {isAmended && (
+                      <span className={styles.badgeM} title="Ketentuan Perubahan">
+                        M
+                      </span>
+                    )}
+                  </span>
+                ) : null}
+              </button>
+            </div>
 
             {!isCollapsed && visibleChildren.length > 0 && (
               <ul className={depth === 0 ? styles.articleList : styles.treeNestedList}>
@@ -2169,10 +2291,6 @@ export function OfficialPasalView({
           </li>
         );
       }
-
-      const isActive = activeOutlineId === node.item.id;
-      const riskCount = risksByNodeId.get(node.item.id)?.length ?? 0;
-      const isAmended = amendmentArticleIds.has(node.item.id);
 
       return (
         <li key={node.item.id}>
@@ -2229,11 +2347,7 @@ export function OfficialPasalView({
   }, [nodes]);
 
   const explainStatusLabel = activeExplainData
-    ? activeExplainData.mode === "fallback"
-      ? "Ringkasan otomatis (non-AI)"
-      : activeExplainData.mode === "cache"
-        ? "Ringkasan tersimpan berbasis pasal"
-        : "Penjelasan AI berbasis naskah resmi"
+    ? getExplainStatusLabel(activeExplainData.mode)
     : null;
 
   const renderTreeSearchControls = (inputId: string) => (
@@ -2620,6 +2734,21 @@ export function OfficialPasalView({
           </div>
         ) : null}
 
+        {clipboardError ? (
+          <div role="alert" className={styles.officialAlertBanner}>
+            <span>{clipboardError}</span>
+            <div className={styles.officialAlertActions}>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setClipboardError(null)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {/* Sub-Navigation Tabs — Konteks 1 */}
         <div className={styles.tabsBar} role="tablist" aria-label="Bagian dokumen">
           <button
@@ -2663,7 +2792,7 @@ export function OfficialPasalView({
             role="tab"
             aria-selected={activeTab === "diskusi"}
             className={`${styles.tabBtn} ${activeTab === "diskusi" ? styles.tabBtnActive : ""}`}
-            onClick={() => setActiveTab("diskusi")}
+            onClick={openDiscussionTab}
           >
             Diskusi
           </button>
@@ -2921,6 +3050,7 @@ export function OfficialPasalView({
                                           onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
                                           onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
                                           onCopyLink={handleCopyLink}
+                                          onCopyText={handleCopyText}
                                           onAskJuris={handleAskJuris}
                                           onLoadStub={(id) => void fetchRootNodes([id])}
                                           loadingNodeIds={loadingNodeIds}
@@ -2948,6 +3078,7 @@ export function OfficialPasalView({
                                 onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
                                 onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
                                 onCopyLink={handleCopyLink}
+                                onCopyText={handleCopyText}
                                 onAskJuris={handleAskJuris}
                                 onLoadStub={(id) => void fetchRootNodes([id])}
                                 loadingNodeIds={loadingNodeIds}
@@ -3085,7 +3216,7 @@ export function OfficialPasalView({
               <p className={styles.summaryLead}>{title}</p>
               <p className={styles.personaBody}>
                 {documentResult.state === "ready"
-                  ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemindai deterministik mendeteksi ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${flaggedArticleCount} pasal yang termuat.`
+                  ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemindai deterministik mendeteksi ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${riskArticleCount} pasal yang termuat.`
                   : "Metadata naskah resmi tersedia; buka tab Dokumen Resmi PDF untuk mengakses sumber asli."}
               </p>
             </div>
@@ -3101,7 +3232,15 @@ export function OfficialPasalView({
                         DAMPAK PASAL {activeArticle.number} · {persona.label.toUpperCase()}
                       </span>
                       {cached ? (
-                        <p>{cached.impact}</p>
+                        <>
+                          <span className={styles.personaMetaBadge}>
+                            {getExplainStatusLabel(cached.mode)}
+                          </span>
+                          <p>{cached.impact}</p>
+                          <p className={styles.personaDisclaimer}>
+                            Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
+                          </p>
+                        </>
                       ) : (
                         <div className={styles.personaStatusBox}>
                           <button
@@ -3245,16 +3384,20 @@ export function OfficialPasalView({
           </section>
         )}
 
-        {/* Tab Panel: Diskusi */}
-        {activeTab === "diskusi" && (
-          <section className={styles.altPanel} aria-label="Diskusi publik pasal">
-            {activeArticle && activeArticleRef ? (
+        {/* Tab Panel: Diskusi (tetap mounted setelah dibuka agar ketikan draf tidak hilang saat pindah tab) */}
+        {(discussionMounted || activeTab === "diskusi") && (
+          <section
+            className={styles.altPanel}
+            aria-label="Diskusi publik pasal"
+            hidden={activeTab !== "diskusi"}
+          >
+            {discussionArticle && discussionArticleRef ? (
               <div className={`ws-embedded ${styles.summaryCard}`}>
                 <div className={styles.discussionArticleBar}>
                   <div>
                     <span className={styles.cardHeading}>PASAL YANG DIDISKUSIKAN</span>
                     <p className={styles.discussionArticleSubtitle}>
-                      {shortCode} · Pasal {activeArticle.number}
+                      {shortCode} · Pasal {discussionArticle.number}
                     </p>
                   </div>
                   {articles.length > 1 ? (
@@ -3264,10 +3407,12 @@ export function OfficialPasalView({
                       </label>
                       <select
                         id="official-discussion-article-select"
-                        value={activeArticle.id}
+                        value={discussionArticle.id}
                         onChange={(event) => {
                           const nextId = event.target.value;
                           setActiveInitialDraft(undefined);
+                          setHasActiveDiscussionDraft(false);
+                          setDiscussionArticleId(nextId);
                           setActiveArticleId(nextId);
                           setActiveOutlineId(nextId);
                           if (typeof window !== "undefined") {
@@ -3291,17 +3436,18 @@ export function OfficialPasalView({
                 </div>
 
                 <ArticleDiscussionPanel
-                  key={activeArticleRef}
-                  articleRef={activeArticleRef}
-                  articleNumber={activeArticle.number}
+                  key={discussionArticleRef}
+                  articleRef={discussionArticleRef}
+                  articleNumber={discussionArticle.number}
                   regulationPath={frbrPath}
                   isLoggedIn={isLoggedIn}
                   initialDraftId={
-                    draftTargetId && activeArticle.id === draftTargetId
+                    draftTargetId && discussionArticle.id === draftTargetId
                       ? activeInitialDraft
                       : undefined
                   }
                   returnPathPrefix="/pasal"
+                  onDraftStateChange={setHasActiveDiscussionDraft}
                 />
               </div>
             ) : (
@@ -3495,7 +3641,7 @@ export function OfficialPasalView({
                   className={styles.actionBtnPrimary}
                   onClick={() => {
                     setMobileAnalysisOpen(false);
-                    setActiveTab("diskusi");
+                    openDiscussionTab();
                   }}
                 >
                   <MessageSquare size={14} aria-hidden="true" />

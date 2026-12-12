@@ -150,6 +150,14 @@ export function pdfLinks(html: string, source: URL, frbr: string) {
   return candidates;
 }
 
+export function officialSourceUrl(value: string): string | null {
+  return officialUrl(value)?.href ?? null;
+}
+
+export function isOfficialSourceUrl(value: string): boolean {
+  return officialUrl(value) !== null;
+}
+
 export function validateSource(value: string) {
   const url = officialUrl(value);
   if (!url) throw new SourceFailure("source-unreachable", value, "Sumber harus berupa URL HTTPS domain pemerintah.");

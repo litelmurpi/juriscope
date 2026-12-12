@@ -83,6 +83,7 @@ export function ArticleDiscussionPanel({
   isLoggedIn,
   initialDraftId,
   returnPathPrefix = "/regulasi",
+  onDraftStateChange,
 }: {
   articleRef: string;
   articleNumber: string;
@@ -90,6 +91,7 @@ export function ArticleDiscussionPanel({
   isLoggedIn: boolean;
   initialDraftId?: string;
   returnPathPrefix?: "/pasal" | "/regulasi";
+  onDraftStateChange?: (hasActiveDraft: boolean) => void;
 }) {
   const router = useRouter();
   const [thread, setThread] = useState<ThreadData | null>(null);
@@ -181,6 +183,15 @@ export function ArticleDiscussionPanel({
     void loadThread();
     void loadUserDrafts();
   }, [loadThread, loadUserDrafts]);
+
+  useEffect(() => {
+    onDraftStateChange?.(
+      composerOpen ||
+        body.trim().length > 0 ||
+        proposedText.trim().length > 0 ||
+        polishPreview !== null,
+    );
+  }, [body, composerOpen, onDraftStateChange, polishPreview, proposedText]);
 
   const performVote = useCallback(
     async (commentId: string) => {

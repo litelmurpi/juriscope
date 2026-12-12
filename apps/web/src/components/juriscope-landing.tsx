@@ -4,7 +4,7 @@ import * as React from "react"
 import { Moon, Search, Sun } from "lucide-react"
 import JuriscopeMark from "./juriscope-mark"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
-import { findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
+import { buildReadHref, findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
 import { POPULAR_TOPICS } from "@/lib/regulation-catalog"
 import { useSession } from "@/lib/auth-client"
 import { gsap } from "gsap"
@@ -1760,7 +1760,7 @@ function LandingSearch() {
           const suggestion = suggestions[active]
           if (suggestion) {
             event.preventDefault()
-            window.location.assign(suggestion.href)
+            window.location.assign(buildReadHref(suggestion.href))
           }
         }}>
           <label className="cnl-sr" htmlFor="cnl-hero-query">Judul, topik, atau nomor pasal</label>
@@ -1820,7 +1820,7 @@ function LandingSearch() {
               const title = response?.state === "ready" ? match.title : match.title + " (" + match.description + ")"
               return (
                 <li id={"cnl-option-" + index} key={match.href} role="option" aria-selected={active === index}
-                  onPointerDown={(event) => event.preventDefault()} onClick={() => window.location.assign(match.href)}>
+                  onPointerDown={(event) => event.preventDefault()} onClick={() => window.location.assign(buildReadHref(match.href))}>
                   <span className="cnl-search-kind" title={match.kind}>{match.kind}</span>
                   <span className="cnl-search-name" title={title}>{title}</span>
                   <span className="cnl-search-year">{match.year}</span>
