@@ -2,7 +2,7 @@
 
 | Metadata | Keterangan |
 | :--- | :--- |
-| **Versi** | v1.6 |
+| **Versi** | v1.7 |
 | **Acuan** | [PRD.md](PRD.md) v1.7 · [DESIGN.md](DESIGN.md) |
 | **Tanggal** | 12 Desember 2026 |
 
@@ -95,7 +95,7 @@
 | 1 | `/` | `(marketing)/page.tsx` | ✅ Ada | ❌ | Beranda + Pencarian Hero + Katalog: F1.1–F1.3 |
 | 2 | `/jelajah` | `(regulasi)/jelajah/page.tsx` | ✅ Ada | ❌ (notifikasi ✅) | Jelajah & Pencarian Terpadu: pencarian peraturan (`?q=...` menampilkan hasil langsung menggantikan **Perubahan Terbaru**; route `/cari` dialihkan ke `/jelajah`), seluruh hasil pencarian katalog lokal & Pasal.id mengarah ke `/pasal/...` (`?mode=baca#pasal-N` saat klik judul/autocomplete, `#pasal-N` saat klik `Lihat Perubahan →`), tombol lonceng notifikasi wajib login (F1.5), & telusuri per jenis peraturan |
 | 3 | `/about` | `(marketing)/about/page.tsx` | ✅ Ada | ❌ | Tentang Juriscope: masalah, SDG 16, Putusan MK 91/2020, cara kerja Hybrid (Engine + AI), sumber data resmi, disclaimer |
-| 4 | `/pasal/[...slug]` | `(regulasi)/pasal/[...slug]/page.tsx` | ✅ Ada | ❌ (simpan, diskusi & notifikasi ✅) | **Workspace Terpadu 3-Kolom Konteks 1**: menangani slug katalog lokal (`/pasal/umkm-7`, dst.) sekaligus FRBR regulasi resmi Pasal.id (`/pasal/akn/id/...`) dengan mesin ekstraksi PDF naskah asli (`getOfficialDocument` + progressive loading `/api/regulasi/nodes`), mode `?mode=baca` (*Naskah Utuh*) ↔ default perubahan (*Perlu Diwaspadai*, `DAMPAKNYA BUAT SAYA` via `/api/ai/explain`, `Identitas Resmi`, `Relasi Peraturan`), 6 sub-tab (`Ringkasan`, `Isi Peraturan`, `Riwayat Perubahan`, `Peraturan Terkait` + `CitationGraphPanel`, `Diskusi` + `ArticleDiscussionPanel`, `Dokumen Resmi PDF`), tombol ekspor RDPU PDF & Kartu Fakta PNG tanpa login, aksi per pasal (`Salin tautan`, `Salin teks`, `Tanya Juris`), laci/sheet mobile `< 1024px`, Zoom `75%–150%`, serta redirect kompatibilitas dari `/regulasi/[...frbr]` → `/pasal/[...frbr]?mode=baca` |
+| 4 | `/pasal/[...slug]` | `(regulasi)/pasal/[...slug]/page.tsx` | ✅ Ada | ❌ (simpan, diskusi & notifikasi ✅) | **Workspace Terpadu 3-Kolom Konteks 1**: menangani slug katalog lokal (`/pasal/umkm-7`, dst.) sekaligus FRBR regulasi resmi Pasal.id (`/pasal/akn/id/...`) dengan mesin ekstraksi PDF naskah asli (`getOfficialDocument` + progressive loading `/api/regulasi/nodes`), mode `?mode=baca` (*Naskah Utuh*) ↔ default **Mode Perubahan Otomatis** (`/api/regulasi/diff` — *auto-pairing* peraturan perubahan & induk secara kronologis, *Working Tree* `M`/`A`/`D`/`W` + `+N -M`, tampilan `Unified View`, `Split View`, & `Naskah Asli`, *Pemilih Versi / Ganti Pembanding* inline + parameter `?pembanding=...`), panel **Perlu Diwaspadai**, **Dampaknya Buat Saya** dua-versi via `/api/ai/explain`, `Identitas Resmi`, & `Relasi Peraturan`, 6 sub-tab (`Ringkasan`, `Isi Peraturan`, `Riwayat Perubahan`, `Peraturan Terkait` + `CitationGraphPanel`, `Diskusi` + `ArticleDiscussionPanel`, `Dokumen Resmi PDF`), tombol ekspor RDPU PDF & Kartu Fakta PNG dua-versi tanpa login, aksi per pasal (`Salin tautan`, `Salin teks`, `Tanya Juris`), laci/sheet mobile `< 1024px`, Zoom `75%–150%`, serta redirect kompatibilitas dari `/regulasi/[...frbr]` → `/pasal/[...frbr]?mode=baca` |
 | 5 | `/sandbox` | `(regulasi)/sandbox/page.tsx` | ⏳ Belum | ❌ | Uji Draf Sendiri: F7.1–F7.4, hasil memakai komponen Workspace |
 | 6 | `/masuk` | `(auth)/masuk/page.tsx` | ⏳ Belum | — | Login Google/Email + tombol 1-klik Penguji Demo (F6.4). Bisa juga dibuka sebagai modal dari Workspace |
 | 7 | `/not-found` | `not-found.tsx` | ⏳ Belum | ❌ | 404 ramah + tautan ke katalog & Sandbox |
@@ -110,6 +110,8 @@
 | `/api/auth/[...all]` | `/masuk`, Workspace (komentar/upvote) |
 | `/api/regulations` | `/` |
 | `/api/regulations/[slug]` | `/pasal/[slug]` |
+| `/api/regulasi/nodes` | `/pasal/[...slug]` (progressive loading struktur naskah resmi PDF) |
+| `/api/regulasi/diff` | `/pasal/[...slug]` (auto-pairing versi & diff otomatis naskah resmi PDF) |
 | `/api/ai/explain` | `/pasal/[slug]` (tab Dampaknya Buat Saya) |
 | `/api/ai/polish` | `/pasal/[slug]` (form Beri Masukan) |
 | `/api/comments` · `/api/comments/[id]/upvote` | `/pasal/[slug]` (tab Suara Warga) |

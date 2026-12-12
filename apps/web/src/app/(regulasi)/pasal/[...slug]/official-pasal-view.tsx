@@ -79,6 +79,11 @@ import {
   getOfficialArticleRisks,
   type OfficialArticleRisk,
 } from "@/lib/official-analysis";
+import type {
+  OfficialDiffApiResponse,
+  OfficialDiffUnitPayload,
+  OfficialDiffVersionCandidate,
+} from "@/lib/official-document/diff-types";
 import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
 import type {
   OfficialDocument,
@@ -111,10 +116,78 @@ const VALID_KINDS = new Set<RegulationKindCode>([
 
 type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi" | "pdf";
 type PageMode = "baca" | "perubahan";
+type DiffViewMode = "unified" | "split" | "original";
 type PersonaKey = z.infer<typeof personaSchema>;
 type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
 type LoginPromptReason = "save" | "notify" | null;
 type OfficialStatusCode = "diubah" | "dicabut" | "berlaku" | "uncertain";
+
+interface CompareSearchCandidate {
+  id: string;
+  title: string;
+  kicker?: string;
+  year: number | null;
+  status?: string;
+}
+
+const ORDINAL_ORDER_HINTS: Record<string, number> = {
+  pertama: 1,
+  kesatu: 1,
+  kedua: 2,
+  ketiga: 3,
+  keempat: 4,
+  kelima: 5,
+  keenam: 6,
+};
+
+function normalizeArticleNumKey(raw: string): string {
+  return raw.replace(/^Pasal\s+/i, "").replace(/\s+/g, "").toUpperCase();
+}
+
+function extractYearFromFrbr(frbr: string): number | null {
+  const m = /^akn\/id\/act\/[a-z0-9_-]+\/(\d{4})\//i.exec(frbr.replace(/^\//, ""));
+  return m ? Number(m[1]) : null;
+}
+
+function extractAmendmentOrderHint(title: string): number {
+  const match = /\bperubahan(?:\s+(pertama|kesatu|kedua|ketiga|keempat|kelima|keenam))?\s+atas\b/i.exec(
+    title,
+  );
+  if (!match) return 0;
+  if (!match[1]) return 1;
+  return ORDINAL_ORDER_HINTS[match[1].toLowerCase()] ?? 1;
+}
+
+function orderPairChronologically(
+  currentFrbr: string,
+  currentMeta: { title?: string | null; year?: number | null; number?: string | null },
+  compareFrbr: string,
+  compareMeta?: { title?: string | null; year?: number | null; amendmentOrder?: number } | null,
+): { beforeFrbr: string; afterFrbr: string } {
+  const yearA = currentMeta.year ?? extractYearFromFrbr(currentFrbr) ?? 0;
+  const yearB = compareMeta?.year ?? extractYearFromFrbr(compareFrbr) ?? 0;
+
+  if (yearB !== yearA && yearA > 0 && yearB > 0) {
+    return yearB < yearA
+      ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
+      : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
+  }
+
+  const orderA = currentMeta.title ? extractAmendmentOrderHint(currentMeta.title) : 0;
+  const orderB =
+    compareMeta?.amendmentOrder ??
+    (compareMeta?.title ? extractAmendmentOrderHint(compareMeta.title) : 0);
+
+  if (orderB !== orderA) {
+    return orderB < orderA
+      ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
+      : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
+  }
+
+  return compareFrbr < currentFrbr
+    ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
+    : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
+}
 
 function resolveInitialTab(initialTab?: string): TopTab {
   if (initialTab === "diskusi") return "diskusi";
@@ -1051,6 +1124,53 @@ function buildDeterministicFallback(
   };
 }
 
+function buildDiffDeterministicFallback(
+  unit: OfficialDiffUnitPayload,
+  persona: PersonaKey,
+): ExplainResponse {
+  const label = PERSONA_LABELS.find((p) => p.key === persona)?.label ?? "Warga Umum";
+  const oldClean = unit.oldText.replace(/\s+/g, " ").trim();
+  const newClean = unit.newText.replace(/\s+/g, " ").trim();
+  const statusDesc =
+    unit.status === "added"
+      ? `${unit.label} merupakan ketentuan baru (+${unit.addedLines} baris).`
+      : unit.status === "deleted"
+        ? `${unit.label} dihapus pada versi terbaru (-${unit.removedLines} baris).`
+        : `${unit.label} mengalami penyesuaian teks (+${unit.addedLines} / -${unit.removedLines} baris).`;
+
+  const citations: ExplainResponse["citations"] = [];
+  if (oldClean && unit.beforeRef) {
+    citations.push({
+      unitId: unit.beforeRef,
+      label: `${unit.label} (Versi Lama)`,
+      href: `#diff-${unit.id}`,
+      side: "before",
+      quote: oldClean.length > 220 ? `${oldClean.slice(0, 220)}…` : oldClean,
+    });
+  }
+  if (newClean && unit.afterRef) {
+    citations.push({
+      unitId: unit.afterRef,
+      label: `${unit.label} (Versi Baru)`,
+      href: `#diff-${unit.id}`,
+      side: "after",
+      quote: newClean.length > 220 ? `${newClean.slice(0, 220)}…` : newClean,
+    });
+  }
+
+  return {
+    mode: "fallback",
+    sourceKind: "official",
+    summary: statusDesc,
+    impact: `Periksa dampak perubahan ${unit.label} bagi ${label} melalui sorotan baris merah/hijau pada dokumen utama.`,
+    watchOut: unit.riskFlags.map((r) => r.message),
+    citations,
+    changes: [],
+    risks: unit.riskFlags,
+    notice: "Ringkasan otomatis deterministik berdasarkan perbandingan dua versi pasal.",
+  };
+}
+
 export interface StreamedOfficialMetadata {
   work: OfficialWorkMetadata;
   sourceFallback: string | null;
@@ -1083,6 +1203,7 @@ export function OfficialPasalView({
   initialMode = "baca",
   initialTab,
   initialDraft,
+  initialCompareFrbr = null,
 }: {
   frbrPath: string;
   work: OfficialWorkMetadata | null;
@@ -1094,6 +1215,7 @@ export function OfficialPasalView({
   initialMode?: PageMode;
   initialTab?: string;
   initialDraft?: string;
+  initialCompareFrbr?: string | null;
 }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -1136,6 +1258,35 @@ export function OfficialPasalView({
 
   const resolvedInitialMode: PageMode = initialTab === "dampak" ? "perubahan" : initialMode;
   const [pageMode, setPageMode] = React.useState<PageMode>(resolvedInitialMode);
+  const [diffViewMode, setDiffViewMode] = React.useState<DiffViewMode>("unified");
+  const [selectedCompareFrbr, setSelectedCompareFrbr] = React.useState<string | null>(
+    () => (initialCompareFrbr ? initialCompareFrbr.replace(/^\//, "").toLowerCase() : null),
+  );
+  const [customSwapOrder, setCustomSwapOrder] = React.useState<{
+    beforeFrbr: string;
+    afterFrbr: string;
+  } | null>(null);
+  const [diffState, setDiffState] = React.useState<{
+    status: "idle" | "loading" | "loaded" | "error";
+    data: OfficialDiffApiResponse | null;
+    errorMessage?: string;
+  }>({ status: "idle", data: null });
+  const [discoveredCandidates, setDiscoveredCandidates] = React.useState<
+    OfficialDiffVersionCandidate[]
+  >([]);
+  const [diffReloadNonce, setDiffReloadNonce] = React.useState(0);
+  const [activeDiffUnitId, setActiveDiffUnitId] = React.useState<string | null>(null);
+  const [compareSearchOpen, setCompareSearchOpen] = React.useState(false);
+  const [compareSearchQuery, setCompareSearchQuery] = React.useState("");
+  const [compareSearchLoading, setCompareSearchLoading] = React.useState(false);
+  const [compareSearchResults, setCompareSearchResults] = React.useState<CompareSearchCandidate[]>(
+    [],
+  );
+  const [compareSearchError, setCompareSearchError] = React.useState<string | null>(null);
+  const [compareMetaMap, setCompareMetaMap] = React.useState<
+    Record<string, { title: string; year: number | null; amendmentOrder?: number }>
+  >({});
+
   const [activeTab, setActiveTab] = React.useState<TopTab>(() => resolveInitialTab(initialTab));
   const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
   const [showOriginalMarkers, setShowOriginalMarkers] = React.useState(false);
@@ -1190,6 +1341,7 @@ export function OfficialPasalView({
   const analysisDialogRef = React.useRef<HTMLDivElement | null>(null);
   const analysisCloseBtnRef = React.useRef<HTMLButtonElement | null>(null);
   const streamRef = React.useRef<HTMLDivElement | null>(null);
+  const diffStreamRef = React.useRef<HTMLDivElement | null>(null);
   const resumedRef = React.useRef(false);
   const nodesRef = React.useRef(nodes);
   nodesRef.current = nodes;
@@ -1216,6 +1368,8 @@ export function OfficialPasalView({
   const [activeArticleId, setActiveArticleId] = React.useState<string | null>(
     () => articles[0]?.id ?? null,
   );
+  const activeArticleIdRef = React.useRef(activeArticleId);
+  activeArticleIdRef.current = activeArticleId;
   const [discussionArticleId, setDiscussionArticleId] = React.useState<string | null>(
     () => articles[0]?.id ?? null,
   );
@@ -1541,14 +1695,261 @@ export function OfficialPasalView({
       setPageMode(nextMode);
       setActiveTab("isi");
       const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const pembandingQuery =
+        nextMode === "perubahan" && selectedCompareFrbr
+          ? `?pembanding=${encodeURIComponent(selectedCompareFrbr)}`
+          : "";
       const nextUrl =
         nextMode === "baca"
           ? `/pasal/${frbrPath}?mode=baca${hash}`
-          : `/pasal/${frbrPath}${hash}`;
+          : `/pasal/${frbrPath}${pembandingQuery}${hash}`;
       router.replace(nextUrl, { scroll: false });
+    },
+    [frbrPath, router, selectedCompareFrbr],
+  );
+
+  // Sync initialCompareFrbr if URL changes cleanly
+  React.useEffect(() => {
+    const normalizedInitialCompare = initialCompareFrbr
+      ? initialCompareFrbr.replace(/^\//, "").toLowerCase()
+      : null;
+    if (normalizedInitialCompare) {
+      setSelectedCompareFrbr(normalizedInitialCompare);
+      setCustomSwapOrder(null);
+    }
+  }, [initialCompareFrbr]);
+
+  const compareMetaMapRef = React.useRef(compareMetaMap);
+  compareMetaMapRef.current = compareMetaMap;
+  const workRef = React.useRef(work);
+  workRef.current = work;
+
+  // Auto-discover & fetch diff when entering Mode Perubahan
+  React.useEffect(() => {
+    if (pageMode !== "perubahan") return;
+
+    const controller = new AbortController();
+    const normCurrent = frbrPath.replace(/^\//, "").toLowerCase();
+
+    let queryString: string;
+    if (customSwapOrder && customSwapOrder.beforeFrbr !== customSwapOrder.afterFrbr) {
+      const params = new URLSearchParams({
+        before: customSwapOrder.beforeFrbr,
+        after: customSwapOrder.afterFrbr,
+      });
+      queryString = params.toString();
+    } else if (selectedCompareFrbr && selectedCompareFrbr !== normCurrent) {
+      const currentMeta = workRef.current;
+      const ordered = orderPairChronologically(
+        normCurrent,
+        {
+          title: currentMeta?.title ?? null,
+          year: currentMeta?.year ?? null,
+          number: currentMeta?.number ?? null,
+        },
+        selectedCompareFrbr,
+        compareMetaMapRef.current[selectedCompareFrbr] ?? null,
+      );
+      const params = new URLSearchParams({
+        before: ordered.beforeFrbr,
+        after: ordered.afterFrbr,
+      });
+      queryString = params.toString();
+    } else {
+      const params = new URLSearchParams({ discover: normCurrent });
+      queryString = params.toString();
+    }
+
+    setDiffState((prev) => ({
+      status: "loading",
+      data: prev.data,
+    }));
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/regulasi/diff?${queryString}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(errBody?.error ?? `HTTP ${res.status}`);
+        }
+        const payload = (await res.json()) as OfficialDiffApiResponse;
+        if (controller.signal.aborted) return;
+
+        setDiffState({ status: "loaded", data: payload });
+
+        if (payload.candidates && payload.candidates.length > 0) {
+          setDiscoveredCandidates(payload.candidates);
+          setCompareMetaMap((prev) => {
+            const next = { ...prev };
+            for (const c of payload.candidates) {
+              next[c.frbr] = {
+                title: c.title,
+                year: c.year,
+                amendmentOrder: c.amendmentOrder,
+              };
+            }
+            return next;
+          });
+        }
+
+        if (payload.state === "ready") {
+          setActiveDiffUnitId((prev) => {
+            if (prev && payload.units.some((u) => u.id === prev)) return prev;
+            const currentId = activeArticleIdRef.current;
+            const currentArt = currentId
+              ? articlesRef.current.find((a) => a.id === currentId) ?? null
+              : null;
+            if (currentArt) {
+              const matched = payload.units.find(
+                (u) =>
+                  normalizeArticleNumKey(u.articleNumber) ===
+                  normalizeArticleNumKey(currentArt.number),
+              );
+              if (matched) return matched.id;
+            }
+            return payload.units[0]?.id ?? null;
+          });
+        } else if (payload.state === "unpaired") {
+          setCompareSearchOpen(true);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setDiffState({
+          status: "error",
+          data: null,
+          errorMessage:
+            err instanceof Error && err.message
+              ? err.message
+              : "Gagal menyusun perbandingan versi peraturan.",
+        });
+      }
+    })();
+
+    return () => controller.abort();
+  }, [
+    customSwapOrder,
+    diffReloadNonce,
+    frbrPath,
+    pageMode,
+    selectedCompareFrbr,
+  ]);
+
+  // Inline Pembanding Search backed by /api/discovery/search
+  React.useEffect(() => {
+    if (!compareSearchOpen) return;
+    const trimmed = compareSearchQuery.trim();
+    if (trimmed.length < 2) {
+      setCompareSearchResults([]);
+      setCompareSearchError(null);
+      setCompareSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setCompareSearchLoading(true);
+      setCompareSearchError(null);
+      try {
+        const params = new URLSearchParams({ q: trimmed, limit: "6" });
+        const res = await fetch(`/api/discovery/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = (await res.json()) as {
+          results?: Array<{
+            id?: string;
+            title: string;
+            kicker?: string;
+            year: number | null;
+            status?: string;
+          }>;
+        };
+        if (controller.signal.aborted) return;
+        const normCurrent = frbrPath.replace(/^\//, "").toLowerCase();
+        const filtered = (payload.results ?? [])
+          .filter((item): item is CompareSearchCandidate => {
+            if (!item.id) return false;
+            const cleanId = item.id.replace(/^\//, "").toLowerCase();
+            return cleanId.startsWith("akn/id/") && cleanId !== normCurrent;
+          })
+          .map((item) => ({
+            ...item,
+            id: item.id.replace(/^\//, "").toLowerCase(),
+          }));
+        setCompareSearchResults(filtered);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setCompareSearchError("Gagal mencari regulasi pembanding.");
+      } finally {
+        if (!controller.signal.aborted) setCompareSearchLoading(false);
+      }
+    }, 280);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [compareSearchOpen, compareSearchQuery, frbrPath]);
+
+  const diffData = pageMode === "perubahan" ? diffState.data : null;
+  const isDiffReady = Boolean(pageMode === "perubahan" && diffData?.state === "ready");
+  const isDiffViewActive = Boolean(isDiffReady && diffViewMode !== "original");
+
+  const activeDiffUnit: OfficialDiffUnitPayload | null = React.useMemo(() => {
+    if (!isDiffReady || diffData?.state !== "ready") return null;
+    if (activeDiffUnitId) {
+      const exact = diffData.units.find((u) => u.id === activeDiffUnitId);
+      if (exact) return exact;
+    }
+    if (activeArticle) {
+      const byNum = diffData.units.find(
+        (u) =>
+          normalizeArticleNumKey(u.articleNumber) ===
+          normalizeArticleNumKey(activeArticle.number),
+      );
+      if (byNum) return byNum;
+    }
+    return diffData.units[0] ?? null;
+  }, [activeArticle, activeDiffUnitId, diffData, isDiffReady]);
+
+  const selectCompareCandidate = React.useCallback(
+    (candidateFrbr: string, meta?: { title: string; year: number | null; amendmentOrder?: number }) => {
+      const clean = candidateFrbr.replace(/^\//, "").toLowerCase();
+      if (clean === frbrPath.replace(/^\//, "").toLowerCase()) return;
+      if (meta) {
+        setCompareMetaMap((prev) => ({ ...prev, [clean]: meta }));
+      }
+      setCustomSwapOrder(null);
+      setSelectedCompareFrbr(clean);
+      setCompareSearchOpen(false);
+      setCompareSearchQuery("");
+      setDiffViewMode((prev) => (prev === "original" ? "unified" : prev));
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      router.replace(`/pasal/${frbrPath}?pembanding=${encodeURIComponent(clean)}${hash}`, {
+        scroll: false,
+      });
     },
     [frbrPath, router],
   );
+
+  const resetCompareCandidate = React.useCallback(() => {
+    setSelectedCompareFrbr(null);
+    setCustomSwapOrder(null);
+    setCompareSearchOpen(false);
+    setCompareSearchQuery("");
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    router.replace(`/pasal/${frbrPath}${hash}`, { scroll: false });
+  }, [frbrPath, router]);
+
+  const swapCompareDirection = React.useCallback(() => {
+    if (diffData?.state !== "ready") return;
+    setCustomSwapOrder({
+      beforeFrbr: diffData.afterFrbr,
+      afterFrbr: diffData.beforeFrbr,
+    });
+  }, [diffData]);
 
   // Sync notification state from localStorage for logged-in user
   React.useEffect(() => {
@@ -2059,9 +2460,109 @@ export function OfficialPasalView({
       if (rafId) window.cancelAnimationFrame(rafId);
       if (resizeTimer) window.cancelAnimationFrame(resizeTimer);
     };
-  }, [activeTab, articles.length, pageMode, pembukaanOpen, penutupOpen, showOriginalMarkers, zoomIndex]);
+  }, [activeTab, articles.length, diffViewMode, isDiffViewActive, pageMode, pembukaanOpen, penutupOpen, showOriginalMarkers, zoomIndex]);
 
-  // AI Explain fetch for active article + persona (triggered only by explicit user action)
+  // Diff-unit Scrollspy when viewing Unified / Split diff
+  React.useEffect(() => {
+    if (activeTab !== "isi" || !isDiffViewActive || diffData?.state !== "ready") return;
+    if (diffData.units.length === 0) return;
+
+    const unitEls = Array.from(
+      window.document.querySelectorAll<HTMLElement>("[data-diff-unit-id]"),
+    );
+    if (unitEls.length === 0) return;
+
+    let offsets: Array<{ id: string; bottomDoc: number }> = [];
+    const measureOffsets = () => {
+      const scrollY = window.scrollY;
+      offsets = unitEls
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          const id = el.getAttribute("data-diff-unit-id") ?? "";
+          return { id, height: rect.height, bottomDoc: rect.bottom + scrollY };
+        })
+        .filter((e) => Boolean(e.id) && e.height > 0)
+        .map(({ id, bottomDoc }) => ({ id, bottomDoc }));
+    };
+
+    const updateVisibleDiffUnit = () => {
+      if (Date.now() < suppressScrollspyUntilRef.current) return;
+      if (offsets.length === 0) return;
+      const threshold = window.scrollY + 110;
+      let lo = 0;
+      let hi = offsets.length - 1;
+      let ans = offsets.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (offsets[mid].bottomDoc > threshold) {
+          ans = mid;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      const matchedId = offsets[ans]?.id ?? null;
+      if (matchedId) {
+        setActiveDiffUnitId(matchedId);
+        const unit = diffData.units.find((u) => u.id === matchedId);
+        if (unit) {
+          const targetAnchorId = articleAnchorByNumber.get(
+            normalizeArticleNumKey(unit.articleNumber),
+          );
+          if (targetAnchorId) {
+            setActiveArticleId(targetAnchorId);
+            setActiveOutlineId(targetAnchorId);
+          }
+        }
+      }
+    };
+
+    measureOffsets();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureOffsets) : null;
+    if (resizeObserver && diffStreamRef.current) {
+      resizeObserver.observe(diffStreamRef.current);
+    }
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updateVisibleDiffUnit();
+      });
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measureOffsets, { passive: true });
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measureOffsets);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeTab, articleAnchorByNumber, diffData, diffViewMode, isDiffViewActive, zoomIndex]);
+
+  const jumpToDiffUnit = React.useCallback(
+    (unit: OfficialDiffUnitPayload) => {
+      setActiveDiffUnitId(unit.id);
+      const targetAnchorId = articleAnchorByNumber.get(
+        normalizeArticleNumKey(unit.articleNumber),
+      );
+      if (targetAnchorId) {
+        setActiveArticleId(targetAnchorId);
+        setActiveOutlineId(targetAnchorId);
+      }
+      suppressScrollspyUntilRef.current = Date.now() + 1200;
+      const domId = diffViewMode === "split" ? `split-${unit.id}` : `diff-${unit.id}`;
+      window.requestAnimationFrame(() => {
+        scrollTargetIntoView(domId, false);
+      });
+    },
+    [articleAnchorByNumber, diffViewMode, scrollTargetIntoView],
+  );
+
+  // AI Explain fetch for active article or diff unit + persona (triggered only by explicit user action)
   const normalizedFrbr = frbrPath.replace(/^\//, "").toLowerCase();
   const activeArticleRef = activeArticle
     ? `${normalizedFrbr}#${activeArticle.id.toLowerCase()}`
@@ -2069,14 +2570,57 @@ export function OfficialPasalView({
   const discussionArticleRef = discussionArticle
     ? `${normalizedFrbr}#${discussionArticle.id.toLowerCase()}`
     : null;
-  const isValidExportRef = Boolean(activeArticleRef && articleRefPattern.test(activeArticleRef));
-  const currentExplainKey = activeArticleRef ? `${activeArticleRef}:${selectedPersona}` : null;
+
+  const isUsingDiffSidebar = Boolean(pageMode === "perubahan" && isDiffReady && activeDiffUnit);
+  const sidebarPrimaryRef = isUsingDiffSidebar && activeDiffUnit
+    ? (activeDiffUnit.afterRef ?? activeDiffUnit.beforeRef)
+    : activeArticleRef;
+  const sidebarBeforeRef =
+    isUsingDiffSidebar && activeDiffUnit && activeDiffUnit.afterRef && activeDiffUnit.beforeRef
+      ? activeDiffUnit.beforeRef
+      : undefined;
+  const sidebarArticleLabel = isUsingDiffSidebar && activeDiffUnit
+    ? activeDiffUnit.label
+    : activeArticle
+      ? `Pasal ${activeArticle.number}`
+      : null;
+  const sidebarRisks = isUsingDiffSidebar && activeDiffUnit
+    ? activeDiffUnit.riskFlags
+    : activeRisks;
+
+  const isValidExportRef = Boolean(
+    sidebarPrimaryRef &&
+      articleRefPattern.test(sidebarPrimaryRef) &&
+      (!sidebarBeforeRef || articleRefPattern.test(sidebarBeforeRef)),
+  );
+  const activeExplainScopeKey = sidebarPrimaryRef
+    ? `${sidebarBeforeRef ?? ""}:${sidebarPrimaryRef}`
+    : null;
+  const currentExplainKey = activeExplainScopeKey
+    ? `${activeExplainScopeKey}:${selectedPersona}`
+    : null;
   const activeExplainData = currentExplainKey ? impactCache[currentExplainKey] : undefined;
 
   const fetchExplain = React.useCallback(
-    async (article: FlattenedOfficialArticle, persona: PersonaKey, force = false) => {
-      const ref = `${normalizedFrbr}#${article.id.toLowerCase()}`;
-      const key = `${ref}:${persona}`;
+    async (
+      target:
+        | { kind: "article"; article: FlattenedOfficialArticle }
+        | { kind: "diff"; unit: OfficialDiffUnitPayload },
+      persona: PersonaKey,
+      force = false,
+    ) => {
+      const ref =
+        target.kind === "diff"
+          ? target.unit.afterRef ?? target.unit.beforeRef
+          : `${normalizedFrbr}#${target.article.id.toLowerCase()}`;
+      if (!ref) return;
+      const beforeRef =
+        target.kind === "diff" && target.unit.afterRef && target.unit.beforeRef
+          ? target.unit.beforeRef
+          : undefined;
+
+      const scopeKey = `${beforeRef ?? ""}:${ref}`;
+      const key = `${scopeKey}:${persona}`;
       const existingController = explainControllersRef.current.get(key);
       if (existingController && !force) {
         return;
@@ -2086,18 +2630,25 @@ export function OfficialPasalView({
       }
 
       setRequestedExplainRefs((prev) => {
-        if (prev.has(ref)) return prev;
+        if (prev.has(scopeKey)) return prev;
         const next = new Set(prev);
-        next.add(ref);
+        next.add(scopeKey);
         return next;
       });
 
-      const risks = risksByNodeId.get(article.id) ?? [];
-      if (!articleRefPattern.test(ref)) {
-        setImpactCache((prev) => ({
-          ...prev,
-          [key]: buildDeterministicFallback(article, persona, risks),
-        }));
+      const buildFallback = () =>
+        target.kind === "diff"
+          ? buildDiffDeterministicFallback(target.unit, persona)
+          : buildDeterministicFallback(
+              target.article,
+              persona,
+              risksByNodeId.get(target.article.id) ?? [],
+            );
+
+      const isValidRef =
+        articleRefPattern.test(ref) && (!beforeRef || articleRefPattern.test(beforeRef));
+      if (!isValidRef) {
+        setImpactCache((prev) => ({ ...prev, [key]: buildFallback() }));
         return;
       }
 
@@ -2113,7 +2664,11 @@ export function OfficialPasalView({
         const response = await fetch("/api/ai/explain", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ articleRef: ref, persona }),
+          body: JSON.stringify({
+            articleRef: ref,
+            ...(beforeRef ? { beforeArticleRef: beforeRef } : {}),
+            persona,
+          }),
           signal: controller.signal,
         });
         if (!response.ok) {
@@ -2159,10 +2714,7 @@ export function OfficialPasalView({
           });
         }
         setImpactErrorKeys((prev) => ({ ...prev, [key]: true }));
-        setImpactCache((prev) => ({
-          ...prev,
-          [key]: buildDeterministicFallback(article, persona, risks),
-        }));
+        setImpactCache((prev) => ({ ...prev, [key]: buildFallback() }));
       }
     },
     [normalizedFrbr, risksByNodeId],
@@ -2819,8 +3371,25 @@ export function OfficialPasalView({
     </div>
   );
 
+  const diffUnits = React.useMemo(
+    () => (diffData?.state === "ready" ? diffData.units : []),
+    [diffData],
+  );
+  const filteredDiffUnits = React.useMemo(() => {
+    return diffUnits.filter((unit) => {
+      if (outlineRiskOnly && unit.riskFlags.length === 0) return false;
+      if (!normalizedTreeQuery) return true;
+      const hay = `${unit.label} ${unit.chapter ?? ""} ${unit.status}`.toLowerCase();
+      return hay.includes(normalizedTreeQuery);
+    });
+  }, [diffUnits, normalizedTreeQuery, outlineRiskOnly]);
+
+  const diffFilterRiskCount =
+    diffData?.state === "ready" ? diffData.summary.riskyUnitCount : riskArticleCount;
+  const hasFilterItems = isDiffViewActive ? diffFilterRiskCount > 0 : hasRiskOutlineItems;
+
   const renderOutlineFilterControls = () =>
-    hasRiskOutlineItems ? (
+    hasFilterItems ? (
       <div className={styles.outlineFilterRow} role="group" aria-label="Filter daftar pasal">
         <button
           type="button"
@@ -2830,7 +3399,9 @@ export function OfficialPasalView({
             !outlineRiskOnly ? styles.outlineFilterPillActive : ""
           }`}
         >
-          Semua
+          {isDiffViewActive && diffData?.state === "ready"
+            ? `Semua (${diffData.units.length})`
+            : "Semua"}
         </button>
         <button
           type="button"
@@ -2841,10 +3412,59 @@ export function OfficialPasalView({
           }`}
         >
           <AlertTriangle size={11} aria-hidden="true" />
-          <span>{`Perlu Diwaspadai (${riskArticleCount})`}</span>
+          <span>{`Perlu Diwaspadai (${diffFilterRiskCount})`}</span>
         </button>
       </div>
     ) : null;
+
+  const renderDiffTreeItems = (onCloseMobile?: () => void) =>
+    filteredDiffUnits.map((unit) => {
+      const isActive = activeDiffUnit?.id === unit.id;
+      const statusBadge =
+        unit.status === "added" ? "A" : unit.status === "deleted" ? "D" : "M";
+      const badgeClass =
+        unit.status === "added"
+          ? styles.badgeA
+          : unit.status === "deleted"
+            ? styles.badgeD
+            : styles.badgeM;
+
+      return (
+        <li key={unit.id}>
+          <button
+            type="button"
+            className={`${styles.articleItem} ${isActive ? styles.articleItemActive : ""}`}
+            onClick={() => {
+              onCloseMobile?.();
+              jumpToDiffUnit(unit);
+            }}
+          >
+            <span className={styles.articleLabel}>{unit.label}</span>
+            <span className={styles.articleDiffMeta}>
+              {unit.riskFlags.length > 0 && (
+                <span className={styles.badgeM} title="Perlu Diwaspadai">
+                  W{unit.riskFlags.length}
+                </span>
+              )}
+              {unit.addedLines > 0 && <span className={styles.statAdd}>+{unit.addedLines}</span>}
+              {unit.removedLines > 0 && <span className={styles.statDel}>-{unit.removedLines}</span>}
+              <span
+                className={badgeClass}
+                title={
+                  unit.status === "added"
+                    ? "Pasal Ditambah"
+                    : unit.status === "deleted"
+                      ? "Pasal Dihapus"
+                      : "Pasal Diubah"
+                }
+              >
+                {statusBadge}
+              </span>
+            </span>
+          </button>
+        </li>
+      );
+    });
 
   const pendingPasalLabel = pendingArticleNumber ? `Pasal ${pendingArticleNumber}` : "Pasal tertaut";
   const discussionPendingLabel = discussionPendingNumber
@@ -2882,11 +3502,18 @@ export function OfficialPasalView({
     return null;
   };
 
+  const activeExplainTarget =
+    isUsingDiffSidebar && activeDiffUnit
+      ? ({ kind: "diff", unit: activeDiffUnit } as const)
+      : activeArticle
+        ? ({ kind: "article", article: activeArticle } as const)
+        : null;
+
   const renderImpactCard = () =>
-    activeArticle ? (
+    activeExplainTarget && sidebarArticleLabel ? (
       <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
         <h3 className={styles.cardHeading}>
-          DAMPAKNYA BUAT SAYA · PASAL {activeArticle.number}
+          DAMPAKNYA BUAT SAYA · {sidebarArticleLabel.toUpperCase()}
         </h3>
         <div
           role="tablist"
@@ -2907,11 +3534,11 @@ export function OfficialPasalView({
                 onClick={() => {
                   setSelectedPersona(persona.key);
                   if (
-                    activeArticleRef &&
-                    requestedExplainRefs.has(activeArticleRef) &&
-                    !impactCacheRef.current[`${activeArticleRef}:${persona.key}`]
+                    activeExplainScopeKey &&
+                    requestedExplainRefs.has(activeExplainScopeKey) &&
+                    !impactCacheRef.current[`${activeExplainScopeKey}:${persona.key}`]
                   ) {
-                    void fetchExplain(activeArticle, persona.key);
+                    void fetchExplain(activeExplainTarget, persona.key);
                   }
                 }}
               >
@@ -2925,7 +3552,7 @@ export function OfficialPasalView({
         {currentExplainKey && impactLoadingKeys[currentExplainKey] && !activeExplainData ? (
           <div className={styles.personaStatusBox} role="status">
             <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-            <span>Menyiapkan ringkasan dampak Pasal {activeArticle.number}...</span>
+            <span>Menyiapkan ringkasan dampak {sidebarArticleLabel}...</span>
           </div>
         ) : activeExplainData ? (
           <>
@@ -2961,7 +3588,7 @@ export function OfficialPasalView({
                   type="button"
                   className={styles.actionBtn}
                   disabled={Boolean(impactLoadingKeys[currentExplainKey])}
-                  onClick={() => void fetchExplain(activeArticle, selectedPersona, true)}
+                  onClick={() => void fetchExplain(activeExplainTarget, selectedPersona, true)}
                 >
                   {impactLoadingKeys[currentExplainKey] ? (
                     <Loader2 size={12} className="animate-spin" aria-hidden="true" />
@@ -2980,7 +3607,7 @@ export function OfficialPasalView({
             <button
               type="button"
               className={styles.actionBtn}
-              onClick={() => void fetchExplain(activeArticle, selectedPersona)}
+              onClick={() => void fetchExplain(activeExplainTarget, selectedPersona)}
             >
               <span>Jelaskan dampaknya</span>
             </button>
@@ -3001,19 +3628,20 @@ export function OfficialPasalView({
     ) : null;
 
   const renderRiskCard = () =>
-    activeArticle ? (
+    sidebarArticleLabel ? (
       <section className={styles.sideCard} aria-label="Perlu Diwaspadai">
         <h3 className={styles.cardHeading}>
-          PERLU DIWASPADAI · PASAL {activeArticle.number}
+          PERLU DIWASPADAI · {sidebarArticleLabel.toUpperCase()}
         </h3>
-        {activeRisks.length === 0 ? (
+        {sidebarRisks.length === 0 ? (
           <p className={styles.riskEmpty}>
-            Tidak ada frasa multitafsir yang terdeteksi otomatis pada Pasal{" "}
-            {activeArticle.number}.
+            {isUsingDiffSidebar
+              ? `Tidak ada indikator risiko perubahan yang terdeteksi otomatis pada ${sidebarArticleLabel}.`
+              : `Tidak ada frasa multitafsir yang terdeteksi otomatis pada ${sidebarArticleLabel}.`}
           </p>
         ) : (
           <ul className={styles.riskList}>
-            {activeRisks.map((flag, idx) => (
+            {sidebarRisks.map((flag, idx) => (
               <li key={`${flag.code}-${idx}`} className={styles.riskItem}>
                 <span
                   className={`${styles.riskSeverity} ${
@@ -3046,15 +3674,15 @@ export function OfficialPasalView({
     ) : null;
 
   const renderExportCard = () =>
-    activeArticle && activeArticleRef && isValidExportRef ? (
+    sidebarArticleLabel && sidebarPrimaryRef && isValidExportRef ? (
       <section
         className={`${styles.sideCard} ws-embedded`}
-        aria-label={`Ekspor Pasal ${activeArticle.number}`}
+        aria-label={`Ekspor ${sidebarArticleLabel}`}
       >
-        <h3 className={styles.cardHeading}>EKSPOR PASAL {activeArticle.number}</h3>
+        <h3 className={styles.cardHeading}>EKSPOR {sidebarArticleLabel.toUpperCase()}</h3>
         <div className={styles.exportActionsStack}>
-          <RdpuPdfButton targets={[activeArticleRef]} />
-          <FactCardPngButton articleRef={activeArticleRef} />
+          <RdpuPdfButton targets={[sidebarPrimaryRef]} before={sidebarBeforeRef} />
+          <FactCardPngButton articleRef={sidebarPrimaryRef} before={sidebarBeforeRef} />
         </div>
       </section>
     ) : isActiveArticleMissing ? (
@@ -3063,6 +3691,616 @@ export function OfficialPasalView({
         {renderPendingArticleStatus()}
       </section>
     ) : null;
+
+  const renderCompareSearchPanel = () =>
+    compareSearchOpen ? (
+      <div className={styles.diffSearchBox} role="region" aria-label="Cari peraturan pembanding">
+        <div className={styles.diffSearchInputWrap}>
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="search"
+            value={compareSearchQuery}
+            onChange={(e) => setCompareSearchQuery(e.target.value)}
+            placeholder="Cari judul atau nomor peraturan pembanding (mis. UU 11/2008)..."
+            aria-label="Cari judul atau nomor peraturan pembanding"
+            className={styles.diffSearchInput}
+          />
+          {compareSearchQuery ? (
+            <button
+              type="button"
+              aria-label="Hapus kata kunci pembanding"
+              onClick={() => setCompareSearchQuery("")}
+              className={styles.treeSearchClear}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+
+        {compareSearchLoading ? (
+          <div className={styles.personaStatusBox} role="status">
+            <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+            <span>Mencari peraturan di katalog resmi...</span>
+          </div>
+        ) : compareSearchError ? (
+          <p className={styles.personaBody}>{compareSearchError}</p>
+        ) : compareSearchQuery.trim().length >= 2 && compareSearchResults.length === 0 ? (
+          <p className={styles.riskEmpty}>Tidak ditemukan peraturan pembanding yang cocok.</p>
+        ) : compareSearchResults.length > 0 ? (
+          <ul className={styles.diffSearchResults}>
+            {compareSearchResults.map((hit) => (
+              <li key={hit.id}>
+                <button
+                  type="button"
+                  className={styles.diffSearchResultBtn}
+                  onClick={() =>
+                    selectCompareCandidate(hit.id, {
+                      title: hit.title,
+                      year: hit.year,
+                    })
+                  }
+                >
+                  <span className={styles.diffSearchResultTitle}>{hit.title}</span>
+                  <span className={styles.diffSearchResultMeta}>
+                    {hit.kicker ? `${hit.kicker} · ` : ""}
+                    {hit.id}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.riskEmpty}>
+            Ketik minimal 2 karakter (contoh: &ldquo;ITE&rdquo;, &ldquo;UU Nomor 1 Tahun 2024&rdquo;).
+          </p>
+        )}
+      </div>
+    ) : null;
+
+  const renderVersionSelectorBar = () => {
+    if (pageMode !== "perubahan") return null;
+
+    if (diffState.status === "loading" && !diffData) {
+      return (
+        <div className={styles.diffSelectorBar} role="status">
+          <div className={styles.diffSelectorTop}>
+            <div className="inline-flex items-center gap-2 text-sm">
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+              <span>Mencari peraturan pembanding &amp; mengekstrak perbandingan pasal resmi…</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (diffState.status === "error") {
+      return (
+        <div className={styles.diffSelectorBar} role="alert">
+          <div className={styles.diffSelectorTop}>
+            <div className={styles.diffPairMeta}>
+              <div className={styles.diffPairHeadline}>
+                <AlertCircle size={15} aria-hidden="true" />
+                <strong>Gagal memuat pembandingan versi otomatis</strong>
+              </div>
+              <p className={styles.diffPairReason}>
+                {diffState.errorMessage ?? "Terjadi kendala saat menyusun diff peraturan resmi."}
+              </p>
+            </div>
+            <div className={styles.diffSelectorActions}>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setDiffReloadNonce((n) => n + 1)}
+              >
+                <RotateCw size={12} aria-hidden="true" />
+                <span>Coba lagi</span>
+              </button>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setCompareSearchOpen((o) => !o)}
+              >
+                <Search size={12} aria-hidden="true" />
+                <span>Ganti Pembanding</span>
+              </button>
+              <Link href="/bandingkan" className={styles.officialCompareLink}>
+                <ArrowLeftRight size={12} aria-hidden="true" />
+                <span>Bandingkan PDF Sendiri</span>
+              </Link>
+            </div>
+          </div>
+          {renderCompareSearchPanel()}
+        </div>
+      );
+    }
+
+    if (!diffData) return null;
+
+    if (diffData.state === "ready") {
+      const hasCustomSelection = Boolean(selectedCompareFrbr || customSwapOrder);
+      const mergedCandidates =
+        diffData.candidates.length > 0 ? diffData.candidates : discoveredCandidates;
+      const otherCandidates: OfficialDiffVersionCandidate[] = mergedCandidates.filter(
+        (c) => c.frbr !== normalizedFrbr,
+      );
+
+      return (
+        <div className={styles.diffSelectorBar} role="region" aria-label="Pembanding versi peraturan">
+          <div className={styles.diffSelectorTop}>
+            <div className={styles.diffPairMeta}>
+              <div className={styles.diffPairHeadline}>
+                <span>Pembanding Aktif:</span>
+                <span className={styles.diffVersionChip}>{diffData.beforeWork.shortCode}</span>
+                <ArrowRight size={13} aria-hidden="true" />
+                <span className={styles.diffVersionChip}>{diffData.afterWork.shortCode}</span>
+                {diffState.status === "loading" && (
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                )}
+              </div>
+              <p className={styles.diffPairReason}>{diffData.pairingReason}</p>
+            </div>
+
+            <div className={styles.diffSelectorActions}>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={swapCompareDirection}
+                title="Tukar urutan versi Sebelum dan Sesudah"
+              >
+                <ArrowLeftRight size={12} aria-hidden="true" />
+                <span>Tukar Arah</span>
+              </button>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                aria-expanded={compareSearchOpen}
+                onClick={() => setCompareSearchOpen((o) => !o)}
+              >
+                <Search size={12} aria-hidden="true" />
+                <span>Ganti Pembanding</span>
+              </button>
+              {hasCustomSelection ? (
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  onClick={resetCompareCandidate}
+                >
+                  <RotateCw size={12} aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              ) : null}
+              <Link href="/bandingkan" className={styles.officialCompareLink}>
+                <span>Bandingkan PDF</span>
+                <ArrowRight size={12} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          {otherCandidates.length > 0 ? (
+            <div className={styles.diffCandidateRow}>
+              <span className={styles.diffCandidateLabel}>Rangkaian versi:</span>
+              {otherCandidates.map((cand) => {
+                const isActiveCand =
+                  cand.frbr === diffData.beforeFrbr || cand.frbr === diffData.afterFrbr;
+                return (
+                  <button
+                    key={cand.frbr}
+                    type="button"
+                    className={`${styles.diffCandidateChip} ${
+                      isActiveCand ? styles.diffCandidateChipActive : ""
+                    }`}
+                    onClick={() =>
+                      selectCompareCandidate(cand.frbr, {
+                        title: cand.title,
+                        year: cand.year,
+                        amendmentOrder: cand.amendmentOrder,
+                      })
+                    }
+                  >
+                    <span>{cand.shortCode}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {renderCompareSearchPanel()}
+        </div>
+      );
+    }
+
+    if (diffData.state === "unpaired") {
+      return (
+        <div className={styles.diffSelectorBar} role="region" aria-label="Pilih peraturan pembanding">
+          <div className={styles.diffSelectorTop}>
+            <div className={styles.diffPairMeta}>
+              <div className={styles.diffPairHeadline}>
+                <GitCompare size={15} aria-hidden="true" />
+                <strong>Belum ada pasangan perubahan otomatis</strong>
+              </div>
+              <p className={styles.diffPairReason}>{diffData.pairingReason}</p>
+            </div>
+            <div className={styles.diffSelectorActions}>
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setCompareSearchOpen((o) => !o)}
+              >
+                <Search size={12} aria-hidden="true" />
+                <span>{compareSearchOpen ? "Tutup Pencarian" : "Pilih Pembanding Manual"}</span>
+              </button>
+              <Link href="/bandingkan" className={styles.officialCompareLink}>
+                <ArrowLeftRight size={12} aria-hidden="true" />
+                <span>Unggah Draf PDF Sendiri</span>
+              </Link>
+            </div>
+          </div>
+          {renderCompareSearchPanel()}
+        </div>
+      );
+    }
+
+    // state === "unavailable"
+    return (
+      <div className={styles.diffSelectorBar} role="alert">
+        <div className={styles.diffSelectorTop}>
+          <div className={styles.diffPairMeta}>
+            <div className={styles.diffPairHeadline}>
+              <AlertTriangle size={15} aria-hidden="true" />
+              <strong>
+                Naskah pembanding tidak dapat diekstrak ({diffData.beforeWork.shortCode} ↔{" "}
+                {diffData.afterWork.shortCode})
+              </strong>
+            </div>
+            <p className={styles.diffPairReason}>{diffData.message}</p>
+          </div>
+          <div className={styles.diffSelectorActions}>
+            {diffData.sourceUrl ? (
+              <a
+                href={diffData.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.actionBtn}
+              >
+                <ExternalLink size={12} aria-hidden="true" />
+                <span>Buka PDF Resmi</span>
+              </a>
+            ) : null}
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => setDiffReloadNonce((n) => n + 1)}
+            >
+              <RotateCw size={12} aria-hidden="true" />
+              <span>Coba lagi</span>
+            </button>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => setCompareSearchOpen((o) => !o)}
+            >
+              <Search size={12} aria-hidden="true" />
+              <span>Ganti Pembanding</span>
+            </button>
+            {selectedCompareFrbr || customSwapOrder ? (
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={resetCompareCandidate}
+              >
+                <span>Reset</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {renderCompareSearchPanel()}
+      </div>
+    );
+  };
+
+  const renderDiffUnifiedContent = (data: Extract<OfficialDiffApiResponse, { state: "ready" }>) => {
+    let lastChapter: string | null = null;
+    const unitsToRender = filteredDiffUnits;
+
+    return (
+      <>
+        <div className={styles.paperHeader}>
+          <p className={styles.paperState}>PEMBANDINGAN NASKAH RESMI</p>
+          <h2 className={styles.paperFormalTitle}>{data.afterWork.title}</h2>
+          <p className={styles.paperFormalAbout}>
+            {`${data.beforeWork.shortCode} → ${data.afterWork.shortCode} · ${data.summary.modifiedCount} DIUBAH · ${data.summary.addedCount} DITAMBAH · ${data.summary.deletedCount} DIHAPUS`}
+          </p>
+        </div>
+
+        <div className={styles.diffSummaryBanner}>
+          <span>
+            {data.comparisonMode === "amendment"
+              ? "Mode Naskah Perubahan (menyelaraskan butir perubahan terhadap naskah induk)."
+              : "Mode Konsolidasi Penuh (menyelaraskan seluruh pasal antar kedua versi)."}
+          </span>
+          <span className={styles.treeDiffTotals}>
+            <span className={styles.statAdd}>+{data.summary.addedLines} baris</span>
+            <span className={styles.statDel}>-{data.summary.removedLines} baris</span>
+          </span>
+        </div>
+
+        {data.units.length === 0 ? (
+          <div className={styles.diffEmptyBox}>
+            <CheckCircle2 size={24} aria-hidden="true" />
+            <p className={styles.personaBody}>
+              Tidak ada perbedaan teks pasal yang terdeteksi antara {data.beforeWork.shortCode} dan{" "}
+              {data.afterWork.shortCode}.
+            </p>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => setDiffViewMode("original")}
+            >
+              Lihat Naskah Asli
+            </button>
+          </div>
+        ) : unitsToRender.length === 0 ? (
+          <div className={styles.diffEmptyBox}>
+            <p className={styles.personaBody}>
+              Tidak ada pasal perubahan yang cocok dengan pencarian atau filter saat ini.
+            </p>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => {
+                setTreeQuery("");
+                setOutlineRiskOnly(false);
+              }}
+            >
+              Tampilkan Semua Perubahan
+            </button>
+          </div>
+        ) : (
+          <div ref={diffStreamRef} className={styles.hunksWrap}>
+            {unitsToRender.map((unit) => {
+              const showChapter = Boolean(unit.chapter && unit.chapter !== lastChapter);
+              if (unit.chapter) lastChapter = unit.chapter;
+              const isFocused = activeDiffUnit?.id === unit.id;
+              const statusLabel =
+                unit.status === "added"
+                  ? "Ditambah"
+                  : unit.status === "deleted"
+                    ? "Dihapus"
+                    : "Diubah";
+              const statusClass =
+                unit.status === "added"
+                  ? styles.hunkStatusAdded
+                  : unit.status === "deleted"
+                    ? styles.hunkStatusDeleted
+                    : styles.hunkStatusModified;
+
+              return (
+                <article
+                  key={unit.id}
+                  id={`diff-${unit.id}`}
+                  data-diff-unit-id={unit.id}
+                  onClick={() => setActiveDiffUnitId(unit.id)}
+                  className={`${styles.hunkBlock} ${isFocused ? styles.hunkBlockFocused : ""}`}
+                >
+                  {showChapter && <div className={styles.inlineChapterRow}>{unit.chapter}</div>}
+
+                  <div className={styles.hunkHeader}>
+                    <span className={styles.hunkDots}>
+                      <span className={`${styles.hunkStatusPill} ${statusClass}`}>
+                        {statusLabel}
+                      </span>
+                    </span>
+                    <div className={`${styles.hunkHeaderText} ${styles.hunkHeaderFlex}`}>
+                      <span>
+                        <strong>{unit.label}</strong>
+                        {" · "}
+                        {unit.beforePage ? `hlm. ${unit.beforePage}` : "—"} →{" "}
+                        {unit.afterPage ? `hlm. ${unit.afterPage}` : "dihapus"}
+                        {unit.riskFlags.length > 0
+                          ? ` · ${unit.riskFlags.length} catatan diwaspadai`
+                          : ""}
+                      </span>
+                      <span className={styles.treeDiffTotals}>
+                        {unit.addedLines > 0 && (
+                          <span className={styles.statAdd}>+{unit.addedLines}</span>
+                        )}
+                        {unit.removedLines > 0 && (
+                          <span className={styles.statDel}>-{unit.removedLines}</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  {unit.amendmentInstruction ? (
+                    <div className={styles.hunkInstructionRow}>{unit.amendmentInstruction}</div>
+                  ) : null}
+
+                  <div className={styles.diffLines}>
+                    {unit.lines.map((line, lIdx) => {
+                      const rowClass =
+                        line.type === "del"
+                          ? styles.lineDel
+                          : line.type === "add"
+                            ? styles.lineAdd
+                            : styles.lineContext;
+                      const sign = line.type === "del" ? "-" : line.type === "add" ? "+" : " ";
+
+                      return (
+                        <div key={lIdx} className={`${styles.diffRow} ${rowClass}`}>
+                          <span className={styles.lineNum}>{line.oldLineNumber ?? ""}</span>
+                          <span className={styles.lineNum}>{line.newLineNumber ?? ""}</span>
+                          <span className={styles.lineSign} aria-hidden="true">
+                            {sign}
+                          </span>
+                          <p className={styles.lineText}>
+                            {line.segments.map((seg, sIdx) =>
+                              seg.type === "del" ? (
+                                <span key={sIdx} className={styles.wordDel}>
+                                  {seg.text}
+                                </span>
+                              ) : seg.type === "add" ? (
+                                <span key={sIdx} className={styles.wordAdd}>
+                                  {seg.text}
+                                </span>
+                              ) : (
+                                <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                              ),
+                            )}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        <footer className={styles.paperFooter}>
+          <span>
+            {data.comparisonMode === "amendment"
+              ? "Perbandingan naskah perubahan resmi"
+              : "Perbandingan konsolidasi resmi"}
+          </span>
+          <span>
+            {data.beforeWork.shortCode} ↔ {data.afterWork.shortCode}
+          </span>
+        </footer>
+      </>
+    );
+  };
+
+  const renderDiffSplitContent = (data: Extract<OfficialDiffApiResponse, { state: "ready" }>) => {
+    const unitsToRender = filteredDiffUnits;
+
+    return (
+      <div className={styles.splitSheetsGrid}>
+        <div className={styles.splitColumn}>
+          <div className={styles.splitColumnLabel}>
+            <span>Versi Lama</span>
+            <span>{data.beforeWork.shortCode}</span>
+          </div>
+          <div className={styles.paperSheet}>
+            <div className={styles.paperHeader}>
+              <p className={styles.paperState}>NASKAH PEMBANDING</p>
+              <h2 className={styles.paperFormalTitle}>{data.beforeWork.title}</h2>
+              <p className={styles.paperFormalAbout}>{data.beforeWork.shortCode}</p>
+            </div>
+            <div className={styles.originalBody}>
+              {unitsToRender.map((unit) => {
+                const sideLines = unit.lines.filter((l) => l.type !== "add");
+                const isFocused = activeDiffUnit?.id === unit.id;
+                return (
+                  <div
+                    key={`old-${unit.id}`}
+                    id={`split-old-${unit.id}`}
+                    onClick={() => setActiveDiffUnitId(unit.id)}
+                    className={`${styles.originalSection} ${
+                      isFocused ? styles.hunkBlockFocused : ""
+                    }`}
+                  >
+                    <h3 className={styles.splitArticleHeading}>
+                      <span>{unit.label}</span>
+                      {unit.beforePage ? <span>(hlm. {unit.beforePage})</span> : null}
+                    </h3>
+                    {sideLines.length === 0 ? (
+                      <p className={styles.riskEmpty}>Pasal baru ditambahkan pada versi berikutnya.</p>
+                    ) : (
+                      sideLines.map((line, lIdx) => (
+                        <p
+                          key={lIdx}
+                          className={`${styles.originalParagraph} ${
+                            line.type === "del" ? styles.splitLineDel : ""
+                          }`}
+                        >
+                          {line.segments.map((seg, sIdx) =>
+                            seg.type === "del" ? (
+                              <span key={sIdx} className={styles.wordDel}>
+                                {seg.text}
+                              </span>
+                            ) : (
+                              <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                            ),
+                          )}
+                        </p>
+                      ))
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <footer className={styles.paperFooter}>
+              <span>Versi Lama</span>
+              <span>{data.beforeWork.shortCode}</span>
+            </footer>
+          </div>
+        </div>
+
+        <div className={styles.splitColumn}>
+          <div className={styles.splitColumnLabel}>
+            <span>Versi Baru</span>
+            <span>{data.afterWork.shortCode}</span>
+          </div>
+          <div ref={diffStreamRef} className={styles.paperSheet}>
+            <div className={styles.paperHeader}>
+              <p className={styles.paperState}>NASKAH TERKINI</p>
+              <h2 className={styles.paperFormalTitle}>{data.afterWork.title}</h2>
+              <p className={styles.paperFormalAbout}>{data.afterWork.shortCode}</p>
+            </div>
+            <div className={styles.originalBody}>
+              {unitsToRender.map((unit) => {
+                const sideLines = unit.lines.filter((l) => l.type !== "del");
+                const isFocused = activeDiffUnit?.id === unit.id;
+                return (
+                  <div
+                    key={`new-${unit.id}`}
+                    id={`split-${unit.id}`}
+                    data-diff-unit-id={unit.id}
+                    onClick={() => setActiveDiffUnitId(unit.id)}
+                    className={`${styles.originalSection} ${
+                      isFocused ? styles.hunkBlockFocused : ""
+                    }`}
+                  >
+                    <h3 className={styles.splitArticleHeading}>
+                      <span>{unit.label}</span>
+                      {unit.afterPage ? <span>(hlm. {unit.afterPage})</span> : null}
+                    </h3>
+                    {sideLines.length === 0 ? (
+                      <p className={styles.riskEmpty}>Pasal ini dihapus pada versi terbaru.</p>
+                    ) : (
+                      sideLines.map((line, lIdx) => (
+                        <p
+                          key={lIdx}
+                          className={`${styles.originalParagraph} ${
+                            line.type === "add" ? styles.splitLineAdd : ""
+                          }`}
+                        >
+                          {line.segments.map((seg, sIdx) =>
+                            seg.type === "add" ? (
+                              <span key={sIdx} className={styles.wordAdd}>
+                                {seg.text}
+                              </span>
+                            ) : (
+                              <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                            ),
+                          )}
+                        </p>
+                      ))
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <footer className={styles.paperFooter}>
+              <span>Versi Baru</span>
+              <span>{data.afterWork.shortCode}</span>
+            </footer>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const renderRelationsCard = (closeMobileSheet?: () => void) => (
     <div className={styles.sideCard}>
@@ -3390,7 +4628,11 @@ export function OfficialPasalView({
 
         {/* Tab Panel: Isi Peraturan (3-Pane Workspace Konteks 1) */}
         {activeTab === "isi" && (
-          <div className={styles.workspaceGridOfficial}>
+          <div
+            className={`${styles.workspaceGridOfficial} ${
+              isDiffViewActive && diffViewMode === "split" ? styles.workspaceGridSplit : ""
+            }`}
+          >
             {/* Left Sidebar (Desktop >= 1024px) */}
             <aside
               className={`${styles.treeCard} ${styles.officialDesktopOnly}`}
@@ -3401,16 +4643,24 @@ export function OfficialPasalView({
                   <span className={styles.cardHeading}>
                     {pageMode === "baca" ? "DAFTAR PASAL" : "WORKING TREE"}
                   </span>
-                  {pageMode === "perubahan" && (
-                    <span className={styles.treeDiffTotals}>
-                      <span className={styles.badgeM}>{riskArticleCount} berisiko</span>
-                    </span>
-                  )}
+                  {pageMode === "perubahan" &&
+                    (isDiffViewActive && diffData?.state === "ready" ? (
+                      <span className={styles.treeDiffTotals}>
+                        <span className={styles.statAdd}>+{diffData.summary.addedLines}</span>
+                        <span className={styles.statDel}>-{diffData.summary.removedLines}</span>
+                      </span>
+                    ) : (
+                      <span className={styles.treeDiffTotals}>
+                        <span className={styles.badgeM}>{riskArticleCount} berisiko</span>
+                      </span>
+                    ))}
                 </div>
                 <p className={styles.treeSubtitle}>
                   {pageMode === "baca"
                     ? `${shortCode} · ${totalArticlesCount} Pasal · ${pageCount} Hal.`
-                    : `${riskArticleCount} pasal berisiko · ${totalRiskFindings} catatan`}
+                    : isDiffViewActive && diffData?.state === "ready"
+                      ? `${diffData.summary.modifiedCount} ubah · ${diffData.summary.addedCount} tambah · ${diffData.summary.deletedCount} hapus`
+                      : `${riskArticleCount} pasal berisiko · ${totalRiskFindings} catatan`}
                 </p>
 
                 {renderTreeSearchControls("official-tree-search-desktop")}
@@ -3418,7 +4668,17 @@ export function OfficialPasalView({
               </div>
 
               <div className={`${styles.treeBody} ${styles.treeBodyScroll}`}>
-                {filteredTree.length === 0 ? (
+                {isDiffViewActive && diffData?.state === "ready" ? (
+                  filteredDiffUnits.length === 0 ? (
+                    <p className={styles.treeEmpty}>
+                      {diffData.units.length === 0
+                        ? "Tidak ada perubahan pasal antar kedua versi."
+                        : "Tidak ada pasal perubahan yang cocok."}
+                    </p>
+                  ) : (
+                    <ul className={styles.articleList}>{renderDiffTreeItems()}</ul>
+                  )
+                ) : filteredTree.length === 0 ? (
                   <p className={styles.treeEmpty}>
                     {documentResult.state === "failed"
                       ? "Struktur pasal belum tersedia."
@@ -3433,12 +4693,31 @@ export function OfficialPasalView({
 
               {pageMode === "perubahan" && (
                 <div className={styles.treeLegend}>
-                  <span>
-                    <strong className={styles.badgeM}>W</strong> Perlu Diwaspadai
-                  </span>
-                  <span>
-                    <strong className={styles.badgeM}>M</strong> Ketentuan Perubahan
-                  </span>
+                  {isDiffViewActive ? (
+                    <>
+                      <span>
+                        <strong className={styles.badgeM}>M</strong> Diubah
+                      </span>
+                      <span>
+                        <strong className={styles.badgeA}>A</strong> Ditambah
+                      </span>
+                      <span>
+                        <strong className={styles.badgeD}>D</strong> Dihapus
+                      </span>
+                      <span>
+                        <strong className={styles.badgeM}>W</strong> Diwaspadai
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        <strong className={styles.badgeM}>W</strong> Perlu Diwaspadai
+                      </span>
+                      <span>
+                        <strong className={styles.badgeM}>M</strong> Ketentuan Perubahan
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
             </aside>
@@ -3455,12 +4734,52 @@ export function OfficialPasalView({
                     ·{" "}
                     {pageMode === "baca"
                       ? `Naskah Utuh (${pageCount} hal.)`
-                      : "Fokus Perubahan & Risiko"}
+                      : diffData?.state === "ready"
+                        ? `${diffData.beforeWork.shortCode} → ${diffData.afterWork.shortCode}`
+                        : "Fokus Perubahan & Risiko"}
                   </span>
                 </div>
 
                 <div className={styles.docToolbarRight}>
-                  {documentResult.state === "ready" && (
+                  {isDiffReady && (
+                    <>
+                      <div className={styles.viewModeGroup} role="group" aria-label="Mode tampilan perbandingan">
+                        <button
+                          type="button"
+                          aria-pressed={diffViewMode === "unified"}
+                          onClick={() => setDiffViewMode("unified")}
+                          className={`${styles.docModeBtn} ${
+                            diffViewMode === "unified" ? styles.docModeBtnActive : ""
+                          }`}
+                        >
+                          Unified View
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={diffViewMode === "split"}
+                          onClick={() => setDiffViewMode("split")}
+                          className={`${styles.docModeBtn} ${
+                            diffViewMode === "split" ? styles.docModeBtnActive : ""
+                          }`}
+                        >
+                          Split View
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={diffViewMode === "original"}
+                          onClick={() => setDiffViewMode("original")}
+                          className={`${styles.docModeBtn} ${
+                            diffViewMode === "original" ? styles.docModeBtnActive : ""
+                          }`}
+                        >
+                          Naskah Asli
+                        </button>
+                      </div>
+                      <span className={styles.toolbarDivider} aria-hidden="true" />
+                    </>
+                  )}
+
+                  {documentResult.state === "ready" && !isDiffViewActive && (
                     <>
                       <button
                         type="button"
@@ -3515,6 +4834,8 @@ export function OfficialPasalView({
                 </div>
               </div>
 
+              {renderVersionSelectorBar()}
+
               <div className={styles.docViewport}>
                 <div
                   className={styles.docScaleStage}
@@ -3525,201 +4846,206 @@ export function OfficialPasalView({
                     } as React.CSSProperties
                   }
                 >
-                  <div className={styles.paperSheet}>
-                    {documentResult.state === "failed" ? (
-                      <div className={styles.officialFailedBox} role="status">
-                        <h2 className={styles.officialFailedTitle}>
-                          {FAILED_REASON_COPY[documentResult.reason].heading}
-                        </h2>
-                        <p className={styles.officialFailedMsg}>
-                          {FAILED_REASON_COPY[documentResult.reason].message}
-                        </p>
-                        {officialSourceHref ? (
-                          <div className={styles.pdfInfoActions}>
-                            <a
-                              href={officialSourceHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={styles.actionBtnPrimary}
-                            >
-                              <ExternalLink size={14} aria-hidden="true" />
-                              <span>Buka naskah resmi</span>
-                            </a>
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <>
-                        {pageMode === "perubahan" && (
-                          <div className={styles.officialModeBanner}>
-                            <div className={styles.officialModeBannerText}>
-                              <AlertTriangle size={15} aria-hidden="true" />
-                              <span>
-                                Menampilkan analisis risiko &amp; ketentuan perubahan per pasal pada
-                                naskah resmi. Ingin membandingkan dua versi teks/PDF kata demi
-                                kata?
-                              </span>
+                  {isDiffViewActive && diffData?.state === "ready" && diffViewMode === "split" ? (
+                    renderDiffSplitContent(diffData)
+                  ) : (
+                    <div className={styles.paperSheet}>
+                      {isDiffViewActive && diffData?.state === "ready" ? (
+                        renderDiffUnifiedContent(diffData)
+                      ) : documentResult.state === "failed" ? (
+                        <div className={styles.officialFailedBox} role="status">
+                          <h2 className={styles.officialFailedTitle}>
+                            {FAILED_REASON_COPY[documentResult.reason].heading}
+                          </h2>
+                          <p className={styles.officialFailedMsg}>
+                            {FAILED_REASON_COPY[documentResult.reason].message}
+                          </p>
+                          {officialSourceHref ? (
+                            <div className={styles.pdfInfoActions}>
+                              <a
+                                href={officialSourceHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.actionBtnPrimary}
+                              >
+                                <ExternalLink size={14} aria-hidden="true" />
+                                <span>Buka naskah resmi</span>
+                              </a>
                             </div>
-                            <Link href="/bandingkan" className={styles.officialCompareLink}>
-                              <ArrowLeftRight size={13} aria-hidden="true" />
-                              <span>Bandingkan dengan Versi Lain</span>
-                              <ArrowRight size={13} aria-hidden="true" />
-                            </Link>
-                          </div>
-                        )}
-
-                        {unloadedRootIds.length > 0 && (
-                          <div className={styles.officialLoadBanner}>
-                            <span>
-                              Bagian lanjutan dimuat otomatis saat digulir ({loadedSectionCount}/{totalSectionCount} bagian termuat).
-                            </span>
-                            <button
-                              type="button"
-                              className={styles.actionBtn}
-                              disabled={loadingAll}
-                              onClick={() => void handleLoadAll()}
-                            >
-                              {loadingAll ? "Memuat seluruh naskah..." : "Muat seluruh naskah"}
-                            </button>
-                          </div>
-                        )}
-
-                        {initialDoc &&
-                          (initialDoc.extraction.method === "ocr" ||
-                            initialDoc.extraction.issues.length > 0) && (
-                            <div className={styles.officialExtractionBanner} role="note">
-                              <div className={styles.officialExtractionTop}>
-                                <div className={styles.officialExtractionText}>
-                                  <AlertCircle size={15} aria-hidden="true" />
-                                  <span>
-                                    {initialDoc.extraction.method === "ocr"
-                                      ? "Teks naskah ini dibaca otomatis menggunakan pengenalan karakter (OCR) dari PDF pindaian, sehingga ejaan atau tanda baca tertentu mungkin perlu dicocokkan."
-                                      : "Teks naskah ini diekstrak otomatis dari PDF resmi dengan beberapa catatan teknis pembacaan."}
-                                  </span>
-                                </div>
-                                {officialSourceHref ? (
-                                  <a
-                                    href={officialSourceHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={styles.officialExtractionLink}
-                                  >
-                                    <span>Bandingkan dengan naskah resmi</span>
-                                    <ExternalLink size={12} aria-hidden="true" />
-                                  </a>
-                                ) : null}
+                          ) : null}
+                        </div>
+                      ) : (
+                        <>
+                          {pageMode === "perubahan" && diffData?.state !== "ready" && (
+                            <div className={styles.officialModeBanner}>
+                              <div className={styles.officialModeBannerText}>
+                                <AlertTriangle size={15} aria-hidden="true" />
+                                <span>
+                                  Menampilkan naskah resmi tunggal beserta analisis risiko per pasal.
+                                  Ingin membandingkan dua draf PDF secara langsung?
+                                </span>
                               </div>
-                              {initialDoc.extraction.issues.length > 0 ? (
-                                <details className={styles.officialExtractionDetails}>
-                                  <summary className={styles.officialExtractionSummary}>
-                                    Lihat catatan teknis ekstraksi ({initialDoc.extraction.issues.length})
-                                  </summary>
-                                  <ul className={styles.officialExtractionIssues}>
-                                    {initialDoc.extraction.issues.map((issue, idx) => (
-                                      <li key={idx}>{issue}</li>
-                                    ))}
-                                  </ul>
-                                </details>
-                              ) : null}
+                              <Link href="/bandingkan" className={styles.officialCompareLink}>
+                                <ArrowLeftRight size={13} aria-hidden="true" />
+                                <span>Bandingkan Draf PDF</span>
+                                <ArrowRight size={13} aria-hidden="true" />
+                              </Link>
                             </div>
                           )}
 
-                        <div ref={streamRef} className={styles.officialStream}>
-                          {streamBlocks.map((block, idx) => {
-                            if (block.type === "pembukaan") {
-                              const firstPage = block.items[0]?.pageStart ?? 1;
-                              return (
-                                <section
-                                  key={`pembukaan-${idx}`}
-                                  id="pembukaan"
-                                  className={`${styles.officialCollapsible} ${styles.officialAnchorTarget}`}
-                                  aria-label="Pembukaan: Menimbang dan Mengingat"
-                                >
-                                  <button
-                                    type="button"
-                                    aria-expanded={pembukaanOpen}
-                                    onClick={() => setPembukaanOpen((prev) => !prev)}
-                                    className={styles.officialCollapsibleTrigger}
-                                  >
-                                    <span className="inline-flex items-center gap-2">
-                                      {pembukaanOpen ? (
-                                        <ChevronDown size={15} aria-hidden="true" />
-                                      ) : (
-                                        <ChevronRight size={15} aria-hidden="true" />
-                                      )}
-                                      <span>Pembukaan (Menimbang &amp; Mengingat)</span>
-                                    </span>
-                                    <span className={styles.officialCollapsibleSub}>
-                                      {pembukaanOpen ? "Tutup" : `Hlm. ${firstPage}`}
-                                    </span>
-                                  </button>
+                          {unloadedRootIds.length > 0 && (
+                            <div className={styles.officialLoadBanner}>
+                              <span>
+                                Bagian lanjutan dimuat otomatis saat digulir ({loadedSectionCount}/{totalSectionCount} bagian termuat).
+                              </span>
+                              <button
+                                type="button"
+                                className={styles.actionBtn}
+                                disabled={loadingAll}
+                                onClick={() => void handleLoadAll()}
+                              >
+                                {loadingAll ? "Memuat seluruh naskah..." : "Muat seluruh naskah"}
+                              </button>
+                            </div>
+                          )}
 
-                                  {pembukaanOpen ? (
-                                    <div className={styles.officialCollapsibleBody}>
-                                      {block.items.map((item) => (
-                                        <OfficialPaperNode
-                                          key={item.id}
-                                          node={item}
-                                          pageMode={pageMode}
-                                          activeArticleId={activeArticle?.id ?? null}
-                                          risksByNodeId={risksByNodeId}
-                                          amendmentArticleIds={amendmentArticleIds}
-                                          articleAnchorByNumber={articleAnchorByNumber}
-                                          startingChatNodeId={startingChatNodeId}
-                                          penutupOpen={penutupOpen}
-                                          showOriginalMarkers={showOriginalMarkers}
-                                          onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
-                                          onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
-                                          onCopyLink={handleCopyLink}
-                                          onCopyText={handleCopyText}
-                                          onAskJuris={handleAskJuris}
-                                          onLoadStub={(id) => void fetchRootNodes([id])}
-                                          loadingNodeIds={loadingNodeIds}
-                                          failedNodeIds={failedNodeIds}
-                                        />
-                                      ))}
-                                    </div>
+                          {initialDoc &&
+                            (initialDoc.extraction.method === "ocr" ||
+                              initialDoc.extraction.issues.length > 0) && (
+                              <div className={styles.officialExtractionBanner} role="note">
+                                <div className={styles.officialExtractionTop}>
+                                  <div className={styles.officialExtractionText}>
+                                    <AlertCircle size={15} aria-hidden="true" />
+                                    <span>
+                                      {initialDoc.extraction.method === "ocr"
+                                        ? "Teks naskah ini dibaca otomatis menggunakan pengenalan karakter (OCR) dari PDF pindaian, sehingga ejaan atau tanda baca tertentu mungkin perlu dicocokkan."
+                                        : "Teks naskah ini diekstrak otomatis dari PDF resmi dengan beberapa catatan teknis pembacaan."}
+                                    </span>
+                                  </div>
+                                  {officialSourceHref ? (
+                                    <a
+                                      href={officialSourceHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className={styles.officialExtractionLink}
+                                    >
+                                      <span>Bandingkan dengan naskah resmi</span>
+                                      <ExternalLink size={12} aria-hidden="true" />
+                                    </a>
                                   ) : null}
-                                </section>
+                                </div>
+                                {initialDoc.extraction.issues.length > 0 ? (
+                                  <details className={styles.officialExtractionDetails}>
+                                    <summary className={styles.officialExtractionSummary}>
+                                      Lihat catatan teknis ekstraksi ({initialDoc.extraction.issues.length})
+                                    </summary>
+                                    <ul className={styles.officialExtractionIssues}>
+                                      {initialDoc.extraction.issues.map((issue, idx) => (
+                                        <li key={idx}>{issue}</li>
+                                      ))}
+                                    </ul>
+                                  </details>
+                                ) : null}
+                              </div>
+                            )}
+
+                          <div ref={streamRef} className={styles.officialStream}>
+                            {streamBlocks.map((block, idx) => {
+                              if (block.type === "pembukaan") {
+                                const firstPage = block.items[0]?.pageStart ?? 1;
+                                return (
+                                  <section
+                                    key={`pembukaan-${idx}`}
+                                    id="pembukaan"
+                                    className={`${styles.officialCollapsible} ${styles.officialAnchorTarget}`}
+                                    aria-label="Pembukaan: Menimbang dan Mengingat"
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-expanded={pembukaanOpen}
+                                      onClick={() => setPembukaanOpen((prev) => !prev)}
+                                      className={styles.officialCollapsibleTrigger}
+                                    >
+                                      <span className="inline-flex items-center gap-2">
+                                        {pembukaanOpen ? (
+                                          <ChevronDown size={15} aria-hidden="true" />
+                                        ) : (
+                                          <ChevronRight size={15} aria-hidden="true" />
+                                        )}
+                                        <span>Pembukaan (Menimbang &amp; Mengingat)</span>
+                                      </span>
+                                      <span className={styles.officialCollapsibleSub}>
+                                        {pembukaanOpen ? "Tutup" : `Hlm. ${firstPage}`}
+                                      </span>
+                                    </button>
+
+                                    {pembukaanOpen ? (
+                                      <div className={styles.officialCollapsibleBody}>
+                                        {block.items.map((item) => (
+                                          <OfficialPaperNode
+                                            key={item.id}
+                                            node={item}
+                                            pageMode={pageMode}
+                                            activeArticleId={activeArticle?.id ?? null}
+                                            risksByNodeId={risksByNodeId}
+                                            amendmentArticleIds={amendmentArticleIds}
+                                            articleAnchorByNumber={articleAnchorByNumber}
+                                            startingChatNodeId={startingChatNodeId}
+                                            penutupOpen={penutupOpen}
+                                            showOriginalMarkers={showOriginalMarkers}
+                                            onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
+                                            onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                            onCopyLink={handleCopyLink}
+                                            onCopyText={handleCopyText}
+                                            onAskJuris={handleAskJuris}
+                                            onLoadStub={(id) => void fetchRootNodes([id])}
+                                            loadingNodeIds={loadingNodeIds}
+                                            failedNodeIds={failedNodeIds}
+                                          />
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </section>
+                                );
+                              }
+
+                              return (
+                                <OfficialPaperNode
+                                  key={block.node.id}
+                                  node={block.node}
+                                  pageMode={pageMode}
+                                  activeArticleId={activeArticle?.id ?? null}
+                                  risksByNodeId={risksByNodeId}
+                                  amendmentArticleIds={amendmentArticleIds}
+                                  articleAnchorByNumber={articleAnchorByNumber}
+                                  startingChatNodeId={startingChatNodeId}
+                                  penutupOpen={penutupOpen}
+                                  showOriginalMarkers={showOriginalMarkers}
+                                  onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
+                                  onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                  onCopyLink={handleCopyLink}
+                                  onCopyText={handleCopyText}
+                                  onAskJuris={handleAskJuris}
+                                  onLoadStub={(id) => void fetchRootNodes([id])}
+                                  loadingNodeIds={loadingNodeIds}
+                                  failedNodeIds={failedNodeIds}
+                                />
                               );
-                            }
+                            })}
+                          </div>
 
-                            return (
-                              <OfficialPaperNode
-                                key={block.node.id}
-                                node={block.node}
-                                pageMode={pageMode}
-                                activeArticleId={activeArticle?.id ?? null}
-                                risksByNodeId={risksByNodeId}
-                                amendmentArticleIds={amendmentArticleIds}
-                                articleAnchorByNumber={articleAnchorByNumber}
-                                startingChatNodeId={startingChatNodeId}
-                                penutupOpen={penutupOpen}
-                                showOriginalMarkers={showOriginalMarkers}
-                                onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
-                                onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
-                                onCopyLink={handleCopyLink}
-                                onCopyText={handleCopyText}
-                                onAskJuris={handleAskJuris}
-                                onLoadStub={(id) => void fetchRootNodes([id])}
-                                loadingNodeIds={loadingNodeIds}
-                                failedNodeIds={failedNodeIds}
-                              />
-                            );
-                          })}
-                        </div>
-
-                        <footer className={styles.paperFooter}>
-                          <span>
-                            {initialDoc?.extraction.method === "ocr"
-                              ? "Ekstraksi teks otomatis (OCR)"
-                              : "Ekstraksi teks PDF resmi"}
-                          </span>
-                          <span>{pageCount} halaman</span>
-                        </footer>
-                      </>
-                    )}
-                  </div>
+                          <footer className={styles.paperFooter}>
+                            <span>
+                              {initialDoc?.extraction.method === "ocr"
+                                ? "Ekstraksi teks otomatis (OCR)"
+                                : "Ekstraksi teks PDF resmi"}
+                            </span>
+                            <span>{pageCount} halaman</span>
+                          </footer>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -3800,15 +5126,15 @@ export function OfficialPasalView({
               </p>
             </div>
 
-            {activeArticle ? (
+            {activeExplainTarget && activeExplainScopeKey && sidebarArticleLabel ? (
               <div className={styles.personaGrid}>
                 {PERSONA_LABELS.map((persona) => {
-                  const key = `${normalizedFrbr}#${activeArticle.id.toLowerCase()}:${persona.key}`;
+                  const key = `${activeExplainScopeKey}:${persona.key}`;
                   const cached = impactCache[key];
                   return (
                     <div key={persona.key} className={styles.personaCard}>
                       <span className={styles.cardHeading}>
-                        DAMPAK PASAL {activeArticle.number} · {persona.label.toUpperCase()}
+                        DAMPAK {sidebarArticleLabel.toUpperCase()} · {persona.label.toUpperCase()}
                       </span>
                       {cached ? (
                         <>
@@ -3826,7 +5152,7 @@ export function OfficialPasalView({
                             type="button"
                             className={styles.actionBtn}
                             disabled={Boolean(impactLoadingKeys[key])}
-                            onClick={() => void fetchExplain(activeArticle, persona.key)}
+                            onClick={() => void fetchExplain(activeExplainTarget, persona.key)}
                           >
                             {impactLoadingKeys[key] ? (
                               <>
@@ -3872,12 +5198,54 @@ export function OfficialPasalView({
                     : "Status keberlakuan resmi mengikuti metadata katalog Pasal.id. Untuk melihat perbedaan antarversi secara langsung, bandingkan dua naskah pada ruang kerja perbandingan."}
                 </p>
                 <div className={styles.pdfInfoActions}>
-                  <Link href="/bandingkan" className={styles.actionBtnPrimary}>
+                  <button
+                    type="button"
+                    className={styles.actionBtnPrimary}
+                    onClick={() => switchPageMode("perubahan")}
+                  >
+                    <GitCompare size={14} aria-hidden="true" />
+                    <span>Buka Mode Perubahan Otomatis</span>
+                  </button>
+                  <Link href="/bandingkan" className={styles.actionBtn}>
                     <ArrowLeftRight size={14} aria-hidden="true" />
-                    <span>Bandingkan dengan Versi Lain</span>
+                    <span>Unggah Draf PDF Sendiri</span>
                   </Link>
                 </div>
               </div>
+
+              {discoveredCandidates
+                .filter((c) => c.frbr !== frbrPath.replace(/^\//, "").toLowerCase())
+                .map((cand) => (
+                  <div key={cand.frbr} className={styles.timelineCard}>
+                    <div className={styles.timelineTop}>
+                      <strong>{cand.shortCode}</strong>
+                      <span className={styles.timelineStatus}>
+                        {cand.amendmentOrder > 0 ? `Perubahan ke-${cand.amendmentOrder}` : "Naskah Induk"}
+                      </span>
+                      <span className={styles.timelineDate}>
+                        {cand.year ? `Tahun ${cand.year}` : "Arsip Resmi"}
+                      </span>
+                    </div>
+                    <p>{cand.title}</p>
+                    <div className={styles.pdfInfoActions}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        onClick={() => {
+                          selectCompareCandidate(cand.frbr, {
+                            title: cand.title,
+                            year: cand.year,
+                            amendmentOrder: cand.amendmentOrder,
+                          });
+                          switchPageMode("perubahan");
+                        }}
+                      >
+                        <GitCompare size={13} aria-hidden="true" />
+                        <span>Bandingkan dengan {shortCode}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
 
               {amendmentOutlineItems.map((item) => {
                 const loadedNode = findNodeById(nodes, item.id);
@@ -4210,10 +5578,10 @@ export function OfficialPasalView({
                     <ArrowLeftRight size={14} aria-hidden="true" />
                     <span>Uji Draf PDF Sendiri</span>
                   </Link>
-                  {activeArticleRef && isValidExportRef ? (
+                  {sidebarPrimaryRef && isValidExportRef ? (
                     <div className="ws-embedded flex flex-wrap gap-2">
-                      <RdpuPdfButton targets={[activeArticleRef]} />
-                      <FactCardPngButton articleRef={activeArticleRef} />
+                      <RdpuPdfButton targets={[sidebarPrimaryRef]} before={sidebarBeforeRef} />
+                      <FactCardPngButton articleRef={sidebarPrimaryRef} before={sidebarBeforeRef} />
                     </div>
                   ) : null}
                 </div>
@@ -4248,8 +5616,8 @@ export function OfficialPasalView({
           <MessageSquare size={15} aria-hidden="true" />
           <span className={styles.mobilePillText}>
             Analisis &amp; Diskusi
-            {activeArticle
-              ? ` · Pasal ${activeArticle.number}`
+            {sidebarArticleLabel
+              ? ` · ${sidebarArticleLabel}`
               : isActiveArticleMissing
                 ? ` · ${pendingPasalLabel}`
                 : ""}
@@ -4275,9 +5643,13 @@ export function OfficialPasalView({
           >
             <div className={styles.mobileSheetHeader}>
               <div>
-                <span className={styles.cardHeading}>DAFTAR PASAL</span>
+                <span className={styles.cardHeading}>
+                  {isDiffViewActive ? "WORKING TREE" : "DAFTAR PASAL"}
+                </span>
                 <p className={styles.treeSubtitle}>
-                  {shortCode} · {totalArticlesCount} Pasal
+                  {isDiffViewActive && diffData?.state === "ready"
+                    ? `${diffData.summary.modifiedCount} ubah · ${diffData.summary.addedCount} tambah · ${diffData.summary.deletedCount} hapus`
+                    : `${shortCode} · ${totalArticlesCount} Pasal`}
                 </p>
               </div>
               <button
@@ -4295,7 +5667,19 @@ export function OfficialPasalView({
             {renderOutlineFilterControls()}
 
             <div className={styles.mobileDrawerBody}>
-              {filteredTree.length === 0 ? (
+              {isDiffViewActive && diffData?.state === "ready" ? (
+                filteredDiffUnits.length === 0 ? (
+                  <p className={styles.treeEmpty}>
+                    {diffData.units.length === 0
+                      ? "Tidak ada perubahan pasal antar kedua versi."
+                      : "Tidak ada pasal perubahan yang cocok."}
+                  </p>
+                ) : (
+                  <ul className={styles.articleList}>
+                    {renderDiffTreeItems(() => setMobileTocOpen(false))}
+                  </ul>
+                )
+              ) : filteredTree.length === 0 ? (
                 <p className={styles.treeEmpty}>
                   {documentResult.state === "failed"
                     ? "Struktur pasal belum tersedia."

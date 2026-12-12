@@ -25,7 +25,12 @@ export const maxDuration = 120;
 
 type Props = {
   params: Promise<{ slug: string[] }>;
-  searchParams: Promise<{ mode?: string; tab?: string; draft?: string }>;
+  searchParams: Promise<{
+    mode?: string;
+    tab?: string;
+    draft?: string;
+    pembanding?: string;
+  }>;
 };
 
 async function isRegulationSaved(userId: string | undefined, path: string): Promise<boolean> {
@@ -120,11 +125,13 @@ async function OfficialPasalLoader({
   initialMode,
   initialTab,
   initialDraft,
+  initialCompareFrbr,
 }: {
   frbrPath: string;
   initialMode: "baca" | "perubahan";
   initialTab?: string;
   initialDraft?: string;
+  initialCompareFrbr?: string | null;
 }) {
   const regPromise = getRegulation(frbrPath).catch(
     () => ({ state: "offline" as const, reason: "source-unreachable" as const }),
@@ -176,6 +183,7 @@ async function OfficialPasalLoader({
       initialMode={initialMode}
       initialTab={initialTab}
       initialDraft={initialDraft}
+      initialCompareFrbr={initialCompareFrbr ?? null}
     />
   );
 }
@@ -215,8 +223,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function UnifiedPasalPage({ params, searchParams }: Props) {
-  const [{ slug }, { mode, tab, draft }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { mode, tab, draft, pembanding }] = await Promise.all([params, searchParams]);
   const initialMode = mode === "baca" ? "baca" : "perubahan";
+  const initialCompareFrbr = pembanding ? regulationPath(pembanding)?.toLowerCase() ?? null : null;
 
   // Jalur 1: Katalog Lokal 1-segmen
   if (slug.length === 1) {
@@ -261,6 +270,7 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
           initialMode={initialMode}
           initialTab={tab}
           initialDraft={draft}
+          initialCompareFrbr={initialCompareFrbr}
         />
       </Suspense>
     </JuriscopePageFrame>

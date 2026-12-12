@@ -1,0 +1,288 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const { getRegulationMock, searchRegulationsMock } = vi.hoisted(() => ({
+  getRegulationMock: vi.fn(),
+  searchRegulationsMock: vi.fn(),
+}));
+
+vi.mock("../../pasal-id", async () => {
+  const actual = await vi.importActual<typeof import("../../pasal-id")>("../../pasal-id");
+  return {
+    ...actual,
+    getRegulation: getRegulationMock,
+    searchRegulations: searchRegulationsMock,
+  };
+});
+
+import {
+  discoverVersionPair,
+  formatVersionShortCode,
+  parseAmendmentTarget,
+  parseFrbrParts,
+} from "../version-pairing";
+
+describe("parseAmendmentTarget", () => {
+  it("parses first amendment title to base UU", () => {
+    expect(
+      parseAmendmentTarget(
+        "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan Atas Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+      ),
+    ).toEqual({
+      parentType: "uu",
+      parentNumber: "11",
+      parentYear: 2008,
+      parentFrbr: "akn/id/act/uu/2008/11",
+      amendmentOrder: 1,
+    });
+  });
+
+  it("parses ordinal amendments (Kedua, Ketiga, ke-4) and Republik Indonesia qualifier", () => {
+    expect(
+      parseAmendmentTarget(
+        "UNDANG-UNDANG REPUBLIK INDONESIA NOMOR 1 TAHUN 2024 TENTANG PERUBAHAN KEDUA ATAS UNDANG-UNDANG REPUBLIK INDONESIA NOMOR 11 TAHUN 2008 TENTANG INFORMASI DAN TRANSAKSI ELEKTRONIK",
+      ),
+    ).toEqual({
+      parentType: "uu",
+      parentNumber: "11",
+      parentYear: 2008,
+      parentFrbr: "akn/id/act/uu/2008/11",
+      amendmentOrder: 2,
+    });
+
+    expect(
+      parseAmendmentTarget(
+        "Peraturan Pemerintah Nomor 9 Tahun 2023 tentang Perubahan Ketiga Atas Peraturan Pemerintah Nomor 24 Tahun 2018",
+      ),
+    ).toEqual({
+      parentType: "pp",
+      parentNumber: "24",
+      parentYear: 2018,
+      parentFrbr: "akn/id/act/pp/2018/24",
+      amendmentOrder: 3,
+    });
+
+    expect(
+      parseAmendmentTarget(
+        "Peraturan Presiden Nomor 99 Tahun 2024 tentang Perubahan ke-4 atas Peraturan Presiden Nomor 16 Tahun 2018",
+      ),
+    ).toEqual({
+      parentType: "perpres",
+      parentNumber: "16",
+      parentYear: 2018,
+      parentFrbr: "akn/id/act/perpres/2018/16",
+      amendmentOrder: 4,
+    });
+  });
+
+  it("distinguishes Perppu from PP and supports Permen and Perda", () => {
+    expect(
+      parseAmendmentTarget(
+        "Perppu Nomor 2 Tahun 2022 tentang Perubahan atas Peraturan Pemerintah Pengganti Undang-Undang Nomor 1 Tahun 2020",
+      ),
+    ).toEqual({
+      parentType: "perppu",
+      parentNumber: "1",
+      parentYear: 2020,
+      parentFrbr: "akn/id/act/perppu/2020/1",
+      amendmentOrder: 1,
+    });
+
+    expect(
+      parseAmendmentTarget(
+        "Peraturan Menteri Keuangan Nomor 50 Tahun 2024 tentang Perubahan Atas Peraturan Menteri Keuangan Republik Indonesia Nomor 12 Tahun 2020",
+      ),
+    ).toEqual({
+      parentType: "permen",
+      parentNumber: "12",
+      parentYear: 2020,
+      parentFrbr: "akn/id/act/permen/2020/12",
+      amendmentOrder: 1,
+    });
+
+    expect(
+      parseAmendmentTarget(
+        "Peraturan Daerah Kabupaten Sleman Nomor 4 Tahun 2024 tentang Perubahan Kedua Atas Peraturan Daerah Kabupaten Sleman Nomor 3 Tahun 2021",
+      ),
+    ).toEqual({
+      parentType: "perda",
+      parentNumber: "3",
+      parentYear: 2021,
+      parentFrbr: "akn/id/act/perda/2021/3",
+      amendmentOrder: 2,
+    });
+  });
+
+  it("returns null for standalone base regulation titles", () => {
+    expect(
+      parseAmendmentTarget(
+        "Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi",
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("FRBR parsing and short code formatting", () => {
+  it("parses and formats version codes consistently", () => {
+    expect(parseFrbrParts("/akn/id/act/UU/2016/19")).toEqual({
+      frbr: "akn/id/act/uu/2016/19",
+      type: "uu",
+      year: 2016,
+      number: "19",
+    });
+    expect(formatVersionShortCode("perpres", "12", 2024)).toBe("PERPRES No. 12/2024");
+  });
+});
+
+describe("discoverVersionPair", () => {
+  beforeEach(() => {
+    getRegulationMock.mockReset();
+    searchRegulationsMock.mockReset();
+  });
+
+  it("Case A: pairs 1st amendment UU 19/2016 with base law UU 11/2008", async () => {
+    getRegulationMock.mockResolvedValueOnce({
+      state: "ready",
+      work: {
+        title: "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+        type: "uu",
+        number: "11",
+        year: 2008,
+        status: "amended",
+      },
+      sourceUrl: "https://peraturan.go.id/files/UU+11+Tahun+2008.pdf",
+      sourceCandidates: [],
+    });
+    searchRegulationsMock.mockResolvedValue({ state: "ready", results: [] });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2016/19", {
+      title:
+        "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan Atas Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+      type: "uu",
+      number: "19",
+      year: 2016,
+      status: "in-force",
+    });
+
+    expect(pairing.status).toBe("paired");
+    expect(pairing.beforeFrbr).toBe("akn/id/act/uu/2008/11");
+    expect(pairing.afterFrbr).toBe("akn/id/act/uu/2016/19");
+    expect(pairing.candidates.map((c) => c.frbr)).toEqual([
+      "akn/id/act/uu/2008/11",
+      "akn/id/act/uu/2016/19",
+    ]);
+  });
+
+  it("Case A (multi-version): pairs 2nd amendment UU 1/2024 with predecessor UU 19/2016", async () => {
+    getRegulationMock.mockResolvedValueOnce({
+      state: "ready",
+      work: {
+        title: "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+        type: "uu",
+        number: "11",
+        year: 2008,
+      },
+      sourceUrl: null,
+      sourceCandidates: [],
+    });
+    searchRegulationsMock.mockResolvedValue({
+      state: "ready",
+      results: [
+        {
+          id: "akn/id/act/uu/2016/19",
+          title:
+            "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan Atas Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+          kind: "uu",
+          year: 2016,
+          status: "amended",
+        },
+        {
+          id: "akn/id/act/uu/2024/1",
+          title:
+            "Undang-Undang Nomor 1 Tahun 2024 tentang Perubahan Kedua Atas Undang-Undang Nomor 11 Tahun 2008",
+          kind: "uu",
+          year: 2024,
+          status: "in-force",
+        },
+      ],
+    });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2024/1", {
+      title:
+        "Undang-Undang Nomor 1 Tahun 2024 tentang Perubahan Kedua Atas Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+      type: "uu",
+      number: "1",
+      year: 2024,
+    });
+
+    expect(pairing.status).toBe("paired");
+    expect(pairing.beforeFrbr).toBe("akn/id/act/uu/2016/19");
+    expect(pairing.afterFrbr).toBe("akn/id/act/uu/2024/1");
+    expect(pairing.candidates.map((c) => c.frbr)).toEqual([
+      "akn/id/act/uu/2008/11",
+      "akn/id/act/uu/2016/19",
+      "akn/id/act/uu/2024/1",
+    ]);
+  });
+
+  it("Case B: pairs base regulation UU 11/2008 with latest discovered amendment", async () => {
+    searchRegulationsMock.mockResolvedValue({
+      state: "ready",
+      results: [
+        {
+          id: "akn/id/act/uu/2016/19",
+          title:
+            "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan Atas Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+          kind: "uu",
+          year: 2016,
+        },
+        {
+          id: "akn/id/act/uu/2024/1",
+          title:
+            "Undang-Undang Nomor 1 Tahun 2024 tentang Perubahan Kedua Atas Undang-Undang Nomor 11 Tahun 2008",
+          kind: "uu",
+          year: 2024,
+        },
+        {
+          id: "akn/id/act/uu/2022/27",
+          title: "Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi",
+          kind: "uu",
+          year: 2022,
+        },
+      ],
+    });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2008/11", {
+      title: "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+      type: "uu",
+      number: "11",
+      year: 2008,
+    });
+
+    expect(pairing.status).toBe("paired");
+    expect(pairing.beforeFrbr).toBe("akn/id/act/uu/2008/11");
+    expect(pairing.afterFrbr).toBe("akn/id/act/uu/2024/1");
+    expect(pairing.candidates.map((c) => c.frbr)).toEqual([
+      "akn/id/act/uu/2008/11",
+      "akn/id/act/uu/2016/19",
+      "akn/id/act/uu/2024/1",
+    ]);
+  });
+
+  it("Case C: falls back cleanly when regulation has no amendments or search is offline", async () => {
+    searchRegulationsMock.mockRejectedValue(new Error("network down"));
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2022/27", {
+      title: "Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi",
+      type: "uu",
+      number: "27",
+      year: 2022,
+    });
+
+    expect(pairing.status).toBe("unpaired");
+    expect(pairing.beforeFrbr).toBeNull();
+    expect(pairing.afterFrbr).toBeNull();
+    expect(pairing.candidates).toHaveLength(1);
+  });
+});

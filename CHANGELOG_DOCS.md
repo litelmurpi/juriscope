@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-12 17:23 WIB] — `FEATURES.md` (v1.6 → v1.7)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Memperbarui deskripsi route `/pasal/[...slug]` dan tabel API pendukung pada [FEATURES.md](FEATURES.md) untuk mendokumentasikan **Automated Legislative Git Diff** (`GET /api/regulasi/diff` dengan *auto-pairing* peraturan induk ↔ perubahan secara kronologis, *Working Tree* perubahan + filter risiko, mode `Unified View` / `Split View` / `Naskah Asli`, *Pemilih Versi / Ganti Pembanding* inline + `?pembanding=...`, serta integrasi dua-versi pada `Perlu Diwaspadai`, `Dampaknya Buat Saya`, dan ekspor RDPU PDF / Kartu Fakta PNG).
+- **Alasan:** Menyelaraskan dokumentasi fitur dan API dengan implementasi Fase 2 perbandingan otomatis regulasi resmi Pasal.id / PDF.
+
 ### [2026-12-12 14:40 WIB] — `FEATURES.md` (v1.5 → v1.6) dan `docs/figcraft-frame-map.md` (v1.7 → v1.8)
 - **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
 - **Perubahan:** Mendokumentasikan penyatuan workflow `/jelajah` → `/pasal/[...slug]` pada [FEATURES.md](FEATURES.md) dan [docs/figcraft-frame-map.md](docs/figcraft-frame-map.md), di mana route `/pasal/[...slug]` menangani katalog lokal 1-segmen (`RegulationPreviewView`) sekaligus FRBR regulasi resmi Pasal.id dengan ekstraksi PDF naskah asli (`OfficialPasalView` + progressive loading `/api/regulasi/nodes`) dalam tampilan 3-kolom Konteks 1, sementara route lama `/regulasi/[...frbr]` dialihkan ke `/pasal/[...frbr]?mode=baca`.
