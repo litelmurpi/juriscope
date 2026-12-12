@@ -193,7 +193,7 @@ const CNL_CSS = `
 .cnl-brand{display:inline-flex;align-items:center;gap:9px;font-size:19px;font-weight:600;letter-spacing:-.03em;justify-self:start}
 .cnl-links{position:relative;display:flex;align-items:center;gap:2px;justify-self:center}
 .cnl-links::before{content:"";position:absolute;top:0;left:0;height:34px;width:var(--cnl-lw,0px);transform:translateX(var(--cnl-lx,0px));border-radius:999px;background:var(--cnl-soft);opacity:var(--cnl-lo,0);transition:transform .4s var(--cnl-ease),width .4s var(--cnl-ease),opacity .25s}
-.cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:#545454;border-radius:999px;transition:color .2s}
+.cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:#545454;border-radius:999px;white-space:nowrap;transition:color .2s}
 .cnl-root[data-scheme=dark] .cnl-link,:where(.dark) .cnl-root[data-scheme=auto] .cnl-link{color:#c4c4c4}
 .cnl-link:hover{color:var(--cnl-ink)}
 .cnl-nav-end{display:flex;align-items:center;gap:8px;justify-self:end}
@@ -207,13 +207,19 @@ const CNL_CSS = `
 .cnl-sheet-top{display:flex;align-items:center;justify-content:space-between;height:44px}
 .cnl-sheet-links{display:flex;flex-direction:column;gap:4px;margin-top:40px}
 .cnl-sheet-links a,.cnl-sheet-links button{font-family:var(--cnl-serif);font-size:44px;line-height:1.15;letter-spacing:-.02em;animation:cnl-rise .6s var(--cnl-ease) both}
-.cnl-sheet-end{margin-top:auto;display:flex;gap:12px;align-items:center}
+.cnl-sheet-end{margin-top:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 
 .cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:var(--cnl-r);background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
 .cnl-pill.is-lg{height:44px;padding:0 22px;font-size:14.5px}
 .cnl-pill.is-light{background:#fff;color:#111}
 .cnl-pill:disabled{opacity:.45;cursor:not-allowed}
 .cnl-pill.cnl-signin{background:var(--cnl-bg);color:var(--cnl-ink);box-shadow:inset 0 0 0 1px var(--cnl-faint)}
+a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1px var(--cnl-ink)}
+.cnl-pill.cnl-signin.is-account{max-width:190px;padding:0 14px 0 7px;gap:8px}
+.cnl-pill.cnl-signin.is-lg.is-account{max-width:min(260px,100%);padding:0 18px 0 9px;gap:9px}
+.cnl-signin-label{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cnl-signin-avatar{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:11px;font-weight:700;line-height:1;flex:none}
+.cnl-pill.is-lg .cnl-signin-avatar{width:26px;height:26px;font-size:12px}
 .cnl-pill.cnl-signin:disabled{opacity:.65}
 .cnl-roll{position:relative;display:inline-block;overflow:hidden;height:1.3em;line-height:1.3em}
 .cnl-roll>span{display:block;transition:transform .5s var(--cnl-ease)}
@@ -546,6 +552,8 @@ const CNL_CSS = `
 @keyframes cnl-shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 
 @media (max-width:1023px){
+.cnl-links{margin-left:20px}
+.cnl-nav-end{gap:12px}
 .cnl-canvas-pin{grid-template-columns:1fr;gap:40px;padding:20px 24px}
 .cnl-canvas-vista{height:600px}
 .cnl-quotes{grid-template-columns:1fr;gap:40px}
@@ -881,6 +889,12 @@ function Words({ text }: { text: string }) {
 
 /* ------------------------------------------------------------------ nav */
 
+function resolveAccountDisplay(name?: string | null): { label: string; initial: string | null } {
+  const trimmed = name?.trim() ?? ""
+  if (!trimmed) return { label: "Dashboard", initial: null }
+  return { label: trimmed, initial: trimmed[0].toUpperCase() }
+}
+
 function Nav({
   brand,
   homeHref = "#top",
@@ -902,6 +916,8 @@ function Nav({
   onToggleTheme?: () => void
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
 }) {
+  const { data: session } = useSession()
+  const activeUser = session?.user ?? null
   const [scrolled, setScrolled] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
   const [open, setOpen] = React.useState(false)
@@ -940,6 +956,43 @@ function Nav({
   const isDark = theme === "dark"
   const themeLabel = isDark ? "Ubah ke tema terang" : "Ubah ke tema gelap"
 
+  const renderAuthButton = (isMobile: boolean) => {
+    if (!login) return null
+    const sizeClass = isMobile ? " is-lg" : ""
+    if (activeUser) {
+      const { label, initial } = resolveAccountDisplay(activeUser.name)
+      return (
+        <a
+          className={`cnl-pill cnl-signin is-account${sizeClass}`}
+          href="/ruang-kerja"
+          title={label}
+          aria-label={label}
+          onClick={isMobile ? () => setOpen(false) : undefined}
+        >
+          <span className="cnl-signin-avatar" aria-hidden="true">
+            {initial ?? <Icon name="user" size={12} stroke={2} />}
+          </span>
+          <span className="cnl-signin-label">{label}</span>
+        </a>
+      )
+    }
+    return login.href
+      ? (
+        <a
+          className={`cnl-pill cnl-signin${sizeClass}`}
+          href={login.href}
+          onClick={isMobile ? () => setOpen(false) : undefined}
+        >
+          {login.label}
+        </a>
+      )
+      : (
+        <button className={`cnl-pill cnl-signin${sizeClass}`} type="button" disabled>
+          {login.label}
+        </button>
+      )
+  }
+
   return (
     <header className={"cnl-nav" + (scrolled ? " is-scrolled" : "") + (hidden && !open ? " is-hidden" : "")}>
       <a className="cnl-brand" href={homeHref} onClick={(e) => onNav(homeHref, e)} aria-label={brand + ", beranda"}>
@@ -954,10 +1007,7 @@ function Nav({
         ))}
       </nav>
       <div className="cnl-nav-end">
-        {login ? login.href
-          ? <a className="cnl-pill cnl-signin" href={login.href}>{login.label}</a>
-          : <button className="cnl-pill cnl-signin" type="button" disabled>{login.label}</button>
-        : null}
+        {renderAuthButton(false)}
         <button
           className="cnl-pill cnl-signin cnl-theme-btn"
           type="button"
@@ -1010,10 +1060,7 @@ function Nav({
             >
               {isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
             </button>
-            {login ? login.href
-              ? <a className="cnl-pill cnl-signin is-lg" href={login.href}>{login.label}</a>
-              : <button className="cnl-pill cnl-signin is-lg" type="button" disabled>{login.label}</button>
-            : null}
+            {renderAuthButton(true)}
           </div>
         </div>
       ) : null}
