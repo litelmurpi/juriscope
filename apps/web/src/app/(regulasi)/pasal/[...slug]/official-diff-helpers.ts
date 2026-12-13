@@ -107,3 +107,12 @@ export function orderPairChronologically(
     ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
     : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
 }
+
+export function resolveClientDiffCacheHit<T>(
+  cache: Map<string, T>,
+  requestKey: string,
+  isExplicitReload: boolean,
+): T | undefined {
+  if (isExplicitReload) return undefined;
+  return cache.get(requestKey);
+}

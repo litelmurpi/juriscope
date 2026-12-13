@@ -117,6 +117,7 @@ import type {
 import {
   buildDiffExplainRequestBody,
   orderPairChronologically,
+  resolveClientDiffCacheHit,
   shouldApplyDiffScrollspy,
 } from "./official-diff-helpers";
 import styles from "./pasal.module.css";
@@ -1340,6 +1341,11 @@ export function OfficialPasalView({
   const diffCacheRef = React.useRef<Map<string, OfficialDiffApiResponse>>(
     initialDiffData ? new Map([[initialDiffData.requestKey, initialDiffData.data]]) : new Map(),
   );
+  React.useEffect(() => {
+    if (initialDiffData) {
+      diffCacheRef.current.set(initialDiffData.requestKey, initialDiffData.data);
+    }
+  }, [initialDiffData]);
   const lastHandledReloadNonceRef = React.useRef(0);
   const [diffState, setDiffState] = React.useState<{
     status: "idle" | "loading" | "loaded" | "error";
@@ -1813,18 +1819,20 @@ export function OfficialPasalView({
     (nextMode: PageMode) => {
       setPageMode(nextMode);
       setActiveTab("isi");
-      const hash = typeof window !== "undefined" ? window.location.hash : "";
-      const pembandingQuery =
-        nextMode === "perubahan" && selectedCompareFrbr
-          ? `?pembanding=${encodeURIComponent(selectedCompareFrbr)}`
-          : "";
-      const nextUrl =
-        nextMode === "baca"
-          ? `/pasal/${frbrPath}?mode=baca${hash}`
-          : `/pasal/${frbrPath}${pembandingQuery}${hash}`;
-      router.replace(nextUrl, { scroll: false });
+      if (typeof window !== "undefined") {
+        const hash = window.location.hash;
+        const pembandingQuery =
+          nextMode === "perubahan" && selectedCompareFrbr
+            ? `?pembanding=${encodeURIComponent(selectedCompareFrbr)}`
+            : "";
+        const nextUrl =
+          nextMode === "baca"
+            ? `/pasal/${frbrPath}?mode=baca${hash}`
+            : `/pasal/${frbrPath}${pembandingQuery}${hash}`;
+        window.history.replaceState(null, "", nextUrl);
+      }
     },
-    [frbrPath, router, selectedCompareFrbr],
+    [frbrPath, selectedCompareFrbr],
   );
 
   // Auto-force Unified View on viewports < 1024px where Split View is unavailable
@@ -1938,7 +1946,11 @@ export function OfficialPasalView({
 
     const isExplicitReload = lastHandledReloadNonceRef.current !== diffReloadNonce;
     lastHandledReloadNonceRef.current = diffReloadNonce;
-    const cachedClientDiff = !isExplicitReload ? diffCacheRef.current.get(queryString) : undefined;
+    const cachedClientDiff = resolveClientDiffCacheHit(
+      diffCacheRef.current,
+      queryString,
+      isExplicitReload,
+    );
     if (cachedClientDiff) {
       setDiffState({ status: "loaded", data: cachedClientDiff, requestKey: queryString });
       applyLoadedDiffPayload(cachedClientDiff);
@@ -2109,12 +2121,16 @@ export function OfficialPasalView({
       setCompareSearchOpen(false);
       setCompareSearchQuery("");
       setDiffViewMode((prev) => (prev === "original" ? "unified" : prev));
-      const hash = typeof window !== "undefined" ? window.location.hash : "";
-      router.replace(`/pasal/${frbrPath}?pembanding=${encodeURIComponent(clean)}${hash}`, {
-        scroll: false,
-      });
+      if (typeof window !== "undefined") {
+        const hash = window.location.hash;
+        window.history.replaceState(
+          null,
+          "",
+          `/pasal/${frbrPath}?pembanding=${encodeURIComponent(clean)}${hash}`,
+        );
+      }
     },
-    [frbrPath, router],
+    [frbrPath],
   );
 
   const resetCompareCandidate = React.useCallback(() => {
@@ -2122,9 +2138,11 @@ export function OfficialPasalView({
     setCustomSwapOrder(null);
     setCompareSearchOpen(false);
     setCompareSearchQuery("");
-    const hash = typeof window !== "undefined" ? window.location.hash : "";
-    router.replace(`/pasal/${frbrPath}${hash}`, { scroll: false });
-  }, [frbrPath, router]);
+    if (typeof window !== "undefined") {
+      const hash = window.location.hash;
+      window.history.replaceState(null, "", `/pasal/${frbrPath}${hash}`);
+    }
+  }, [frbrPath]);
 
   const swapCompareDirection = React.useCallback(() => {
     if (diffData?.state !== "ready") return;

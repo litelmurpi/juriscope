@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-13 21:10 WIB] — `PRD.md` (v1.15)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui deskripsi kontrak `/api/regulasi/diff` pada §7 [PRD.md](PRD.md) dari `batch maks. 2 secara berurutan` menjadi `batch maks. 3 secara berurutan`.
+- **Alasan:** Menindaklanjuti temuan QA P2 pada `optimize-pasal-qa-report.md` agar dokumentasi kontrak selaras dengan `MAX_CONCURRENT_STAGE_BATCH = 3` di `diff-route-helpers.ts`.
+
 ### [2026-12-13 20:40 WIB] — `PRD.md` (v1.14 → v1.15)
 - **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui diagram ERD §6.2 pada [PRD.md](PRD.md) dengan menambahkan tabel `OFFICIAL_METADATA_CACHE` (`official_metadata_cache`) dan `OFFICIAL_DIFF_CACHE` (`official_diff_cache`) sesuai migrasi Drizzle `0005_official_caches.sql`.

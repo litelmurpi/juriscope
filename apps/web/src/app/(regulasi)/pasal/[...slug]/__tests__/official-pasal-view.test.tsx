@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildDiffExplainRequestBody,
+  resolveClientDiffCacheHit,
   shouldApplyDiffScrollspy,
 } from "../official-diff-helpers";
 
@@ -127,11 +128,59 @@ describe("official-pasal-view diff explain & scroll pin regressions", () => {
     );
 
     expect(viewSource).toContain("initialDiffData");
-    expect(viewSource).toContain("diffCacheRef.current.get(queryString)");
+    expect(viewSource).toContain("resolveClientDiffCacheHit");
     expect(viewSource).toContain("createOfficialConnectionsIndex");
     expect(viewSource).toContain("React.memo(function OfficialPaperNode");
     expect(viewSource).toContain('import("@/components/regulasi/article-discussion-panel")');
     expect(cssSource).toContain("content-visibility: auto;");
     expect(jelajahSource).toContain('prefetch={result.href.startsWith("/pasal/akn/") ? false : undefined}');
+  });
+
+  it("uses history.replaceState for mode & compare switching and keeps 0-fetch diff cache across rapid Baca <-> Perubahan toggles", async () => {
+    const viewSource = readFileSync(
+      resolve(__dirname, "../official-pasal-view.tsx"),
+      "utf8",
+    );
+
+    // Ensure mode switching and compare selection/reset do not trigger Next.js RSC router.replace
+    const switchFn = viewSource.slice(
+      viewSource.indexOf("const switchPageMode"),
+      viewSource.indexOf("// Auto-force Unified View"),
+    );
+    expect(switchFn).toContain("window.history.replaceState(null, \"\", nextUrl)");
+    expect(switchFn).not.toContain("router.replace");
+
+    const compareFns = viewSource.slice(
+      viewSource.indexOf("const selectCompareCandidate"),
+      viewSource.indexOf("const swapCompareDirection"),
+    );
+    expect(compareFns).toContain("window.history.replaceState");
+    expect(compareFns).not.toContain("router.replace");
+
+    // Ensure initialDiffData prop syncs into diffCacheRef
+    expect(viewSource).toContain("diffCacheRef.current.set(initialDiffData.requestKey, initialDiffData.data)");
+
+    // Simulate rapid toggle sequence: Baca -> Perubahan (1 fetch) -> Baca -> Perubahan (0 fetch)
+    const diffCache = new Map<string, { state: string }>();
+    const requestKey = "discover=akn%2Fid%2Fact%2Fuu%2F2024%2F1";
+    let fetchCount = 0;
+
+    const enterPerubahan = async () => {
+      const hit = resolveClientDiffCacheHit(diffCache, requestKey, false);
+      if (hit) return hit;
+      fetchCount++;
+      const payload = { state: "ready" };
+      diffCache.set(requestKey, payload);
+      return payload;
+    };
+
+    // Start in Baca -> switch to Perubahan (cold client -> 1 fetch)
+    await enterPerubahan();
+    expect(fetchCount).toBe(1);
+
+    // Rapid toggle: Perubahan -> Baca -> Perubahan -> Baca -> Perubahan (all 0 additional fetches)
+    await enterPerubahan();
+    await enterPerubahan();
+    expect(fetchCount).toBe(1);
   });
 });
