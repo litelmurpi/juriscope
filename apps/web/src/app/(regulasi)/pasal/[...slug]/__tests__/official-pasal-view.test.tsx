@@ -3,8 +3,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildDiffExplainRequestBody,
+  createClientDiffCache,
+  orderPairChronologically,
   resolveClientDiffCacheHit,
   shouldApplyDiffScrollspy,
+  storeClientDiffCacheEntry,
 } from "../official-diff-helpers";
 
 describe("official-pasal-view diff explain & scroll pin regressions", () => {
@@ -157,11 +160,11 @@ describe("official-pasal-view diff explain & scroll pin regressions", () => {
     expect(compareFns).toContain("window.history.replaceState");
     expect(compareFns).not.toContain("router.replace");
 
-    // Ensure initialDiffData prop syncs into diffCacheRef
-    expect(viewSource).toContain("diffCacheRef.current.set(initialDiffData.requestKey, initialDiffData.data)");
+    // Ensure initialDiffData prop syncs into diffCacheRef via storeClientDiffCacheEntry
+    expect(viewSource).toContain("storeClientDiffCacheEntry");
 
     // Simulate rapid toggle sequence: Baca -> Perubahan (1 fetch) -> Baca -> Perubahan (0 fetch)
-    const diffCache = new Map<string, { state: string }>();
+    const diffCache = new Map<string, { state: string; chainStatus?: string; beforeFrbr?: string; afterFrbr?: string }>();
     const requestKey = "discover=akn%2Fid%2Fact%2Fuu%2F2024%2F1";
     let fetchCount = 0;
 
@@ -169,8 +172,13 @@ describe("official-pasal-view diff explain & scroll pin regressions", () => {
       const hit = resolveClientDiffCacheHit(diffCache, requestKey, false);
       if (hit) return hit;
       fetchCount++;
-      const payload = { state: "ready" };
-      diffCache.set(requestKey, payload);
+      const payload = {
+        state: "ready",
+        chainStatus: "complete",
+        beforeFrbr: "akn/id/act/uu/2016/19",
+        afterFrbr: "akn/id/act/uu/2024/1",
+      };
+      storeClientDiffCacheEntry(diffCache, requestKey, payload);
       return payload;
     };
 
@@ -181,6 +189,52 @@ describe("official-pasal-view diff explain & scroll pin regressions", () => {
     // Rapid toggle: Perubahan -> Baca -> Perubahan -> Baca -> Perubahan (all 0 additional fetches)
     await enterPerubahan();
     await enterPerubahan();
+    expect(fetchCount).toBe(1);
+  });
+
+  it("caches canonical before/after alias key from SSR discover payload so returning via initial chip is 0-fetch", () => {
+    const discoverKey = new URLSearchParams({ discover: "akn/id/act/uu/2024/1" }).toString();
+    const ssrPayload = {
+      state: "ready",
+      chainStatus: "complete",
+      beforeFrbr: "akn/id/act/uu/2016/19",
+      afterFrbr: "akn/id/act/uu/2024/1",
+    };
+    const cache = createClientDiffCache({ requestKey: discoverKey, data: ssrPayload });
+
+    let fetchCount = 0;
+    const selectChip = (compareFrbr: string) => {
+      const ordered = orderPairChronologically(
+        "akn/id/act/uu/2024/1",
+        { year: 2024, title: "UU No. 1 Tahun 2024" },
+        compareFrbr,
+        { year: compareFrbr.includes("2008") ? 2008 : 2016 },
+      );
+      const queryKey = new URLSearchParams({
+        before: ordered.beforeFrbr,
+        after: ordered.afterFrbr,
+      }).toString();
+      const hit = resolveClientDiffCacheHit(cache, queryKey, false);
+      if (hit) return hit;
+      fetchCount++;
+      const fetched = {
+        state: "ready",
+        chainStatus: "complete",
+        beforeFrbr: ordered.beforeFrbr,
+        afterFrbr: ordered.afterFrbr,
+      };
+      storeClientDiffCacheEntry(cache, queryKey, fetched);
+      return fetched;
+    };
+
+    // 1. Click other version chip (UU 11/2008) -> 1 fetch
+    const firstSwitch = selectChip("akn/id/act/uu/2008/11");
+    expect(firstSwitch.beforeFrbr).toBe("akn/id/act/uu/2008/11");
+    expect(fetchCount).toBe(1);
+
+    // 2. Click back to initial paired chip (UU 19/2016) -> 0 additional fetch via canonical alias!
+    const backToInitial = selectChip("akn/id/act/uu/2016/19");
+    expect(backToInitial).toBe(ssrPayload);
     expect(fetchCount).toBe(1);
   });
 });

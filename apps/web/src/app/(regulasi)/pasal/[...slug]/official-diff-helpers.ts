@@ -116,3 +116,41 @@ export function resolveClientDiffCacheHit<T>(
   if (isExplicitReload) return undefined;
   return cache.get(requestKey);
 }
+
+export interface CacheableDiffResponse {
+  state: string;
+  chainStatus?: string;
+  beforeFrbr?: string;
+  afterFrbr?: string;
+}
+
+export function storeClientDiffCacheEntry<T extends CacheableDiffResponse>(
+  cache: Map<string, T>,
+  requestKey: string,
+  payload: T,
+): void {
+  if (payload.state === "ready" && payload.chainStatus !== "incomplete") {
+    cache.set(requestKey, payload);
+    if (payload.beforeFrbr && payload.afterFrbr) {
+      const pairAliasKey = new URLSearchParams({
+        before: payload.beforeFrbr,
+        after: payload.afterFrbr,
+      }).toString();
+      cache.set(pairAliasKey, payload);
+    }
+    return;
+  }
+  if (payload.state === "unpaired") {
+    cache.set(requestKey, payload);
+  }
+}
+
+export function createClientDiffCache<T extends CacheableDiffResponse>(
+  initial?: { requestKey: string; data: T } | null,
+): Map<string, T> {
+  const cache = new Map<string, T>();
+  if (initial) {
+    storeClientDiffCacheEntry(cache, initial.requestKey, initial.data);
+  }
+  return cache;
+}

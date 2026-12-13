@@ -116,9 +116,11 @@ import type {
 } from "@/lib/workspace/contract";
 import {
   buildDiffExplainRequestBody,
+  createClientDiffCache,
   orderPairChronologically,
   resolveClientDiffCacheHit,
   shouldApplyDiffScrollspy,
+  storeClientDiffCacheEntry,
 } from "./official-diff-helpers";
 import styles from "./pasal.module.css";
 
@@ -1339,11 +1341,15 @@ export function OfficialPasalView({
     afterFrbr: string;
   } | null>(null);
   const diffCacheRef = React.useRef<Map<string, OfficialDiffApiResponse>>(
-    initialDiffData ? new Map([[initialDiffData.requestKey, initialDiffData.data]]) : new Map(),
+    createClientDiffCache(initialDiffData),
   );
   React.useEffect(() => {
     if (initialDiffData) {
-      diffCacheRef.current.set(initialDiffData.requestKey, initialDiffData.data);
+      storeClientDiffCacheEntry(
+        diffCacheRef.current,
+        initialDiffData.requestKey,
+        initialDiffData.data,
+      );
     }
   }, [initialDiffData]);
   const lastHandledReloadNonceRef = React.useRef(0);
@@ -1975,12 +1981,7 @@ export function OfficialPasalView({
         const payload = (await res.json()) as OfficialDiffApiResponse;
         if (controller.signal.aborted) return;
 
-        if (
-          (payload.state === "ready" && payload.chainStatus !== "incomplete") ||
-          payload.state === "unpaired"
-        ) {
-          diffCacheRef.current.set(queryString, payload);
-        }
+        storeClientDiffCacheEntry(diffCacheRef.current, queryString, payload);
         setDiffState({ status: "loaded", data: payload, requestKey: queryString });
         applyLoadedDiffPayload(payload);
       } catch (err) {
