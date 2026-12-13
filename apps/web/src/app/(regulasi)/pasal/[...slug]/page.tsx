@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { ExtractionProgress } from "./extraction-status";
 import { getOptionalWorkspaceUser } from "@/app/(workspace)/_data";
 import { JuriscopePageFrame } from "@/components/juriscope-landing";
 import { getDb } from "@/db";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/official-document/cache";
 import type { OfficialDiffApiResponse } from "@/lib/official-document/diff-types";
 import { buildInitialReaderDocument } from "@/lib/official-document/initial-document";
+import type { OfficialDocumentResult } from "@/lib/official-document/types";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import { findPreviewBySlug } from "@/lib/regulation-preview-data";
 import { orderPairChronologically } from "./official-diff-helpers";
@@ -104,16 +106,12 @@ function OfficialPasalSkeleton({
           <div className={styles.docFrame}>
             <div className={styles.docToolbar}>
               <span className={styles.docFileName}>{shortCode}</span>
-              <span className={styles.docPageMeta} role="status">
-                · Mengekstrak naskah resmi PDF…
-              </span>
+              <span className={styles.docPageMeta}>· Menyiapkan naskah resmi</span>
             </div>
             <div className={styles.paperSheet}>
               <div className={styles.officialFailedBox}>
-                <div className={styles.skeletonBar} style={{ width: "45%" }} />
-                <div className={styles.skeletonBar} style={{ width: "92%" }} />
-                <div className={styles.skeletonBar} style={{ width: "86%" }} />
-                <div className={styles.skeletonBar} style={{ width: "78%" }} />
+                <h2 className={styles.officialFailedTitle}>Naskah resmi sedang disiapkan</h2>
+                <ExtractionProgress />
               </div>
             </div>
           </div>
@@ -232,10 +230,10 @@ async function OfficialPasalLoader({
     }
   }
 
-  const preparedResult =
+  const preparedResult: OfficialDocumentResult =
     docResult.state === "ready"
       ? {
-          state: "ready" as const,
+          state: "ready",
           document: buildInitialReaderDocument(docResult.document),
           outline: docResult.outline,
         }

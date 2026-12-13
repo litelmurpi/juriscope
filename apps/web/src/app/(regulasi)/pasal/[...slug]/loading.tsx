@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { JuriscopePageFrame } from "@/components/juriscope-landing";
+import { ExtractionProgress } from "./extraction-status";
 import styles from "./pasal.module.css";
 
 export default function PasalLoading() {
@@ -33,16 +34,12 @@ export default function PasalLoading() {
             <div className={styles.docFrame}>
               <div className={styles.docToolbar}>
                 <span className={styles.docFileName}>Menyiapkan lembar kerja…</span>
-                <span className={styles.docPageMeta} role="status">
-                  · Memuat naskah &amp; analisis
-                </span>
+                <span className={styles.docPageMeta}>· Memuat naskah &amp; analisis</span>
               </div>
               <div className={styles.paperSheet}>
                 <div className={styles.officialFailedBox}>
-                  <div className={styles.skeletonBar} style={{ width: "45%" }} />
-                  <div className={styles.skeletonBar} style={{ width: "92%" }} />
-                  <div className={styles.skeletonBar} style={{ width: "86%" }} />
-                  <div className={styles.skeletonBar} style={{ width: "78%" }} />
+                  <h2 className={styles.officialFailedTitle}>Naskah resmi sedang disiapkan</h2>
+                  <ExtractionProgress />
                 </div>
               </div>
             </div>

@@ -129,7 +129,7 @@ export function ArticleImpactPanel({
           aria-live="polite"
           className="flex items-center gap-2 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4 text-[13px] text-[var(--ws-ink-muted)]"
         >
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <span>Menyiapkan dampak Pasal {articleNumber} untuk {personaLabel}...</span>
         </div>
       ) : error && !activeData ? (
@@ -176,7 +176,7 @@ export function ArticleImpactPanel({
           >
             <span>
               {activeData.mode === "fallback"
-                ? "Mode fallback · Ringkasan otomatis tanpa AI"
+                ? "Ringkasan otomatis tanpa AI"
                 : activeData.mode === "cache"
                   ? "Ringkasan tersimpan berbasis teks pasal"
                   : "Penjelasan AI berbasis teks pasal"}

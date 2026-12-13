@@ -3,19 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  ArrowRight,
-  Bell,
-  BellRing,
-  CheckCircle2,
-  Loader2,
-  LogIn,
-  Pencil,
-  Search,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ArrowRight, Bell, BellRing, Check, Loader2, LogIn, Search, X } from "lucide-react";
 import {
   clearPendingIntent,
   readPendingIntent,
@@ -23,9 +11,14 @@ import {
 } from "@/components/workspace/pending-intent";
 import { useSession } from "@/lib/auth-client";
 import {
+  mapSearchResultToChangeItem,
+  matchesRegulationTopic,
+  normalizeRegulationHrefKey,
   POPULAR_TOPICS,
   REGULATION_CATEGORIES,
   REGULATION_CHANGES,
+  TOPIC_SEARCH_QUERIES,
+  type RegulationChangeItem,
   type RegulationChangeStatus,
   type RegulationKindCode,
 } from "@/lib/regulation-catalog";
@@ -33,6 +26,7 @@ import {
   buildReadHref,
   findLocalResults,
   normalizeRegulationQuery,
+  toUnifiedPasalHref,
   type RegulationResult,
   type RegulationSearch,
 } from "@/lib/regulation-search";
@@ -50,41 +44,35 @@ type AuthPromptState =
   | { mode: "filter" }
   | null;
 
+type ToastState = {
+  id: number;
+  message: string;
+  tone: "success" | "info";
+} | null;
+
 export interface JelajahUser {
   id: string;
   name: string;
 }
 
+const STATUS_CLASS: Record<RegulationChangeStatus, string> = {
+  Diubah: styles.statusDiubah,
+  Baru: styles.statusBaru,
+  Berlaku: styles.statusBerlaku,
+  Rancangan: styles.statusRancangan,
+};
+
+// ponytail: "Rancangan" also carries pasal.id "dicabut" (see lib/pasal-id.ts), hence the cautionary label.
+const STATUS_LABEL: Record<RegulationChangeStatus, string> = {
+  Diubah: "Diubah",
+  Baru: "Baru",
+  Berlaku: "Berlaku",
+  Rancangan: "Perlu Diwaspadai",
+};
+
 function StatusBadge({ status }: { status: RegulationChangeStatus }) {
-  if (status === "Diubah") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusDiubah}`}>
-        <Pencil aria-hidden="true" />
-        Diubah
-      </span>
-    );
-  }
-  if (status === "Baru") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusBaru}`}>
-        <Sparkles aria-hidden="true" />
-        Baru
-      </span>
-    );
-  }
-  if (status === "Berlaku") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusBerlaku}`}>
-        <CheckCircle2 aria-hidden="true" />
-        Berlaku
-      </span>
-    );
-  }
   return (
-    <span className={`${styles.statusBadge} ${styles.statusRancangan}`}>
-      <AlertCircle aria-hidden="true" />
-      Perlu Diwaspadai
-    </span>
+    <span className={`${styles.statusBadge} ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>
   );
 }
 
@@ -115,11 +103,17 @@ export function JelajahView({
   initialKind = null,
   initialQuery = "",
   initialSearch = null,
+  initialChanges = REGULATION_CHANGES,
+  isLiveFeed = false,
+  liveUpdatedLabel = null,
 }: {
   initialUser?: JelajahUser | null;
   initialKind?: RegulationKindCode | null;
   initialQuery?: string;
   initialSearch?: RegulationSearch | null;
+  initialChanges?: RegulationChangeItem[];
+  isLiveFeed?: boolean;
+  liveUpdatedLabel?: string | null;
 }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -152,9 +146,11 @@ export function JelajahView({
   const [selectedTopic, setSelectedTopic] = React.useState<string | null>(null);
   const [selectedKind, setSelectedKind] = React.useState<RegulationKindCode | null>(initialKind);
   const [showSavedOnly, setShowSavedOnly] = React.useState(false);
+  const [filterLiveItems, setFilterLiveItems] = React.useState<RegulationChangeItem[]>([]);
+  const [isFilterLoading, setIsFilterLoading] = React.useState(false);
   const [watchedIds, setWatchedIds] = React.useState<string[]>([]);
   const [authPrompt, setAuthPrompt] = React.useState<AuthPromptState>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const [toast, setToast] = React.useState<ToastState>(null);
 
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const searchWrapRef = React.useRef<HTMLDivElement>(null);
@@ -162,6 +158,76 @@ export function JelajahView({
   const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const resumedIntentRef = React.useRef(false);
   const searchAbortRef = React.useRef<AbortController | null>(null);
+  const filterAbortRef = React.useRef<AbortController | null>(null);
+  const toastTimerRef = React.useRef<number | null>(null);
+
+  const showToast = React.useCallback(
+    (message: string, tone: "success" | "info" = "info") => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({ id: Date.now(), message, tone });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, 3200);
+    },
+    [],
+  );
+
+  React.useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      filterAbortRef.current?.abort();
+    };
+  }, []);
+
+  const fetchFilterLiveResults = React.useCallback(
+    async (
+      searchQuery: string,
+      options: { kindCode?: RegulationKindCode } = {},
+    ) => {
+      filterAbortRef.current?.abort();
+      const controller = new AbortController();
+      filterAbortRef.current = controller;
+      setIsFilterLoading(true);
+      setFilterLiveItems([]);
+
+      try {
+        const res = await fetch(
+          `/api/discovery/search?q=${encodeURIComponent(searchQuery)}&limit=20`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) {
+          if (!controller.signal.aborted) {
+            setIsFilterLoading(false);
+          }
+          return;
+        }
+        const data = (await res.json()) as RegulationSearch;
+        if (controller.signal.aborted) return;
+
+        const mapped = data.results.map((result) =>
+          mapSearchResultToChangeItem(result, toUnifiedPasalHref(result.href)),
+        );
+
+        if (options.kindCode) {
+          const matchingKind = mapped.filter((item) => item.kindCode === options.kindCode);
+          setFilterLiveItems(matchingKind);
+        } else {
+          setFilterLiveItems(mapped);
+        }
+        setIsFilterLoading(false);
+      } catch {
+        if (!controller.signal.aborted) {
+          setIsFilterLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   // Sync state if server props change via navigation (e.g. breadcrumb link to /jelajah?q=... or /jelajah)
   React.useEffect(() => {
@@ -172,6 +238,16 @@ export function JelajahView({
       setSelectedKind(initialKind);
     }
   }, [initialKind, initialQuery, initialSearch]);
+
+  // Fetch live matches when landing directly on /jelajah?jenis=...
+  React.useEffect(() => {
+    if (!initialQuery && initialKind) {
+      const category = REGULATION_CATEGORIES.find((cat) => cat.code === initialKind);
+      if (category) {
+        void fetchFilterLiveResults(category.searchQuery, { kindCode: initialKind });
+      }
+    }
+  }, [fetchFilterLiveResults, initialKind, initialQuery]);
 
   // Load notifications strictly for the authenticated user; clear when logged out
   React.useEffect(() => {
@@ -198,7 +274,7 @@ export function JelajahView({
         : [...existing, pending.regulationId];
       writeStoredNotifications(currentUser.id, next);
       setWatchedIds(next);
-      setNotice(`Notifikasi perubahan diaktifkan untuk “${pending.regulationTitle}”.`);
+      showToast(`Notifikasi peraturan diaktifkan untuk “${pending.regulationTitle}”.`, "success");
     } else if (pending.kind === "open_notifications_filter") {
       resumedIntentRef.current = true;
       clearPendingIntent();
@@ -290,7 +366,11 @@ export function JelajahView({
   }, [authPrompt]);
 
   const scrollToFeed = () => {
-    feedSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    feedSectionRef.current?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
   };
 
   const executeInlineSearch = async (rawQuery: string) => {
@@ -393,17 +473,18 @@ export function JelajahView({
       return;
     }
 
-    setWatchedIds((prev) => {
-      const wasActive = prev.includes(item.id);
-      const next = wasActive ? prev.filter((id) => id !== item.id) : [...prev, item.id];
-      writeStoredNotifications(currentUser.id, next);
-      setNotice(
-        wasActive
-          ? `Notifikasi untuk “${item.title}” dinonaktifkan.`
-          : `Notifikasi perubahan diaktifkan untuk “${item.title}”.`,
-      );
-      return next;
-    });
+    const wasActive = watchedIds.includes(item.id);
+    const next = wasActive
+      ? watchedIds.filter((id) => id !== item.id)
+      : [...watchedIds, item.id];
+    writeStoredNotifications(currentUser.id, next);
+    setWatchedIds(next);
+    showToast(
+      wasActive
+        ? `Notifikasi peraturan dinonaktifkan untuk “${item.title}”.`
+        : `Notifikasi peraturan diaktifkan untuk “${item.title}”.`,
+      wasActive ? "info" : "success",
+    );
   };
 
   const navigateToAuth = (targetPage: "/masuk" | "/daftar") => {
@@ -427,46 +508,121 @@ export function JelajahView({
     router.push(`${targetPage}?callbackURL=${encodeURIComponent(returnUrl)}`);
   };
 
-  const handleTopicClick = (topic: string | null) => {
-    setShowSavedOnly(false);
-    setSelectedKind(null);
-    setSelectedTopic((prev) => (topic === null || prev === topic ? null : topic));
-  };
-
-  const handleCategoryClick = (code: RegulationKindCode) => {
-    if (submittedQuery) {
-      clearSearch();
-    }
-    setShowSavedOnly(false);
-    setSelectedTopic(null);
-    setSelectedKind((prev) => (prev === code ? null : code));
-    scrollToFeed();
-  };
-
-  const resetFilters = () => {
+  const resetFilters = (notify = false) => {
+    filterAbortRef.current?.abort();
+    setIsFilterLoading(false);
+    setFilterLiveItems([]);
     setSelectedTopic(null);
     setSelectedKind(null);
     setShowSavedOnly(false);
     if (typeof window !== "undefined" && !submittedQuery) {
       window.history.replaceState(null, "", "/jelajah");
     }
+    if (notify) {
+      showToast("Menampilkan semua perubahan terbaru.", "info");
+    }
   };
 
-  const sortedChanges = React.useMemo(
-    () => [...REGULATION_CHANGES].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    [],
-  );
+  const handleTopicClick = (topic: string | null) => {
+    if (topic === null || selectedTopic === topic) {
+      resetFilters(true);
+      return;
+    }
+    setShowSavedOnly(false);
+    setSelectedKind(null);
+    setSelectedTopic(topic);
+    if (typeof window !== "undefined" && !submittedQuery) {
+      window.history.replaceState(null, "", "/jelajah");
+    }
+    const topicQuery =
+      TOPIC_SEARCH_QUERIES[topic as (typeof POPULAR_TOPICS)[number]] ?? topic;
+    showToast(`Menampilkan regulasi topik “${topic}”.`, "info");
+    void fetchFilterLiveResults(topicQuery);
+  };
+
+  const handleCategoryClick = (code: RegulationKindCode) => {
+    if (submittedQuery) {
+      clearSearch();
+    }
+    if (!submittedQuery && selectedKind === code) {
+      resetFilters(true);
+      scrollToFeed();
+      return;
+    }
+    const category = REGULATION_CATEGORIES.find((cat) => cat.code === code);
+    setShowSavedOnly(false);
+    setSelectedTopic(null);
+    setSelectedKind(code);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `/jelajah?jenis=${encodeURIComponent(code)}`);
+    }
+    scrollToFeed();
+    showToast(`Menampilkan jenis ${category?.title ?? code.toUpperCase()}.`, "info");
+    void fetchFilterLiveResults(category?.searchQuery ?? code, { kindCode: code });
+  };
+
+  const sortedChanges = React.useMemo(() => {
+    const base = initialChanges.length > 0 ? initialChanges : REGULATION_CHANGES;
+    return [...base].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [initialChanges]);
+
+  const combinedCatalogPool = React.useMemo(() => {
+    const seen = new Set<string>();
+    const pool: RegulationChangeItem[] = [];
+    for (const item of [...sortedChanges, ...REGULATION_CHANGES]) {
+      const key = normalizeRegulationHrefKey(item.href);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pool.push(item);
+    }
+    return pool;
+  }, [sortedChanges]);
 
   const activeWatchedIds = isLoggedIn ? watchedIds : [];
 
   const filteredChanges = React.useMemo(() => {
-    return sortedChanges.filter((item) => {
-      if (showSavedOnly && !activeWatchedIds.includes(item.id)) return false;
-      if (selectedKind && item.kindCode !== selectedKind) return false;
-      if (selectedTopic && !item.topics.includes(selectedTopic)) return false;
-      return true;
-    });
-  }, [activeWatchedIds, selectedKind, selectedTopic, showSavedOnly, sortedChanges]);
+    if (showSavedOnly) {
+      return combinedCatalogPool.filter((item) => activeWatchedIds.includes(item.id));
+    }
+
+    if (selectedTopic) {
+      const localMatches = combinedCatalogPool.filter((item) =>
+        matchesRegulationTopic(item, selectedTopic),
+      );
+      const seen = new Set<string>();
+      const merged: RegulationChangeItem[] = [];
+      for (const item of [...filterLiveItems, ...localMatches]) {
+        const key = normalizeRegulationHrefKey(item.href);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+      return merged;
+    }
+
+    if (selectedKind) {
+      const localMatches = combinedCatalogPool.filter((item) => item.kindCode === selectedKind);
+      const seen = new Set<string>();
+      const merged: RegulationChangeItem[] = [];
+      for (const item of [...filterLiveItems, ...localMatches]) {
+        const key = normalizeRegulationHrefKey(item.href);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+      return merged;
+    }
+
+    return sortedChanges;
+  }, [
+    activeWatchedIds,
+    combinedCatalogPool,
+    filterLiveItems,
+    selectedKind,
+    selectedTopic,
+    showSavedOnly,
+    sortedChanges,
+  ]);
 
   const hasActiveFilter = Boolean(selectedTopic || selectedKind || showSavedOnly);
 
@@ -568,7 +724,7 @@ export function JelajahView({
             <div className={styles.sectionHeader}>
               <div>
                 <h2 id="recent-changes-title" className={styles.sectionTitle}>
-                  Hasil Pencarian untuk “{submittedQuery}”
+                  Hasil pencarian untuk “{submittedQuery}”
                 </h2>
                 <p className={styles.sectionDesc} role="status">
                   {isSearching ? (
@@ -577,7 +733,7 @@ export function JelajahView({
                       Mencari peraturan yang relevan…
                     </span>
                   ) : searchResponse?.state === "busy" ? (
-                    "Layanan pencarian Pasal.id sedang sibuk. Menampilkan hasil yang cocok dari katalog lokal."
+                    "Pencarian Pasal.id sedang sibuk, jadi kami tampilkan hasil yang cocok dari data Juriscope."
                   ) : displayedSearchResults.length > 0 ? (
                     `Ditemukan ${displayedSearchResults.length} peraturan yang cocok.`
                   ) : (
@@ -586,11 +742,13 @@ export function JelajahView({
                 </p>
               </div>
 
-              <div className={styles.sectionActions}>
-                <button type="button" className={styles.filterReset} onClick={clearSearch}>
-                  Kembali ke Perubahan Terbaru
-                </button>
-              </div>
+              {(isSearching || displayedSearchResults.length > 0) && (
+                <div className={styles.sectionActions}>
+                  <button type="button" className={styles.filterReset} onClick={clearSearch}>
+                    Kembali ke perubahan terbaru
+                  </button>
+                </div>
+              )}
             </div>
 
             {displayedSearchResults.length === 0 && !isSearching ? (
@@ -600,7 +758,7 @@ export function JelajahView({
                   gunakan kata kunci topik lain atau nomor peraturan.
                 </p>
                 <button type="button" className={styles.filterReset} onClick={clearSearch}>
-                  Kembali ke Perubahan Terbaru
+                  Kembali ke perubahan terbaru
                 </button>
               </div>
             ) : (
@@ -688,9 +846,18 @@ export function JelajahView({
           <>
             <div className={styles.sectionHeader}>
               <div>
-                <h2 id="recent-changes-title" className={styles.sectionTitle}>
-                  {showSavedOnly ? "Notifikasi Peraturan Saya" : "Perubahan Terbaru"}
-                </h2>
+                <div className={styles.sectionTitleRow}>
+                  <h2 id="recent-changes-title" className={styles.sectionTitle}>
+                    {showSavedOnly ? "Notifikasi peraturan saya" : "Perubahan terbaru"}
+                  </h2>
+                  {!showSavedOnly && isLiveFeed && (
+                    <span className={styles.liveBadge}>
+                      <span className={styles.liveDot} aria-hidden="true" />
+                      Diperbarui langsung dari katalog regulasi
+                      {liveUpdatedLabel ? ` · ${liveUpdatedLabel}` : ""}
+                    </span>
+                  )}
+                </div>
                 <p className={styles.sectionDesc}>
                   {showSavedOnly
                     ? "Daftar peraturan yang kamu aktifkan notifikasinya untuk dipantau setiap ada perubahan."
@@ -705,9 +872,9 @@ export function JelajahView({
                 type="button"
                 className={`${styles.topicChip} ${!hasActiveFilter ? styles.topicChipActive : ""}`}
                 aria-pressed={!hasActiveFilter}
-                onClick={resetFilters}
+                onClick={() => resetFilters(true)}
               >
-                Semua Terbaru
+                Semua
               </button>
               {POPULAR_TOPICS.map((topic) => {
                 const isActive = selectedTopic === topic;
@@ -725,32 +892,30 @@ export function JelajahView({
               })}
             </div>
 
-            {notice && (
-              <div className={styles.noticeBanner} role="status">
-                <div className={styles.noticeContent}>
-                  <BellRing size={15} aria-hidden="true" />
-                  <span>{notice}</span>
-                </div>
-                <button
-                  type="button"
-                  className={styles.noticeClose}
-                  aria-label="Tutup pemberitahuan"
-                  onClick={() => setNotice(null)}
-                >
-                  <X size={15} aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
             {hasActiveFilter && (
               <div className={styles.filterStrip} role="status">
                 <span>
-                  Menampilkan <strong>{filteredChanges.length} peraturan</strong>
-                  {selectedTopic ? ` untuk topik “${selectedTopic}”` : ""}
-                  {selectedCategoryTitle ? ` pada jenis ${selectedCategoryTitle}` : ""}
-                  {showSavedOnly ? " dengan notifikasi aktif" : ""}
+                  {isFilterLoading ? (
+                    <span className={styles.searchingInline}>
+                      <Loader2 size={14} className={styles.spinIcon} aria-hidden="true" />
+                      Memuat peraturan terbaru
+                      {selectedTopic ? ` untuk topik “${selectedTopic}”` : ""}
+                      {selectedCategoryTitle ? ` pada jenis ${selectedCategoryTitle}` : ""}…
+                    </span>
+                  ) : (
+                    <>
+                      Menampilkan <strong>{filteredChanges.length} peraturan</strong>
+                      {selectedTopic ? ` untuk topik “${selectedTopic}”` : ""}
+                      {selectedCategoryTitle ? ` pada jenis ${selectedCategoryTitle}` : ""}
+                      {showSavedOnly ? " dengan notifikasi aktif" : ""}
+                    </>
+                  )}
                 </span>
-                <button type="button" className={styles.filterReset} onClick={resetFilters}>
+                <button
+                  type="button"
+                  className={styles.filterReset}
+                  onClick={() => resetFilters(true)}
+                >
                   Tampilkan semua
                 </button>
               </div>
@@ -761,9 +926,13 @@ export function JelajahView({
                 <p>
                   {showSavedOnly
                     ? "Belum ada notifikasi peraturan yang aktif. Tekan ikon lonceng pada peraturan yang ingin kamu pantau."
-                    : "Belum ada ringkasan perubahan untuk filter ini di katalog lokal."}
+                    : "Belum ada ringkasan perubahan untuk filter ini."}
                 </p>
-                <button type="button" className={styles.filterReset} onClick={resetFilters}>
+                <button
+                  type="button"
+                  className={styles.filterReset}
+                  onClick={() => resetFilters(true)}
+                >
                   Kembali ke perubahan terbaru
                 </button>
               </div>
@@ -844,7 +1013,7 @@ export function JelajahView({
       >
         <div className={styles.sectionHeader}>
           <h2 id="categories-title" className={styles.sectionTitle}>
-            Telusuri Berdasarkan Jenis Peraturan
+            Telusuri berdasarkan jenis peraturan
           </h2>
         </div>
 
@@ -885,9 +1054,6 @@ export function JelajahView({
             onClick={(event) => event.stopPropagation()}
           >
             <div className={styles.modalTop}>
-              <span className={styles.modalIconWrap} aria-hidden="true">
-                <Bell size={18} />
-              </span>
               <button
                 type="button"
                 className={styles.modalClose}
@@ -924,7 +1090,7 @@ export function JelajahView({
                 onClick={() => navigateToAuth("/masuk")}
               >
                 <LogIn size={15} aria-hidden="true" />
-                <span>Masuk Sekarang</span>
+                <span>Masuk</span>
               </button>
               <button
                 type="button"
@@ -934,6 +1100,32 @@ export function JelajahView({
                 Nanti saja
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Accessible Toast Notification */}
+      {toast && (
+        <div
+          key={toast.id}
+          className={styles.toastWrap}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <div className={styles.toastCard}>
+            <span className={styles.toastIcon} aria-hidden="true">
+              {toast.tone === "success" ? <Check size={15} /> : <BellRing size={15} />}
+            </span>
+            <span className={styles.toastMessage}>{toast.message}</span>
+            <button
+              type="button"
+              className={styles.toastClose}
+              aria-label="Tutup pemberitahuan"
+              onClick={() => setToast(null)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
           </div>
         </div>
       )}

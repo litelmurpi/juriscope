@@ -92,7 +92,7 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
         <section aria-label="Aktivitas kosong" className="space-y-4">
           <div className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
                 <History className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
@@ -108,7 +108,7 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
 
           <Link
             href="/jelajah"
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Jelajahi regulasi</span>
@@ -138,10 +138,10 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
                   href={toUnifiedPasalHref(item.href)}
                   title={item.title}
                   aria-label={`${item.title}, ${item.regulationTitle}, ${presentation.badge}`}
-                  className="ws-interactive flex items-center justify-between gap-3 px-4 py-4 hover:bg-[#f7f7f7]"
+                  className="ws-interactive flex items-center justify-between gap-3 px-4 py-4 hover:bg-[var(--ws-bg)]"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
                       <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">

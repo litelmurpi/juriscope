@@ -263,7 +263,7 @@ export function OfficialNodeView({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               <span>Memuat...</span>
             </>
           ) : (
@@ -481,7 +481,7 @@ export function OfficialNodeView({
                   className={styles.articleWarnBtn}
                   title="Lihat detail Perlu Diwaspadai di panel kanan"
                 >
-                  <AlertTriangle className="h-3 w-3 text-[#d9480f]" aria-hidden="true" />
+                  <AlertTriangle className="h-3 w-3 text-[var(--cnl-accent)]" aria-hidden="true" />
                   <span>{risks.length} Perlu Diwaspadai</span>
                 </button>
               ) : null}
@@ -539,7 +539,7 @@ export function OfficialNodeView({
               className={`${styles.articleCtrlBtn} ${styles.articleJurisBtn}`}
             >
               {isStartingChat ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
               )}

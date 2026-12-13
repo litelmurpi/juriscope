@@ -263,7 +263,7 @@ function ExpandableCitationCard({
               ? `Tutup kutipan ${citation.label}`
               : `Buka kutipan ${citation.label}`
           }
-          className="ws-interactive flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+          className="ws-interactive flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
         >
           {expanded ? (
             <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -356,7 +356,7 @@ function AssistantMessageActions({
   }
 
   const baseActionClass =
-    "ws-interactive inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border px-2.5 py-1 text-[12px] font-medium";
+    "ws-interactive inline-flex min-h-[32px] items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-[12px] font-medium";
 
   return (
     <div
@@ -870,7 +870,7 @@ export function AssistantWorkspace({
           <Link
             href="/asisten"
             onClick={() => setMobileHistoryOpen(false)}
-            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Percakapan baru</span>
@@ -879,7 +879,7 @@ export function AssistantWorkspace({
           <button
             type="button"
             onClick={handleStartFresh}
-            className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] ${
+            className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[13px] ${
               isNewChat && !activeMockThreadId
                 ? "border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
                 : "border border-transparent font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
@@ -916,7 +916,7 @@ export function AssistantWorkspace({
                           onClick={() => setMobileHistoryOpen(false)}
                           aria-current={isActive ? "page" : undefined}
                           title={item.title}
-                          className={`ws-interactive block truncate rounded-[8px] px-2.5 py-2 text-[13px] ${
+                          className={`ws-interactive block truncate rounded-[10px] px-2.5 py-2 text-[13px] ${
                             isActive
                               ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
                               : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
@@ -946,7 +946,7 @@ export function AssistantWorkspace({
                           onClick={() => setMobileHistoryOpen(false)}
                           aria-current={isActive ? "page" : undefined}
                           title={item.title}
-                          className={`ws-interactive block truncate rounded-[8px] px-2.5 py-2 text-[13px] ${
+                          className={`ws-interactive block truncate rounded-[10px] px-2.5 py-2 text-[13px] ${
                             isActive
                               ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
                               : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
@@ -981,7 +981,7 @@ export function AssistantWorkspace({
                           onClick={() => handleOpenMockThread(thread.id)}
                           aria-current={isActive ? "true" : undefined}
                           title={thread.title}
-                          className={`ws-interactive block w-full truncate rounded-[8px] px-2.5 py-2 text-left text-[13px] ${
+                          className={`ws-interactive block w-full truncate rounded-[10px] px-2.5 py-2 text-left text-[13px] ${
                             isActive
                               ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
                               : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
@@ -1047,7 +1047,7 @@ export function AssistantWorkspace({
         </div>
       ) : null}
 
-      <div className="ws-composer-box flex items-end gap-2 rounded-[16px] border border-[var(--ws-border)] bg-[var(--ws-surface)] py-2 pl-4 pr-2 shadow-[0_2px_12px_rgba(17,18,17,0.05)]">
+      <div className="ws-composer-box flex items-end gap-2 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] py-2 pl-4 pr-2 shadow-[0_2px_12px_rgba(17,18,17,0.05)]">
         <label htmlFor="assistant-question-input" className="sr-only">
           Tanya tentang pasal ini
         </label>
@@ -1068,7 +1068,7 @@ export function AssistantWorkspace({
           type="submit"
           disabled={sending || !question.trim()}
           aria-label="Kirim pertanyaan"
-          className="ws-interactive flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-ink)] text-white hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-35"
+          className="ws-interactive flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-ink)] text-white hover:bg-[var(--ws-ink)]/85 disabled:cursor-not-allowed disabled:opacity-35"
         >
           <Send className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -1088,7 +1088,7 @@ export function AssistantWorkspace({
               type="button"
               disabled={sending}
               onClick={() => void sendTurn(prompt.label, 1, true)}
-              className="ws-interactive flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-[13.5px] leading-[1.4] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-ink)]"
+              className="ws-interactive flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13.5px] leading-[1.4] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-ink)]"
             >
               <CornerDownRight
                 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-faint)]"
@@ -1119,7 +1119,7 @@ export function AssistantWorkspace({
             href="/ruang-kerja"
             aria-label="Juriscope — Ringkasan ruang kerja"
             title="Juriscope"
-            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--ws-ink)] hover:bg-black/[0.05]"
+            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--ws-ink)] hover:bg-black/[0.05]"
           >
             <JuriscopeMark size={22} />
           </Link>
@@ -1130,7 +1130,7 @@ export function AssistantWorkspace({
             aria-label={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
             aria-expanded={!historyCollapsed}
             title={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
-            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
           >
             <PanelLeft className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1151,7 +1151,7 @@ export function AssistantWorkspace({
                   aria-label={item.label}
                   title={item.label}
                   aria-current={isActive ? "page" : undefined}
-                  className={`ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] ${
+                  className={`ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] ${
                     isActive
                       ? "border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_1px_3px_rgba(17,18,17,0.06)]"
                       : "border border-transparent text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
@@ -1198,7 +1198,7 @@ export function AssistantWorkspace({
                   <div className="space-y-1">
                     <Link
                       href="/"
-                      className="ws-interactive flex min-h-[34px] items-center rounded-[8px] px-2 text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+                      className="ws-interactive flex min-h-[34px] items-center rounded-[10px] px-2 text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
                     >
                       Beranda publik
                     </Link>
@@ -1206,7 +1206,7 @@ export function AssistantWorkspace({
                       type="button"
                       onClick={() => void handleSignOut()}
                       disabled={signingOut}
-                      className="ws-interactive flex min-h-[34px] w-full items-center gap-2 rounded-[8px] px-2 text-left text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)] disabled:opacity-50"
+                      className="ws-interactive flex min-h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)] disabled:opacity-50"
                     >
                       <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{signingOut ? "Keluar..." : "Keluar"}</span>
@@ -1220,7 +1220,7 @@ export function AssistantWorkspace({
               href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
               aria-label="Masuk"
               title="Masuk"
-              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:bg-black/[0.04]"
+              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:bg-black/[0.04]"
             >
               <LogIn className="h-4 w-4" aria-hidden="true" />
             </Link>
@@ -1368,7 +1368,7 @@ export function AssistantWorkspace({
                       <div className="min-w-0 flex-1 space-y-3">
                         {hasFallbackSourceSummary(msg) ? (
                           <div>
-                            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[#111211]">
+                            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
                               Ringkasan sumber
                             </span>
                           </div>
@@ -1391,7 +1391,7 @@ export function AssistantWorkspace({
                                   [msg.id]: !isSourcesOpen,
                                 }))
                               }
-                              className="ws-interactive inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                              className="ws-interactive inline-flex min-h-[32px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                             >
                               {isSourcesOpen ? (
                                 <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1471,7 +1471,7 @@ export function AssistantWorkspace({
                         <button
                           type="button"
                           onClick={handleRetry}
-                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[#2a2a2a]"
+                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
                         >
                           <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Coba lagi</span>
@@ -1549,7 +1549,7 @@ export function AssistantWorkspace({
                       key={item.key}
                       href={item.href}
                       onClick={() => setMobileHistoryOpen(false)}
-                      className="ws-interactive flex min-h-[34px] items-center gap-2 rounded-[8px] px-2 text-[12px] font-medium text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface)] hover:text-[var(--ws-ink)]"
+                      className="ws-interactive flex min-h-[34px] items-center gap-2 rounded-[10px] px-2 text-[12px] font-medium text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface)] hover:text-[var(--ws-ink)]"
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="truncate">{item.label}</span>
@@ -1585,7 +1585,7 @@ export function AssistantWorkspace({
                       onClick={() => void handleSignOut()}
                       disabled={signingOut}
                       aria-label="Keluar dari akun"
-                      className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+                      className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
                     >
                       <LogOut className="h-4 w-4" aria-hidden="true" />
                     </button>

@@ -33,9 +33,9 @@ export function CitationGraphPanel({
       targetPosition: Position.Left,
       draggable: false,
       style: {
-        background: "#141414",
-        color: "#ffffff",
-        border: "1px solid #141414",
+        background: "var(--ws-ink)",
+        color: "var(--ws-surface)",
+        border: "1px solid var(--ws-ink)",
         borderRadius: "10px",
         padding: "8px 14px",
         fontSize: "13px",
@@ -62,9 +62,9 @@ export function CitationGraphPanel({
         sourcePosition: Position.Right,
         draggable: false,
         style: {
-          background: "#ffffff",
-          color: "#141414",
-          border: conn.targetNumber ? "1.5px solid #141414" : "1px dashed #888888",
+          background: "var(--ws-surface)",
+          color: "var(--ws-ink)",
+          border: conn.targetNumber ? "1.5px solid var(--ws-ink)" : "1px dashed var(--cnl-faint)",
           borderRadius: "9px",
           padding: "7px 12px",
           fontSize: "12px",
@@ -79,9 +79,9 @@ export function CitationGraphPanel({
         source: "active",
         target: id,
         label: "Rujukan",
-        labelStyle: { fontSize: 10, fill: "#141414", fontWeight: 600 },
+        labelStyle: { fontSize: 10, fill: "var(--ws-ink)", fontWeight: 600 },
         markerEnd: { type: MarkerType.ArrowClosed, color: "#141414" },
-        style: { stroke: "#141414", strokeWidth: 1.7 },
+        style: { stroke: "var(--ws-ink)", strokeWidth: 1.7 },
       });
     });
 
@@ -96,9 +96,9 @@ export function CitationGraphPanel({
         targetPosition: Position.Left,
         draggable: false,
         style: {
-          background: "#f7f7f7",
-          color: "#141414",
-          border: "1px solid #888888",
+          background: "var(--ws-bg)",
+          color: "var(--ws-ink)",
+          border: "1px solid var(--cnl-faint)",
           borderRadius: "9px",
           padding: "7px 12px",
           fontSize: "12px",
@@ -113,8 +113,8 @@ export function CitationGraphPanel({
         source: id,
         target: "active",
         label: conn.score ? `${Math.round(conn.score * 100)}%` : "Serupa",
-        labelStyle: { fontSize: 10, fill: "#555555", fontWeight: 600 },
-        style: { stroke: "#555555", strokeWidth: 1.5, strokeDasharray: "6 4" },
+        labelStyle: { fontSize: 10, fill: "var(--ws-ink-muted)", fontWeight: 600 },
+        style: { stroke: "var(--ws-ink-muted)", strokeWidth: 1.5, strokeDasharray: "6 4" },
       });
     });
 
@@ -137,7 +137,7 @@ export function CitationGraphPanel({
             <span>Rujukan</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="inline-block h-0 w-4 border-t-2 border-dashed border-[#555555]" />
+            <span aria-hidden="true" className="inline-block h-0 w-4 border-t-2 border-dashed border-[var(--ws-ink-muted)]" />
             <span>Topik serupa</span>
           </span>
         </div>
@@ -151,7 +151,7 @@ export function CitationGraphPanel({
         <>
           <div
             aria-label={`Graf rujukan untuk Pasal ${activeNumber}`}
-            className="h-[260px] w-full overflow-hidden rounded-[12px] border border-[var(--ws-border)] bg-[#fafafa]"
+            className="h-[260px] w-full overflow-hidden rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)]"
           >
             <ReactFlow
               nodes={nodes}
@@ -166,7 +166,7 @@ export function CitationGraphPanel({
                 if (target) onSelectArticle(target);
               }}
             >
-              <Background gap={16} size={1} color="#e5e5e5" />
+              <Background gap={16} size={1} color="var(--ws-border)" />
               <Controls showInteractive={false} />
             </ReactFlow>
           </div>

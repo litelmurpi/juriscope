@@ -140,7 +140,7 @@ export function OfficialRightPanel({
             {displayRisks.map((flag, idx) => (
               <li
                 key={`${flag.code}-${idx}`}
-                className="rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5"
+                className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5"
               >
                 <span className="inline-flex rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
                   {flag.severity === "high" ? "Kritis" : flag.severity === "medium" ? "Sedang" : "Rendah"}
@@ -158,7 +158,7 @@ export function OfficialRightPanel({
       <div
         role="tablist"
         aria-label="Analisis dan partisipasi pasal"
-        className="grid grid-cols-3 gap-1 rounded-[10px] bg-[var(--ws-surface-muted)] p-1"
+        className="grid grid-cols-3 gap-1 rounded-[9px] bg-[var(--ws-surface-muted)] p-1"
       >
         {(
           [
@@ -177,7 +177,7 @@ export function OfficialRightPanel({
               aria-label={tab.label}
               aria-selected={selected}
               onClick={() => onChangeTab(tab.key)}
-              className={`ws-interactive flex min-h-[38px] items-center justify-center gap-1.5 rounded-[8px] px-2 text-center text-[12px] font-semibold ${
+              className={`ws-interactive flex min-h-[38px] items-center justify-center gap-1.5 rounded-[7px] px-2 text-center text-[12px] font-semibold ${
                 selected
                   ? "bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-xs"
                   : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"

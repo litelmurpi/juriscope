@@ -107,7 +107,7 @@ export function WorkspaceShell({
         <div>
           <Link
             href="/ruang-kerja"
-            className="inline-flex items-center gap-[10px] rounded-[8px] px-2.5 py-1.5 text-[var(--ws-ink)]"
+            className="inline-flex items-center gap-[10px] rounded-[10px] px-2.5 py-1.5 text-[var(--ws-ink)]"
           >
             <JuriscopeMark size={24} />
             <span className="ws-serif text-[25px] leading-[1.2] tracking-[-0.03em]">
@@ -124,7 +124,7 @@ export function WorkspaceShell({
                   key={item.key}
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
-                  className={`ws-interactive flex min-h-[42px] items-center gap-3 rounded-[8px] px-3.5 text-[14px] leading-[1.3] ${
+                  className={`ws-interactive flex min-h-[42px] items-center gap-3 rounded-[10px] px-3.5 text-[14px] leading-[1.3] ${
                     isActive
                       ? "border border-[var(--ws-border)] bg-[var(--ws-surface)] font-semibold text-[var(--ws-ink)]"
                       : "border border-transparent font-medium text-[var(--ws-ink-muted)] hover:bg-black/[0.04] hover:text-[var(--ws-ink)]"
@@ -148,7 +148,7 @@ export function WorkspaceShell({
 
             <Link
               href={EXPLORE_NAV.href}
-              className="ws-interactive flex min-h-[42px] items-center gap-3 rounded-[8px] border border-transparent px-3.5 text-[14px] font-medium leading-[1.3] text-[var(--ws-ink-muted)] hover:bg-black/[0.04] hover:text-[var(--ws-ink)]"
+              className="ws-interactive flex min-h-[42px] items-center gap-3 rounded-[10px] border border-transparent px-3.5 text-[14px] font-medium leading-[1.3] text-[var(--ws-ink-muted)] hover:bg-black/[0.04] hover:text-[var(--ws-ink)]"
             >
               <EXPLORE_NAV.icon
                 className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]"
@@ -188,7 +188,7 @@ export function WorkspaceShell({
                 disabled={signingOut}
                 aria-label="Keluar dari akun"
                 title="Keluar"
-                className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.06] hover:text-[var(--ws-ink)] disabled:opacity-50"
+                className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.06] hover:text-[var(--ws-ink)] disabled:opacity-50"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -196,7 +196,7 @@ export function WorkspaceShell({
           ) : (
             <Link
               href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
-              className="ws-interactive flex min-h-[42px] items-center gap-3 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-black/[0.04]"
+              className="ws-interactive flex min-h-[42px] items-center gap-3 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-black/[0.04]"
             >
               <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Masuk</span>
@@ -224,7 +224,7 @@ export function WorkspaceShell({
         <header className="sticky top-0 z-30 flex h-[64px] items-center justify-between border-b border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 lg:hidden">
           <Link
             href="/ruang-kerja"
-            className="inline-flex items-center gap-2 rounded-[8px] py-1 pr-2 text-[var(--ws-ink)]"
+            className="inline-flex items-center gap-2 rounded-[10px] py-1 pr-2 text-[var(--ws-ink)]"
           >
             <JuriscopeMark size={24} />
             <span className="ws-serif text-[24px] leading-[1.2] tracking-[-0.03em]">
@@ -290,7 +290,7 @@ export function WorkspaceShell({
                         href={item.href}
                         onClick={() => setMenuOpen(false)}
                         aria-current={isActive ? "page" : undefined}
-                        className={`ws-interactive flex min-h-[46px] items-center gap-3 rounded-[8px] border px-3.5 text-[14px] ${
+                        className={`ws-interactive flex min-h-[46px] items-center gap-3 rounded-[10px] border px-3.5 text-[14px] ${
                           isActive
                             ? "border-[var(--ws-ink)] bg-[var(--ws-surface)] font-semibold text-[var(--ws-ink)]"
                             : "border-[var(--ws-border)] bg-[var(--ws-surface)] font-medium text-[var(--ws-ink)]"

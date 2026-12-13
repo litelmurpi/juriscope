@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildDiffExplainRequestBody,
   createClientDiffCache,
@@ -9,6 +11,17 @@ import {
   shouldApplyDiffScrollspy,
   storeClientDiffCacheEntry,
 } from "../official-diff-helpers";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+import { FAILED_REASON_COPY } from "../../../../../lib/official-document/initial-document";
+import { AutoRecheck, DocumentStatusBox, ExtractionProgress } from "../extraction-status";
 
 describe("official-pasal-view diff explain & scroll pin regressions", () => {
   it("includes opponentFrbr, beforeVersion, and afterVersion in explain payload when diffData is ready", () => {
@@ -236,5 +249,78 @@ describe("official-pasal-view diff explain & scroll pin regressions", () => {
     const backToInitial = selectChip("akn/id/act/uu/2016/19");
     expect(backToInitial).toBe(ssrPayload);
     expect(fetchCount).toBe(1);
+  });
+});
+
+describe("official-pasal-view extraction status UI", () => {
+  it("renders ExtractionProgress with the 85 s extraction budget", () => {
+    const html = renderToStaticMarkup(React.createElement(ExtractionProgress));
+    expect(html).toContain("Mengunduh naskah resmi");
+    expect(html).toContain("Berjalan 0 dtk");
+    expect(html).toContain("±1 mnt 25 dtk");
+  });
+
+  it("keeps 'Waktu muat naskah habis' with AutoRecheck for state: failed with reason: timeout", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        DocumentStatusBox,
+        {
+          heading: FAILED_REASON_COPY.timeout.heading,
+          message: FAILED_REASON_COPY.timeout.message,
+          officialSourceHref: "https://peraturan.bpk.go.id/Download/uu-11-2008.pdf",
+        },
+        React.createElement(AutoRecheck, { intervalSeconds: 30 }),
+      ),
+    );
+
+    expect(html).toContain("Waktu muat naskah habis");
+    expect(html).toContain("Diperiksa ulang otomatis dalam 30 dtk");
+    expect(html).toContain("Periksa sekarang");
+    expect(html).toContain("Buka naskah resmi");
+  });
+});
+
+describe("official-pasal-view UI upgrades on top of perf layer", () => {
+  const read = (file: string) => readFileSync(resolve(__dirname, file), "utf8");
+  const viewSource = read("../official-pasal-view.tsx");
+  const pageSource = read("../page.tsx");
+  const loadingSource = read("../loading.tsx");
+  const previewSource = read("../preview-view.tsx");
+  const cssSource = read("../pasal.module.css");
+
+  it("wires ExtractionProgress into the Suspense fallback and loading.tsx without a pre-Suspense await", () => {
+    expect(pageSource).toContain("<ExtractionProgress />");
+    expect(loadingSource).toContain("<ExtractionProgress />");
+    expect(pageSource).toContain("const preparedResult: OfficialDocumentResult");
+    // isRegulationSaved stays inside the parallel Promise.all, not awaited serially.
+    expect(pageSource).not.toMatch(/const initialSaved = await isRegulationSaved/);
+    expect(pageSource).toContain("initialDiffData={initialDiffData}");
+  });
+
+  it("keeps cd46f82 performance primitives", () => {
+    expect(viewSource).toContain("React.memo(");
+    expect(viewSource).toContain("useSyncExternalStore");
+    expect(viewSource).toContain("window.history.replaceState");
+    expect(viewSource).toContain("diffCacheRef");
+    expect(viewSource).toContain("initialDiffData");
+    expect(viewSource).toMatch(/dynamic\(\s*\(\)\s*=>\s*import\("@\/components\/regulasi\/article-discussion-panel"\)/);
+    expect(cssSource).toContain("content-visibility: auto");
+  });
+
+  it("uses custom disclosure, editorial icon, toast, recheck and dot legend instead of letter badges", () => {
+    for (const src of [viewSource, previewSource]) {
+      expect(src).not.toMatch(/\bBookOpen\b/);
+      expect(src).toContain('d="M9.5 1.75v3.5H13"');
+      expect(src).toContain("ActionToast");
+    }
+    expect(viewSource).not.toContain("<details");
+    expect(viewSource).not.toContain("<summary");
+    expect(viewSource).toContain("aria-expanded={extractionIssuesOpen}");
+    expect(viewSource).toContain("<AutoRecheck");
+    expect(viewSource).toContain('documentResult.state === "ready" ? `Isi Peraturan (${totalArticlesCount} Pasal)` : "Isi Peraturan"');
+    expect(viewSource).not.toMatch(/>\s*W\{/);
+    expect(viewSource).not.toContain("badgeA");
+    expect(viewSource).not.toContain('className="animate-spin"');
+    expect(viewSource).not.toMatch(/TF-IDF|deterministik|\(OCR\)/);
   });
 });

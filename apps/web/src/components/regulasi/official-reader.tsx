@@ -1003,7 +1003,7 @@ export function OfficialReaderWorkspace({
             <span aria-hidden="true" className={styles.kickerDot} />
             <span>
               {initialDocument.extraction.method === "ocr"
-                ? "Teks hasil OCR"
+                ? "Teks hasil pindaian"
                 : "Naskah resmi terstruktur"}
             </span>
           </span>
@@ -1051,7 +1051,7 @@ export function OfficialReaderWorkspace({
             >
               {loadingAll ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <span>
                     Memuat ({loadedStubCount}/{nodes.length})...
                   </span>
@@ -1075,7 +1075,7 @@ export function OfficialReaderWorkspace({
               className={styles.pillButton}
             >
               {savingCollection ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
               )}

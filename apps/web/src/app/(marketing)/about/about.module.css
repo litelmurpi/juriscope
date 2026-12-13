@@ -35,7 +35,7 @@ figure.photograph {
   aspect-ratio: 2.65;
   margin-inline: auto;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--cnl-r, 14px);
   background: #252525;
 }
 
@@ -76,6 +76,8 @@ figure.photograph {
   font-weight: 600;
 }
 
+.story a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
 .credits {
   padding-block: 24px 42px;
   border-top: 1px solid var(--cnl-line);
@@ -90,15 +92,6 @@ figure.photograph {
 @media (max-width: 680px) {
   .hero, .story, .credits, figure.photograph { width: calc(100% - 32px); }
   .desktopBreak { display: none; }
-  figure.photograph { aspect-ratio: 1.35; }
+  figure.photograph { aspect-ratio: 1.5; }
   .story { grid-template-columns: minmax(0, 1fr); }
-}
-
-.story a:hover { text-decoration: underline; text-underline-offset: 4px; }
-
-@media (max-width: 680px) {
-  .hero, .photograph, .story { width: calc(100% - 32px); }
-  .desktopBreak { display: none; }
-  .photograph { aspect-ratio: 1.5; }
-  .story { grid-template-columns: 1fr; }
 }

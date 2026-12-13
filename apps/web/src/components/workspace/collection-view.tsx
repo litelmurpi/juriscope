@@ -55,7 +55,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
       </h1>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <form action="/koleksi" method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
+        <form action="/koleksi" method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
           <label htmlFor="ws-collection-search" className="sr-only">
             Cari di koleksi
           </label>
@@ -76,7 +76,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
             <a
               href={collectionHref("", activeFilter)}
               aria-label="Hapus kata pencarian"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
@@ -85,7 +85,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
 
         <Link
           href="/bandingkan"
-          className="ws-interactive inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
+          className="ws-interactive inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
         >
           <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Unggah dokumen</span>
@@ -131,7 +131,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
         >
           <div className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
                 <Bookmark className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
@@ -147,7 +147,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
 
           <Link
             href="/jelajah"
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Jelajahi regulasi</span>
@@ -176,9 +176,9 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
                   href={toUnifiedPasalHref(item.href)}
                   title={item.title}
                   aria-label={`${item.title}, ${item.meta}`}
-                  className="ws-interactive flex items-center gap-3.5 px-4 py-4 hover:bg-[#f7f7f7]"
+                  className="ws-interactive flex items-center gap-3.5 px-4 py-4 hover:bg-[var(--ws-bg)]"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">

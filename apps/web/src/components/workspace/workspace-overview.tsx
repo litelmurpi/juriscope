@@ -86,7 +86,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
           <form
             role="search"
             action="/koleksi"
-            className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[502px]"
+            className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[502px]"
           >
             <label htmlFor="ws-overview-search" className="sr-only">
               Cari di koleksi
@@ -107,7 +107,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
 
           <Link
             href="/bandingkan"
-            className="ws-interactive inline-flex min-h-[42px] w-fit items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[14px] font-semibold text-white hover:bg-[#2a2a2a]"
+            className="ws-interactive inline-flex min-h-[42px] w-fit items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Bandingkan versi</span>
@@ -171,7 +171,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                   <div className="mt-5">
                     <Link
                       href={toUnifiedPasalHref(data.overview.data.lastComparison.href)}
-                      className="ws-interactive inline-flex min-h-[42px] items-center justify-center rounded-full bg-white px-5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-[#efefef]"
+                      className="ws-interactive inline-flex min-h-[42px] items-center justify-center rounded-full bg-[var(--ws-surface)] px-5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-[var(--ws-surface-muted)]"
                     >
                       Lanjutkan perbandingan
                     </Link>
@@ -196,7 +196,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                   <div className="mt-5">
                     <Link
                       href="/bandingkan"
-                      className="ws-interactive inline-flex min-h-[42px] items-center justify-center rounded-full bg-white px-5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-[#efefef]"
+                      className="ws-interactive inline-flex min-h-[42px] items-center justify-center rounded-full bg-[var(--ws-surface)] px-5 text-[14px] font-semibold text-[var(--ws-ink)] hover:bg-[var(--ws-surface-muted)]"
                     >
                       Bandingkan dua versi
                     </Link>
@@ -217,7 +217,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                   <div className="mt-3.5 space-y-2.5">
                     <Link
                       href={`/asisten/${data.overview.data.lastAssistantSession.id}`}
-                      className="ws-interactive inline-flex max-w-full items-center gap-1.5 rounded-[14px] bg-[var(--ws-surface-muted)] px-2.5 py-1 text-[12px] font-semibold text-[var(--ws-ink)] hover:bg-[#e5e5e3]"
+                      className="ws-interactive inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--ws-surface-muted)] px-2.5 py-1 text-[12px] font-semibold text-[var(--ws-ink)] hover:bg-[var(--ws-border)]"
                       title={data.overview.data.lastAssistantSession.contextLabel}
                     >
                       <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -245,14 +245,14 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                       ? `/asisten/${data.overview.data.lastAssistantSession.id}`
                       : "/asisten"
                   }
-                  className="ws-interactive flex h-[40px] items-center justify-between rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-bg)] pl-3 pr-1.5 text-[13px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                  className="ws-interactive flex h-[40px] items-center justify-between rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] pl-3 pr-1.5 text-[13px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                 >
                   <span className="truncate">
                     {data.overview.data.lastAssistantSession
                       ? "Lanjutkan sesi terakhir"
                       : "Mulai sesi asisten hukum"}
                   </span>
-                  <span className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--ws-ink)] text-white">
+                  <span className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-ink)] text-white">
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                 </Link>
@@ -290,7 +290,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
               message={data.collection.message}
             />
           ) : (
-            <div className="overflow-hidden rounded-[11px] border border-[var(--ws-border)] bg-[var(--ws-surface)]">
+            <div className="overflow-hidden rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)]">
               <div
                 role="tablist"
                 aria-label="Filter jenis koleksi"
@@ -333,7 +333,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                   </p>
                   <Link
                     href="/jelajah"
-                    className="ws-interactive mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-white hover:bg-[#2a2a2a]"
+                    className="ws-interactive mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
                   >
                     <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Jelajahi regulasi</span>
@@ -362,9 +362,9 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                           href={toUnifiedPasalHref(item.href)}
                           title={item.title}
                           aria-label={`${item.title}, ${item.meta}`}
-                          className="ws-interactive flex items-center gap-3 px-4 py-3 hover:bg-[#f7f7f7]"
+                          className="ws-interactive flex items-center gap-3 px-4 py-3 hover:bg-[var(--ws-bg)]"
                         >
-                          <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[8px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]">
+                          <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]">
                             <Icon className="h-4 w-4" aria-hidden="true" />
                           </span>
                           <div className="min-w-0 flex-1">
@@ -414,7 +414,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
               message={data.activity.message}
             />
           ) : recentActivity.length === 0 ? (
-            <div className="rounded-[11px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5">
+            <div className="rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5">
               <p className="text-[14px] font-semibold text-[var(--ws-ink)]">
                 Belum ada aktivitas
               </p>
@@ -430,7 +430,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
               </Link>
             </div>
           ) : (
-            <ul className="divide-y divide-[var(--ws-border)] overflow-hidden rounded-[11px] border border-[var(--ws-border)] bg-[var(--ws-surface)]">
+            <ul className="divide-y divide-[var(--ws-border)] overflow-hidden rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)]">
               {recentActivity.map((item) => {
                 const meta = activityMeta(item.kind);
                 const Icon = meta.icon;
@@ -440,7 +440,7 @@ export function WorkspaceOverview({ data }: { data: WorkspaceOverviewData }) {
                       href={toUnifiedPasalHref(item.href)}
                       title={item.title}
                       aria-label={`${item.title}, ${item.regulationTitle}, ${meta.pill}`}
-                      className="ws-interactive block px-4 py-3.5 hover:bg-[#f7f7f7]"
+                      className="ws-interactive block px-4 py-3.5 hover:bg-[var(--ws-bg)]"
                     >
                       <div className="flex items-start gap-2.5">
                         <Icon

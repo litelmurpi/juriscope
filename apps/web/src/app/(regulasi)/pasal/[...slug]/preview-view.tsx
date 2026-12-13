@@ -4,24 +4,19 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertCircle,
   ArrowLeftRight,
   ArrowRight,
   Bell,
   BellRing,
   Bookmark,
-  BookOpen,
   Calendar,
-  CheckCircle2,
   ChevronDown,
   ExternalLink,
   FileText,
   GitCompare,
   LogIn,
   Minus,
-  Pencil,
   Plus,
-  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -35,8 +30,11 @@ import type { RegulationChangeStatus } from "@/lib/regulation-catalog";
 import type {
   OriginalSheetVersion,
   PreviewDiffHunk,
+  PreviewTreeArticle,
+  PreviewTreeChapter,
   RegulationPreviewDoc,
 } from "@/lib/regulation-preview-data";
+import { ActionToast, useActionToast } from "./official-pasal-view";
 import styles from "./pasal.module.css";
 
 const SAVED_DOCS_KEY_PREFIX = "juriscope:saved-previews:";
@@ -60,35 +58,17 @@ const PERSONA_LABELS: {
   { key: "mahasiswa", label: "Mahasiswa & Peneliti" },
 ];
 
+const STATUS_CLASS: Record<RegulationChangeStatus, string> = {
+  Diubah: styles.statusDiubah,
+  Baru: styles.statusBaru,
+  Berlaku: styles.statusBerlaku,
+  Rancangan: styles.statusRancangan,
+};
+
 function StatusPill({ status }: { status: RegulationChangeStatus }) {
-  if (status === "Diubah") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusDiubah}`}>
-        <Pencil size={12} aria-hidden="true" />
-        Diubah
-      </span>
-    );
-  }
-  if (status === "Baru") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusBaru}`}>
-        <Sparkles size={12} aria-hidden="true" />
-        Baru
-      </span>
-    );
-  }
-  if (status === "Berlaku") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusBerlaku}`}>
-        <CheckCircle2 size={12} aria-hidden="true" />
-        Berlaku
-      </span>
-    );
-  }
   return (
-    <span className={`${styles.statusBadge} ${styles.statusRancangan}`}>
-      <AlertCircle size={12} aria-hidden="true" />
-      Perlu Diwaspadai
+    <span className={`${styles.statusBadge} ${STATUS_CLASS[status]}`}>
+      {status === "Rancangan" ? "Perlu Diwaspadai" : status}
     </span>
   );
 }
@@ -115,20 +95,188 @@ function writeStoredList(prefix: string, userId: string, values: string[]): void
   }
 }
 
+const PASAL_LINE_RE = /^Pasal\s+(\d+[A-Za-z]*)\b/i;
+
+function parseArticleIdFromText(text: string): string | null {
+  const match = PASAL_LINE_RE.exec(text.trim());
+  if (!match?.[1]) return null;
+  return `pasal-${match[1].toLowerCase()}`;
+}
+
+function buildArticleLinesBySide(
+  hunks: PreviewDiffHunk[],
+  side: "old" | "new",
+): Map<string, { lines: string[]; chapterHeading?: string }> {
+  const map = new Map<string, { lines: string[]; chapterHeading?: string }>();
+
+  for (const hunk of hunks) {
+    let currentArticleId = hunk.articleId;
+    for (const line of hunk.lines) {
+      const plainText = line.segments.map((seg) => seg.text).join("");
+      const detectedId = parseArticleIdFromText(plainText);
+      if (detectedId) {
+        currentArticleId = detectedId;
+      }
+      if (side === "old" ? line.type === "add" : line.type === "del") {
+        continue;
+      }
+      const existing = map.get(currentArticleId);
+      if (existing) {
+        existing.lines.push(plainText);
+      } else {
+        map.set(currentArticleId, {
+          lines: [plainText],
+          chapterHeading: hunk.chapterHeading,
+        });
+      }
+    }
+  }
+
+  return map;
+}
+
+function hunkContainsArticle(hunk: PreviewDiffHunk, targetArticleId: string): boolean {
+  if (hunk.articleId === targetArticleId) return true;
+  let currentArticleId = hunk.articleId;
+  for (const line of hunk.lines) {
+    const plainText = line.segments.map((seg) => seg.text).join("");
+    const detectedId = parseArticleIdFromText(plainText);
+    if (detectedId) {
+      currentArticleId = detectedId;
+    }
+    if (currentArticleId === targetArticleId) return true;
+  }
+  return false;
+}
+
+function splitArticleLabel(label: string): { title: string; topic: string } {
+  const parts = label.split("·").map((part) => part.trim());
+  const title = parts[0] || label;
+  const topic = parts.slice(1).join(" · ");
+  return { title, topic };
+}
+
+function formatChapterHeading(chapterTitle: string, hunkChapterHeading?: string): string {
+  if (hunkChapterHeading) return hunkChapterHeading;
+  return chapterTitle.replace(/\s*·\s*/g, " — ").toUpperCase();
+}
+
+function buildFallbackNote(
+  article: PreviewTreeArticle,
+  chapterTitle: string,
+  shortCode: string,
+  side: "old" | "new",
+): string {
+  const { title, topic } = splitArticleLabel(article.label);
+  const subject = topic || title;
+  if (side === "new" && article.badge === "D") {
+    return `Ketentuan mengenai ${subject} pada ${chapterTitle} dicabut pada naskah ${shortCode}. Lihat naskah resmi JDIH untuk rincian ketentuan sebelumnya.`;
+  }
+  if (article.badge) {
+    return `Ringkasan topik ${subject} (${chapterTitle}) tercatat pada daftar isi ${shortCode}. Naskah pasal lengkap tersedia pada dokumen resmi JDIH.`;
+  }
+  return `Ketentuan pokok mengenai ${subject} (${chapterTitle}) tidak berubah pada pratinjau perbandingan ini. Naskah lengkap tersedia pada dokumen resmi JDIH.`;
+}
+
+function EditorialPageIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 1.75h5.5L13 5.25v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1Z" />
+      <path d="M9.5 1.75v3.5H13" />
+      <path d="M5.5 8h5" />
+      <path d="M5.5 10.75h3.75" />
+    </svg>
+  );
+}
+
 function OriginalDocumentPaper({
   version,
   hunks,
+  chapters,
+  shortCode,
+  jdihUrl,
   side,
   activeArticleId,
 }: {
   version: OriginalSheetVersion;
   hunks: PreviewDiffHunk[];
+  chapters: PreviewTreeChapter[];
+  shortCode: string;
+  jdihUrl: string;
   side: "old" | "new";
   activeArticleId: string;
 }) {
-  const firstChapter = hunks.find((h) =>
-    h.lines.some((l) => (side === "old" ? l.type !== "add" : l.type !== "del")),
-  )?.chapterHeading;
+  const articleMap = React.useMemo(() => buildArticleLinesBySide(hunks, side), [hunks, side]);
+
+  const chapterBlocks = React.useMemo(() => {
+    const renderedIds = new Set<string>();
+    const blocks = chapters
+      .map((chapter) => {
+        const items = chapter.articles
+          .map((article) => {
+            const entry = articleMap.get(article.id);
+            const lines = entry?.lines ?? [];
+            if (side === "old" && article.badge === "A" && lines.length === 0) {
+              return null;
+            }
+            renderedIds.add(article.id);
+            return {
+              article,
+              lines,
+              chapterHeading: entry?.chapterHeading,
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+
+        if (items.length === 0) return null;
+        const firstHunkChapter = items.find((item) => item.chapterHeading)?.chapterHeading;
+        return {
+          id: chapter.id,
+          title: chapter.title,
+          heading: formatChapterHeading(chapter.title, firstHunkChapter),
+          items,
+        };
+      })
+      .filter((block): block is NonNullable<typeof block> => block !== null);
+
+    // Append any hunk articles not explicitly listed in workingTree.chapters
+    const orphanItems: {
+      article: PreviewTreeArticle;
+      lines: string[];
+      chapterHeading: string | undefined;
+    }[] = [];
+    for (const [articleId, entry] of articleMap.entries()) {
+      if (!renderedIds.has(articleId)) {
+        orphanItems.push({
+          article: { id: articleId, label: articleId.replace("-", " ").toUpperCase() },
+          lines: entry.lines,
+          chapterHeading: entry.chapterHeading,
+        });
+      }
+    }
+    if (orphanItems.length > 0) {
+      blocks.push({
+        id: "lainnya",
+        title: "Ketentuan Lainnya",
+        heading: "KETENTUAN LAINNYA",
+        items: orphanItems,
+      });
+    }
+
+    return blocks;
+  }, [articleMap, chapters, side]);
+
+  const firstChapter = chapterBlocks[0]?.heading;
 
   return (
     <div className={styles.paperSheet}>
@@ -140,35 +288,55 @@ function OriginalDocumentPaper({
       </div>
 
       <div className={styles.originalBody}>
-        {hunks.map((hunk, hunkIdx) => {
-          const sideLines = hunk.lines.filter((line) =>
-            side === "old" ? line.type !== "add" : line.type !== "del",
-          );
-          if (sideLines.length === 0) return null;
+        {chapterBlocks.map((chapter, chapterIdx) => (
+          <React.Fragment key={`${side}-${chapter.id}`}>
+            {chapterIdx > 0 && (
+              <p className={styles.originalInlineChapter}>{chapter.heading}</p>
+            )}
 
-          const showInlineChapter =
-            hunkIdx > 0 && hunk.chapterHeading && hunk.chapterHeading !== firstChapter;
+            {chapter.items.map(({ article, lines }) => {
+              const { title, topic } = splitArticleLabel(article.label);
+              const isFocused = activeArticleId === article.id;
 
-          return (
-            <div
-              key={`${side}-${hunk.id}`}
-              id={side === "new" ? `hunk-${hunk.articleId}` : undefined}
-              className={`${styles.originalSection} ${
-                activeArticleId === hunk.articleId ? styles.hunkBlockFocused : ""
-              }`}
-            >
-              {showInlineChapter && (
-                <p className={styles.originalInlineChapter}>{hunk.chapterHeading}</p>
-              )}
-
-              {sideLines.map((line, lineIdx) => (
-                <p key={lineIdx} className={styles.originalParagraph}>
-                  {line.segments.map((seg) => seg.text).join("")}
-                </p>
-              ))}
-            </div>
-          );
-        })}
+              return (
+                <div
+                  key={`${side}-${article.id}`}
+                  id={side === "new" ? `hunk-${article.id}` : undefined}
+                  className={`${styles.originalSection} ${
+                    isFocused ? styles.hunkBlockFocused : ""
+                  }`}
+                >
+                  {lines.length > 0 ? (
+                    lines.map((text, lineIdx) => (
+                      <p key={lineIdx} className={styles.originalParagraph}>
+                        {text}
+                      </p>
+                    ))
+                  ) : (
+                    <>
+                      <p className={styles.originalParagraph}>
+                        <strong>{title}</strong>
+                        {topic ? ` — ${topic}` : ""}
+                      </p>
+                      <p className={styles.originalUnchangedNote}>
+                        {buildFallbackNote(article, chapter.title, shortCode, side)}{" "}
+                        <a
+                          href={jdihUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.originalUnchangedLink}
+                        >
+                          Buka naskah resmi JDIH
+                        </a>
+                        .
+                      </p>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </React.Fragment>
+        ))}
       </div>
 
       <footer className={styles.paperFooter}>
@@ -201,10 +369,28 @@ export function RegulationPreviewView({
   const [selectedPersona, setSelectedPersona] = React.useState<PersonaKey>("warga");
   const [activeTab, setActiveTab] = React.useState<TopTab>("isi");
   const [viewMode, setViewMode] = React.useState<ViewMode>("unified");
+  const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
+  const [activeArticleId, setActiveArticleId] = React.useState<string>(initialArticleId);
+  const [collapsedChapters, setCollapsedChapters] = React.useState<Record<string, boolean>>({});
+  const [isSaved, setIsSaved] = React.useState(false);
+  const [isWatched, setIsWatched] = React.useState(false);
+  const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
+  const { toast, showToast } = useActionToast();
 
   React.useEffect(() => {
     setPageMode(initialMode);
   }, [initialMode]);
+
+  const scrollToArticle = React.useCallback((articleId: string) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById(`hunk-${articleId}`);
+        if (!el) return;
+        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+      });
+    });
+  }, []);
 
   const switchPageMode = React.useCallback(
     (nextMode: PageMode) => {
@@ -213,15 +399,12 @@ export function RegulationPreviewView({
       router.replace(nextMode === "baca" ? `/pasal/${slug}?mode=baca` : `/pasal/${slug}`, {
         scroll: false,
       });
+      if (nextMode === "baca") {
+        scrollToArticle(activeArticleId);
+      }
     },
-    [router, slug],
+    [activeArticleId, router, scrollToArticle, slug],
   );
-  const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
-  const [activeArticleId, setActiveArticleId] = React.useState<string>(initialArticleId);
-  const [collapsedChapters, setCollapsedChapters] = React.useState<Record<string, boolean>>({});
-  const [isSaved, setIsSaved] = React.useState(false);
-  const [isWatched, setIsWatched] = React.useState(false);
-  const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
 
   const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const resumedRef = React.useRef(false);
@@ -253,6 +436,7 @@ export function RegulationPreviewView({
       const next = current.includes(doc.docKey) ? current : [...current, doc.docKey];
       writeStoredList(SAVED_DOCS_KEY_PREFIX, activeUserId, next);
       setIsSaved(true);
+      showToast("Dokumen disimpan");
     } else if (
       pending.kind === "enable_notification" &&
       pending.regulationId === doc.catalogId
@@ -263,8 +447,9 @@ export function RegulationPreviewView({
       const next = current.includes(doc.catalogId) ? current : [...current, doc.catalogId];
       writeStoredList(NOTIFICATIONS_KEY_PREFIX, activeUserId, next);
       setIsWatched(true);
+      showToast("Notifikasi peraturan diaktifkan");
     }
-  }, [activeUserId, doc.catalogId, doc.docKey]);
+  }, [activeUserId, doc.catalogId, doc.docKey, showToast]);
 
   React.useEffect(() => {
     if (!loginPrompt) return;
@@ -291,6 +476,7 @@ export function RegulationPreviewView({
       : [...current, doc.docKey];
     writeStoredList(SAVED_DOCS_KEY_PREFIX, activeUserId, next);
     setIsSaved(!exists);
+    showToast(exists ? "Dokumen dihapus dari simpanan" : "Dokumen disimpan");
   };
 
   const handleToggleNotification = () => {
@@ -305,6 +491,7 @@ export function RegulationPreviewView({
       : [...current, doc.catalogId];
     writeStoredList(NOTIFICATIONS_KEY_PREFIX, activeUserId, next);
     setIsWatched(!exists);
+    showToast(exists ? "Notifikasi peraturan dinonaktifkan" : "Notifikasi peraturan diaktifkan");
   };
 
   const handleConfirmLogin = () => {
@@ -332,10 +519,7 @@ export function RegulationPreviewView({
     if (activeTab !== "isi") {
       setActiveTab("isi");
     }
-    window.requestAnimationFrame(() => {
-      const el = document.getElementById(`hunk-${articleId}`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
+    scrollToArticle(articleId);
   };
 
   const toggleChapter = (chapterId: string) => {
@@ -355,9 +539,23 @@ export function RegulationPreviewView({
   };
 
   const firstChapterHeading = doc.documentSheet.hunks[0]?.chapterHeading;
+  const activeArticleMeta = React.useMemo(() => {
+    for (const chapter of doc.workingTree.chapters) {
+      const found = chapter.articles.find((article) => article.id === activeArticleId);
+      if (found) {
+        return { chapterTitle: chapter.title, article: found };
+      }
+    }
+    return null;
+  }, [activeArticleId, doc.workingTree.chapters]);
+  const activeArticleInHunks = React.useMemo(
+    () => doc.documentSheet.hunks.some((hunk) => hunkContainsArticle(hunk, activeArticleId)),
+    [activeArticleId, doc.documentSheet.hunks],
+  );
 
   return (
     <div className={styles.shell}>
+      <ActionToast toast={toast} />
       <div className={styles.container}>
         {/* Breadcrumb — Previous visual style, pointing from Jelajah */}
         <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
@@ -416,7 +614,7 @@ export function RegulationPreviewView({
                   className={styles.actionBtn}
                   onClick={() => switchPageMode("baca")}
                 >
-                  <BookOpen size={14} aria-hidden="true" />
+                  <EditorialPageIcon />
                   <span>Baca Isi Regulasi</span>
                 </button>
               )}
@@ -584,15 +782,21 @@ export function RegulationPreviewView({
                                         <span className={styles.statDel}>-{article.removed}</span>
                                       )}
                                       <span
-                                        className={
+                                        className={`${styles.dot} ${
                                           article.badge === "M"
-                                            ? styles.badgeM
+                                            ? styles.dotMod
                                             : article.badge === "A"
-                                              ? styles.badgeA
-                                              : styles.badgeD
-                                        }
-                                      >
-                                        {article.badge}
+                                              ? styles.dotAdd
+                                              : styles.dotDel
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="sr-only">
+                                        {article.badge === "M"
+                                          ? "Diubah"
+                                          : article.badge === "A"
+                                            ? "Ditambah"
+                                            : "Dicabut"}
                                       </span>
                                     </span>
                                   )}
@@ -610,13 +814,13 @@ export function RegulationPreviewView({
               {pageMode === "perubahan" && (
                 <div className={styles.treeLegend}>
                   <span>
-                    <strong className={styles.badgeM}>M</strong> Diubah
+                    <span className={`${styles.dot} ${styles.dotMod}`} aria-hidden="true" /> Diubah
                   </span>
                   <span>
-                    <strong className={styles.badgeA}>A</strong> Ditambah
+                    <span className={`${styles.dot} ${styles.dotAdd}`} aria-hidden="true" /> Ditambah
                   </span>
                   <span>
-                    <strong className={styles.badgeD}>D</strong> Dicabut
+                    <span className={`${styles.dot} ${styles.dotDel}`} aria-hidden="true" /> Dicabut
                   </span>
                 </div>
               )}
@@ -722,6 +926,9 @@ export function RegulationPreviewView({
                     <OriginalDocumentPaper
                       version={doc.documentSheet.newVersion}
                       hunks={doc.documentSheet.hunks}
+                      chapters={doc.workingTree.chapters}
+                      shortCode={doc.shortCode}
+                      jdihUrl={doc.identity.jdihUrl}
                       side="new"
                       activeArticleId={activeArticleId}
                     />
@@ -737,8 +944,35 @@ export function RegulationPreviewView({
                       </div>
 
                       <div className={styles.hunksWrap}>
+                        {!activeArticleInHunks && activeArticleMeta && (
+                          <div
+                            id={`hunk-${activeArticleId}`}
+                            className={`${styles.unchangedArticleCard} ${styles.hunkBlockFocused}`}
+                          >
+                            <div className={styles.unchangedArticleCopy}>
+                              <p className={styles.unchangedArticleTitle}>
+                                {activeArticleMeta.article.label} ({activeArticleMeta.chapterTitle})
+                              </p>
+                              <p className={styles.unchangedArticleDesc}>
+                                Pasal ini tidak berada dalam cuplikan perbandingan di bawah. Buka
+                                mode Baca Isi Regulasi untuk melihat posisinya di naskah utuh.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className={styles.actionBtn}
+                              onClick={() => switchPageMode("baca")}
+                            >
+                              <EditorialPageIcon />
+                              <span>Baca Isi Regulasi</span>
+                            </button>
+                          </div>
+                        )}
+
                         {doc.documentSheet.hunks.map((hunk, hunkIdx) => {
-                          const isFocused = activeArticleId === hunk.articleId;
+                          const isFocused = hunkContainsArticle(hunk, activeArticleId);
+                          let currentRowArticleId = hunk.articleId;
+                          const anchoredSubIds = new Set<string>([hunk.articleId]);
 
                           return (
                             <div
@@ -759,6 +993,17 @@ export function RegulationPreviewView({
 
                               <div className={styles.diffLines}>
                                 {hunk.lines.map((line, lineIdx) => {
+                                  const plainText = line.segments.map((seg) => seg.text).join("");
+                                  const detectedId = parseArticleIdFromText(plainText);
+                                  if (detectedId) {
+                                    currentRowArticleId = detectedId;
+                                  }
+                                  let rowAnchorId: string | undefined;
+                                  if (!anchoredSubIds.has(currentRowArticleId)) {
+                                    anchoredSubIds.add(currentRowArticleId);
+                                    rowAnchorId = `hunk-${currentRowArticleId}`;
+                                  }
+
                                   const rowClass =
                                     line.type === "del"
                                       ? styles.lineDel
@@ -774,7 +1019,11 @@ export function RegulationPreviewView({
                                         : "";
 
                                   return (
-                                    <div key={lineIdx} className={`${styles.diffRow} ${rowClass}`}>
+                                    <div
+                                      key={lineIdx}
+                                      id={rowAnchorId}
+                                      className={`${styles.diffRow} ${rowClass}`}
+                                    >
                                       <span className={styles.lineNum} aria-hidden="true">
                                         {line.oldLine ?? ""}
                                       </span>
@@ -829,6 +1078,9 @@ export function RegulationPreviewView({
                         <OriginalDocumentPaper
                           version={doc.documentSheet.oldVersion}
                           hunks={doc.documentSheet.hunks}
+                          chapters={doc.workingTree.chapters}
+                          shortCode={doc.shortCode}
+                          jdihUrl={doc.identity.jdihUrl}
                           side="old"
                           activeArticleId={activeArticleId}
                         />
@@ -842,6 +1094,9 @@ export function RegulationPreviewView({
                         <OriginalDocumentPaper
                           version={doc.documentSheet.newVersion}
                           hunks={doc.documentSheet.hunks}
+                          chapters={doc.workingTree.chapters}
+                          shortCode={doc.shortCode}
+                          jdihUrl={doc.identity.jdihUrl}
                           side="new"
                           activeArticleId={activeArticleId}
                         />

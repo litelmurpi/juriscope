@@ -607,7 +607,7 @@ export function CompareWorkspace({
           className="max-w-[700px] space-y-4 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5"
         >
           <div className="flex items-start gap-3">
-            <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-[var(--ws-ink)]" aria-hidden="true" />
+            <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin motion-reduce:animate-none text-[var(--ws-ink)]" aria-hidden="true" />
             <div className="space-y-1">
               <h2 className="text-[16px] font-bold text-[var(--ws-ink)]">Membaca dua dokumen</h2>
               <p className="text-[14px] leading-[1.5] text-[var(--ws-ink-muted)]">
@@ -674,7 +674,7 @@ export function CompareWorkspace({
                   <FileText className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
                   <h2>{heading}</h2>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-[7px] bg-[var(--diff-add-bg)] px-2.5 py-1 text-[12px] font-semibold text-[#1e5836]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--diff-add-bg)] px-2.5 py-1 text-[12px] font-semibold text-[#1e5836]">
                   <Check className="h-3 w-3" aria-hidden="true" />
                   <span>Siap</span>
                 </span>
@@ -710,7 +710,7 @@ export function CompareWorkspace({
                   }));
                 }}
                 rows={7}
-                className="mt-3 w-full resize-y rounded-[10px] border border-[var(--ws-border)] bg-[#fafafa] p-3 text-[16px] leading-[1.6] text-[var(--ws-ink)] lg:text-[14px]"
+                className="mt-3 w-full resize-y rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3 text-[16px] leading-[1.6] text-[var(--ws-ink)] lg:text-[14px]"
               />
 
               {state.error ? (
@@ -749,10 +749,10 @@ export function CompareWorkspace({
             type="button"
             onClick={() => void handleAnalyzeReviewed()}
             disabled={analyzingReview}
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
           >
             {analyzingReview ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : (
               <FileDiff className="h-4 w-4" aria-hidden="true" />
             )}
@@ -848,13 +848,13 @@ export function CompareWorkspace({
                 <div
                   role="group"
                   aria-label={`Metode input ${heading}`}
-                  className="inline-flex rounded-[8px] bg-[var(--ws-surface-muted)] p-1"
+                  className="inline-flex rounded-[9px] bg-[var(--ws-surface-muted)] p-1"
                 >
                   <button
                     type="button"
                     aria-pressed={state.mode === "pdf"}
                     onClick={() => handleSwitchMode(key, "pdf")}
-                    className={`ws-interactive min-h-[32px] rounded-[6px] px-3 text-[12px] font-semibold ${
+                    className={`ws-interactive min-h-[32px] rounded-[7px] px-3 text-[12px] font-semibold ${
                       state.mode === "pdf"
                         ? "bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-xs"
                         : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
@@ -866,7 +866,7 @@ export function CompareWorkspace({
                     type="button"
                     aria-pressed={state.mode === "paste"}
                     onClick={() => handleSwitchMode(key, "paste")}
-                    className={`ws-interactive min-h-[32px] rounded-[6px] px-3 text-[12px] font-semibold ${
+                    className={`ws-interactive min-h-[32px] rounded-[7px] px-3 text-[12px] font-semibold ${
                       state.mode === "paste"
                         ? "bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-xs"
                         : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
@@ -882,7 +882,7 @@ export function CompareWorkspace({
                   {state.error ? (
                     <div
                       role="alert"
-                      className="space-y-3 rounded-[10px] border border-[var(--diff-del-ink)]/30 bg-[#fff9f9] p-4"
+                      className="space-y-3 rounded-[10px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)]/40 p-4"
                     >
                       <div className="flex items-start gap-2.5">
                         <AlertCircle
@@ -918,7 +918,7 @@ export function CompareWorkspace({
                       </div>
                     </div>
                   ) : state.fileName ? (
-                    <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ws-border)] bg-[#fafafa] p-3.5">
+                    <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
                       <div className="flex min-w-0 items-center gap-3">
                         <FileText
                           className="h-5 w-5 shrink-0 text-[var(--ws-ink-muted)]"
@@ -950,7 +950,7 @@ export function CompareWorkspace({
                             error: null,
                           }))
                         }
-                        className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.06] hover:text-[var(--ws-ink)]"
+                        className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.06] hover:text-[var(--ws-ink)]"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -963,7 +963,7 @@ export function CompareWorkspace({
                         const dropped = event.dataTransfer.files[0] ?? null;
                         handleFilePicked(key, dropped);
                       }}
-                      className="rounded-[10px] border border-[var(--ws-border)] bg-[#fafafa] p-4"
+                      className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4"
                     >
                       <div className="flex items-start gap-2.5">
                         <Upload
@@ -1033,7 +1033,7 @@ export function CompareWorkspace({
                     }}
                     placeholder={`Tempel teks pasal ${heading.toLowerCase()} di sini...`}
                     rows={6}
-                    className="w-full flex-1 resize-y rounded-[10px] border border-[var(--ws-border)] bg-[#fafafa] p-3 text-[16px] leading-[1.6] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
+                    className="w-full flex-1 resize-y rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3 text-[16px] leading-[1.6] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
                   />
                   {state.error ? (
                     <p role="alert" className="text-[13px] font-medium text-[var(--diff-del-ink)]">
@@ -1066,7 +1066,7 @@ export function CompareWorkspace({
         <button
           type="button"
           onClick={() => void handleProceedToReview()}
-          className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a]"
+          className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
         >
           <FileText className="h-4 w-4" aria-hidden="true" />
           <span>Tinjau teks</span>

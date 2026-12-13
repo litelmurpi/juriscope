@@ -164,7 +164,7 @@ function RiskCards({
       className="rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4"
     >
       <div className="flex items-center gap-2 text-[var(--ws-ink)]">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-[#b45309]" aria-hidden="true" />
+        <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--cnl-accent)]" aria-hidden="true" />
         <h2 className="ws-serif text-[22px] leading-[1.2] tracking-[-0.02em]">
           Perlu Diwaspadai
         </h2>
@@ -179,12 +179,12 @@ function RiskCards({
           {unit.risks.map((flag, index) => (
             <li
               key={`${flag.code}-${index}`}
-              className="rounded-[10px] border border-[var(--ws-border)] bg-[#fcfbfa] p-3"
+              className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3"
             >
               <span
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
                   flag.severity === "high"
-                    ? "bg-[var(--diff-warn-bg)] text-[#111211]"
+                    ? "bg-[var(--diff-warn-bg)] text-[var(--cnl-ink)]"
                     : "bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
                 }`}
               >
@@ -393,7 +393,7 @@ export function ComparisonDiffView({
                 value={editableTitle ?? ""}
                 onChange={(event) => onTitleChange(event.target.value)}
                 placeholder="Judul perbandingan"
-                className="w-full max-w-[460px] rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 py-2 text-[16px] font-medium text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
+                className="w-full max-w-[460px] rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 py-2 text-[16px] font-medium text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
               />
             </div>
           ) : null}
@@ -424,7 +424,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
             >
               <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{saving ? "Menyimpan..." : "Simpan hasil"}</span>
@@ -438,10 +438,10 @@ export function ComparisonDiffView({
               type="button"
               onClick={handleAskAssistant}
               disabled={startingChat}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
             >
               {startingChat ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
               )}
@@ -502,7 +502,7 @@ export function ComparisonDiffView({
                 <span>{stats.changedUnits} bagian berubah</span>
               </span>
               {stats.riskCount > 0 ? (
-                <span className="ws-tabular inline-flex items-center gap-1.5 rounded-full bg-[var(--diff-warn-bg)] px-3 py-1 font-semibold text-[#111211]">
+                <span className="ws-tabular inline-flex items-center gap-1.5 rounded-full bg-[var(--diff-warn-bg)] px-3 py-1 font-semibold text-[var(--cnl-ink)]">
                   <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{stats.riskCount} Perlu Diwaspadai</span>
                 </span>
@@ -604,7 +604,7 @@ export function ComparisonDiffView({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setMobileTab(tab.key)}
-                    className={`ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border px-3 text-[13px] font-semibold ${
+                    className={`ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-semibold ${
                       selected
                         ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
                         : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
@@ -631,7 +631,7 @@ export function ComparisonDiffView({
                     type="button"
                     aria-pressed={onlyChanged}
                     onClick={() => setOnlyChanged((prev) => !prev)}
-                    className={`ws-interactive min-h-[34px] rounded-[7px] px-2.5 text-[12px] font-semibold ${
+                    className={`ws-interactive min-h-[34px] rounded-full px-2.5 text-[12px] font-semibold ${
                       onlyChanged
                         ? "bg-[var(--ws-ink)] text-white"
                         : "bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
@@ -653,7 +653,7 @@ export function ComparisonDiffView({
                             setMobileTab("changes");
                           }}
                           className={`flex min-h-[52px] w-full items-center justify-between gap-2 px-2 py-2.5 text-left ${
-                            selected ? "bg-[#f3f3f1]" : ""
+                            selected ? "bg-[var(--ws-surface-muted)]" : ""
                           }`}
                         >
                           <div className="min-w-0">
@@ -665,7 +665,7 @@ export function ComparisonDiffView({
                             </p>
                           </div>
                           {unit.risks.length > 0 ? (
-                            <span className="shrink-0 rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[#111211]">
+                            <span className="shrink-0 rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
                               {unit.risks.length} risiko
                             </span>
                           ) : null}
@@ -773,7 +773,7 @@ export function ComparisonDiffView({
                     type="button"
                     aria-pressed={onlyChanged}
                     onClick={() => setOnlyChanged((prev) => !prev)}
-                    className={`ws-interactive min-h-[30px] rounded-[7px] px-2.5 text-[12px] font-semibold ${
+                    className={`ws-interactive min-h-[30px] rounded-full px-2.5 text-[12px] font-semibold ${
                       onlyChanged
                         ? "bg-[var(--ws-ink)] text-white"
                         : "bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
@@ -793,8 +793,8 @@ export function ComparisonDiffView({
                           type="button"
                           onClick={() => setSelectedId(unit.id)}
                           aria-current={selected ? "true" : undefined}
-                          className={`ws-interactive flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2.5 text-left ${
-                            selected ? "bg-[#f3f3f1]" : "hover:bg-[#f7f7f7]"
+                          className={`ws-interactive flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2.5 text-left ${
+                            selected ? "bg-[var(--ws-surface-muted)]" : "hover:bg-[var(--ws-bg)]"
                           }`}
                         >
                           <Icon className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
@@ -839,13 +839,13 @@ export function ComparisonDiffView({
 
                 {desktopView === "split" ? (
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="min-w-0 rounded-[10px] border border-[var(--ws-border)] bg-[#f8f8f8] p-3.5">
+                    <div className="min-w-0 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
                       <h3 className="mb-2 text-[13px] font-semibold text-[var(--ws-ink)]">
                         {oldLabel}
                       </h3>
                       <SideTextSegments unit={activeUnit} side="old" />
                     </div>
-                    <div className="min-w-0 rounded-[10px] border border-[var(--ws-border)] bg-[#f8f8f8] p-3.5">
+                    <div className="min-w-0 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
                       <h3 className="mb-2 text-[13px] font-semibold text-[var(--ws-ink)]">
                         {newLabel}
                       </h3>

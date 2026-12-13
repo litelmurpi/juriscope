@@ -493,7 +493,7 @@ export function ArticleDiscussionPanel({
           <button
             type="button"
             onClick={handleOpenComposer}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[#2a2a2a]"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
           >
             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Tulis masukan</span>
@@ -619,7 +619,7 @@ export function ArticleDiscussionPanel({
                   Hasil perapian yang bisa diedit
                 </span>
                 <span className="rounded-full bg-[var(--ws-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ws-ink)]">
-                  {polishPreview.mode === "fallback" ? "Mode fallback" : "Perapian AI"}
+                  {polishPreview.mode === "fallback" ? "Perapian otomatis" : "Perapian AI"}
                 </span>
               </div>
               <p className="text-[11.5px] text-[var(--ws-ink-muted)]">{polishPreview.notice}</p>
@@ -629,7 +629,7 @@ export function ArticleDiscussionPanel({
                 aria-label="Hasil perapian yang bisa diedit"
                 value={polishText}
                 onChange={(event) => setPolishText(event.target.value)}
-                className="w-full resize-y rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5 text-[16px] leading-[1.5] text-[var(--ws-ink)] lg:text-[13px]"
+                className="w-full resize-y rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5 text-[16px] leading-[1.5] text-[var(--ws-ink)] lg:text-[13px]"
               />
               <div className="flex flex-wrap gap-2">
                 <button
@@ -668,7 +668,7 @@ export function ArticleDiscussionPanel({
               className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)] disabled:opacity-50"
             >
               {polishing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               )}
@@ -678,10 +678,10 @@ export function ArticleDiscussionPanel({
             <button
               type="submit"
               disabled={savingDraft || polishing}
-              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-50"
+              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
             >
               {savingDraft ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
               )}
@@ -717,7 +717,7 @@ export function ArticleDiscussionPanel({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-[var(--diff-warn-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[#111211]">
+                    <span className="rounded-full bg-[var(--diff-warn-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
                       Draf pribadi
                     </span>
                     <span className="rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ws-ink)]">
@@ -731,7 +731,7 @@ export function ArticleDiscussionPanel({
                 </p>
 
                 {draft.proposedText ? (
-                  <div className="rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5 text-[12.5px] text-[var(--ws-ink-muted)]">
+                  <div className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5 text-[12.5px] text-[var(--ws-ink-muted)]">
                     <span className="font-semibold text-[var(--ws-ink)]">Usulan redaksi: </span>
                     {draft.proposedText}
                   </div>
@@ -751,7 +751,7 @@ export function ArticleDiscussionPanel({
                         type="button"
                         disabled={publishingId === draft.id}
                         onClick={() => void handleConfirmPublish(draft.id)}
-                        className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-50"
+                        className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{publishingId === draft.id ? "Menerbitkan..." : "Terbitkan"}</span>
@@ -771,7 +771,7 @@ export function ArticleDiscussionPanel({
                     <button
                       type="button"
                       onClick={() => setConfirmingDraftId(draft.id)}
-                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[#2a2a2a]"
+                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
                     >
                       <Send className="h-3 w-3" aria-hidden="true" />
                       <span>Tinjau & terbitkan</span>
@@ -848,7 +848,7 @@ export function ArticleDiscussionPanel({
           aria-live="polite"
           className="flex items-center gap-2 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4 text-[13px] text-[var(--ws-ink-muted)]"
         >
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <span>Memuat diskusi publik...</span>
         </div>
       ) : threadError ? (
@@ -917,7 +917,7 @@ export function ArticleDiscussionPanel({
                     </p>
 
                     {comment.proposedText ? (
-                      <div className="rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-2.5 text-[12.5px] text-[var(--ws-ink-muted)]">
+                      <div className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-2.5 text-[12.5px] text-[var(--ws-ink-muted)]">
                         <span className="font-semibold text-[var(--ws-ink)]">Usulan redaksi: </span>
                         {comment.proposedText}
                       </div>

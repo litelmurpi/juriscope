@@ -336,7 +336,7 @@ export function OfficialToc({
           >
             <AlertTriangle
               className={`h-3 w-3 shrink-0 ${
-                outlineFilter === "risk" ? "text-white" : "text-[#d9480f]"
+                outlineFilter === "risk" ? "text-white" : "text-[var(--cnl-accent)]"
               }`}
               aria-hidden="true"
             />

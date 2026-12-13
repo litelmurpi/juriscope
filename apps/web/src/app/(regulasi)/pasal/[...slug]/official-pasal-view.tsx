@@ -12,7 +12,6 @@ import {
   Bell,
   BellRing,
   Bookmark,
-  BookOpen,
   Calendar,
   Check,
   CheckCircle2,
@@ -32,7 +31,6 @@ import {
   Plus,
   RotateCw,
   Search,
-  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -47,7 +45,7 @@ const ArticleDiscussionPanel = dynamic(
     ssr: false,
     loading: () => (
       <div className={styles.personaStatusBox} role="status">
-        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         <span>Memuat panel diskusi publik...</span>
       </div>
     ),
@@ -100,7 +98,7 @@ import type {
   OfficialDiffUnitPayload,
   OfficialDiffVersionCandidate,
 } from "@/lib/official-document/diff-types";
-import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
+import { FAILED_REASON_COPY, type FailedReason } from "@/lib/official-document/initial-document";
 import type {
   OfficialDocument,
   OfficialDocumentResult,
@@ -122,6 +120,10 @@ import {
   shouldApplyDiffScrollspy,
   storeClientDiffCacheEntry,
 } from "./official-diff-helpers";
+import {
+  AutoRecheck,
+  DocumentStatusBox,
+} from "./extraction-status";
 import styles from "./pasal.module.css";
 
 const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
@@ -158,6 +160,16 @@ export interface InitialDiffHydration {
   requestKey: string;
   data: OfficialDiffApiResponse;
 }
+
+// Failures that can clear on their own: the page re-checks instead of leaving a dead end.
+// needs-ingestion clears once an offline ingest writes the cache (read first on every load).
+const RECHECK_SECONDS: Partial<Record<FailedReason, number>> = {
+  "needs-ingestion": 60,
+  "scanned-needs-ocr": 60,
+  "rate-limited": 15,
+  timeout: 30,
+  "source-unreachable": 45,
+};
 
 interface ActiveArticleStore {
   get: () => string | null;
@@ -258,6 +270,48 @@ function writeStoredNotifications(userId: string, ids: string[]): void {
   }
 }
 
+export type ActionToastState = { id: number; message: string } | null;
+
+/** Short-lived feedback for header/article actions (save, copy, download). */
+export function useActionToast() {
+  const [toast, setToast] = React.useState<ActionToastState>(null);
+  const timerRef = React.useRef<number | null>(null);
+  const showToast = React.useCallback((message: string) => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    setToast((prev) => ({ id: (prev?.id ?? 0) + 1, message }));
+    timerRef.current = window.setTimeout(() => setToast(null), 3000);
+  }, []);
+  React.useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+  return { toast, showToast };
+}
+
+export function ActionToast({ toast }: { toast: ActionToastState }) {
+  // Live region stays mounted so screen readers announce every new message.
+  return (
+    <div className={styles.actionToastRegion} role="status" aria-live="polite" aria-atomic="true">
+      {toast ? (
+        <div key={toast.id} className={styles.actionToast}>
+          <Check size={14} aria-hidden="true" />
+          <span>{toast.message}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Announce downloads started from export buttons we don't own (capture phase). */
+function downloadClickToast(showToast: (message: string) => void) {
+  return (event: React.MouseEvent<HTMLElement>) => {
+    const button = (event.target as HTMLElement).closest("button");
+    if (button && !button.disabled) showToast("Menyiapkan unduhan…");
+  };
+}
+
 function StatusPill({
   status,
   statusUncertain,
@@ -266,36 +320,15 @@ function StatusPill({
   statusUncertain?: boolean;
 }) {
   const resolved = formatOfficialStatus(status, statusUncertain);
-  if (resolved.code === "uncertain") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusBaru}`}>
-        <Sparkles size={12} aria-hidden="true" />
-        {resolved.label}
-      </span>
-    );
-  }
-  if (resolved.code === "diubah") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusDiubah}`}>
-        <Pencil size={12} aria-hidden="true" />
-        {resolved.label}
-      </span>
-    );
-  }
-  if (resolved.code === "dicabut") {
-    return (
-      <span className={`${styles.statusBadge} ${styles.statusRancangan}`}>
-        <AlertCircle size={12} aria-hidden="true" />
-        {resolved.label}
-      </span>
-    );
-  }
-  return (
-    <span className={`${styles.statusBadge} ${styles.statusBerlaku}`}>
-      <CheckCircle2 size={12} aria-hidden="true" />
-      {resolved.label}
-    </span>
-  );
+  const tone =
+    resolved.code === "uncertain"
+      ? styles.statusBaru
+      : resolved.code === "diubah"
+        ? styles.statusDiubah
+        : resolved.code === "dicabut"
+          ? styles.statusRancangan
+          : styles.statusBerlaku;
+  return <span className={`${styles.statusBadge} ${tone}`}>{resolved.label}</span>;
 }
 
 function parseFrbrMeta(frbrPath: string) {
@@ -613,7 +646,7 @@ const OfficialPaperArticle = React.memo(function OfficialPaperArticle({
             onClick={() => onAskJuris(articleNumber, node.id, plainText)}
           >
             {isStartingChat ? (
-              <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+              <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : (
               <MessageSquare size={12} aria-hidden="true" />
             )}
@@ -757,7 +790,7 @@ const OfficialPaperNode = React.memo(function OfficialPaperNode({
         >
           {isLoading ? (
             <>
-              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
               <span>Memuat...</span>
             </>
           ) : (
@@ -1191,7 +1224,7 @@ function buildDeterministicFallback(
       : [],
     changes: [],
     risks,
-    notice: "Ringkasan otomatis deterministik berdasarkan teks pasal.",
+    notice: "Ringkasan ini disusun otomatis dari teks pasal, tanpa AI.",
   };
 }
 
@@ -1238,7 +1271,7 @@ function buildDiffDeterministicFallback(
     citations,
     changes: [],
     risks: unit.riskFlags,
-    notice: "Ringkasan otomatis deterministik berdasarkan perbandingan dua versi pasal.",
+    notice: "Ringkasan ini disusun otomatis dari perbandingan dua versi pasal, tanpa AI.",
   };
 }
 
@@ -1301,12 +1334,16 @@ export function OfficialPasalView({
   );
 
   React.useEffect(() => {
-    setResolvedWork(initialWork);
-  }, [initialWork]);
+    if (initialWork !== null || !metadataPromise) {
+      setResolvedWork(initialWork);
+    }
+  }, [initialWork, metadataPromise]);
 
   React.useEffect(() => {
-    setResolvedSourceFallback(initialSourceFallback);
-  }, [initialSourceFallback]);
+    if (initialSourceFallback !== null || !metadataPromise) {
+      setResolvedSourceFallback(initialSourceFallback);
+    }
+  }, [initialSourceFallback, metadataPromise]);
 
   const handleMetadataResolved = React.useCallback((meta: StreamedOfficialMetadata) => {
     setResolvedWork(meta.work);
@@ -1328,6 +1365,16 @@ export function OfficialPasalView({
   const [fetchedNodeIds, setFetchedNodeIds] = React.useState<Set<string>>(() => new Set());
   const [failedNodeIds, setFailedNodeIds] = React.useState<Set<string>>(() => new Set());
   const [loadingAll, setLoadingAll] = React.useState(false);
+
+  const syncedDocRef = React.useRef<OfficialDocument | null>(initialDoc);
+  React.useEffect(() => {
+    if (syncedDocRef.current === initialDoc) return;
+    syncedDocRef.current = initialDoc;
+    setNodes(initialDoc?.nodes ?? []);
+    setFetchedNodeIds(new Set());
+    setLoadingNodeIds(new Set());
+    setFailedNodeIds(new Set());
+  }, [initialDoc]);
 
   const resolvedInitialMode: PageMode = initialTab === "dampak" ? "perubahan" : initialMode;
   const [pageMode, setPageMode] = React.useState<PageMode>(resolvedInitialMode);
@@ -1411,6 +1458,7 @@ export function OfficialPasalView({
   const [showOriginalMarkers, setShowOriginalMarkers] = React.useState(false);
   const [pembukaanOpen, setPembukaanOpen] = React.useState(false);
   const [penutupOpen, setPenutupOpen] = React.useState(false);
+  const [extractionIssuesOpen, setExtractionIssuesOpen] = React.useState(false);
 
   const [treeQuery, setTreeQuery] = React.useState("");
   const [outlineRiskOnly, setOutlineRiskOnly] = React.useState(false);
@@ -1434,6 +1482,7 @@ export function OfficialPasalView({
   const [startingChatNodeId, setStartingChatNodeId] = React.useState<string | null>(null);
   const [chatError, setChatError] = React.useState<string | null>(null);
   const [clipboardError, setClipboardError] = React.useState<string | null>(null);
+  const { toast, showToast } = useActionToast();
   const [hasActiveDiscussionDraft, setHasActiveDiscussionDraft] = React.useState(false);
   const [pendingDiscussionSwitchId, setPendingDiscussionSwitchId] = React.useState<string | null>(
     null,
@@ -1804,9 +1853,9 @@ export function OfficialPasalView({
   }, [articles.length, outline]);
   const pageCount = initialDoc?.pageCount ?? 0;
   const officialSourceHref =
-    documentResult.state === "failed"
-      ? (documentResult.sourceUrl ?? sourceFallback ?? null)
-      : (initialDoc?.sources[0]?.url ?? sourceFallback ?? null);
+    documentResult.state === "ready"
+      ? (initialDoc?.sources[0]?.url ?? sourceFallback ?? null)
+      : (documentResult.sourceUrl ?? sourceFallback ?? null);
   const officialStatus = formatOfficialStatus(work?.status, work?.status_uncertain);
   const sourceHostLabel = React.useMemo(() => {
     if (!officialSourceHref) return "Portal JDIH / Pasal.id";
@@ -3072,6 +3121,7 @@ export function OfficialPasalView({
         const item = (await response.json()) as { id?: string };
         if (item.id) setSavedItemId(item.id);
         setIsSaved(true);
+        showToast("Disimpan ke koleksi");
       } else {
         let targetId = savedItemId;
         if (!targetId) {
@@ -3106,13 +3156,14 @@ export function OfficialPasalView({
         }
         setSavedItemId(null);
         setIsSaved(false);
+        showToast("Dihapus dari koleksi");
       }
     } catch {
       setCollectionError("Koneksi terganggu saat memperbarui koleksi. Silakan coba lagi.");
     } finally {
       setSavingCollection(false);
     }
-  }, [activeUserId, frbrPath, isSaved, savedItemId, savingCollection, shortCode, title]);
+  }, [activeUserId, frbrPath, isSaved, savedItemId, savingCollection, shortCode, showToast, title]);
 
   const startAssistantChat = React.useCallback(
     async (
@@ -3207,18 +3258,26 @@ export function OfficialPasalView({
       const fullUrl = `${window.location.origin}${nextUrl}`;
       window.history.replaceState(null, "", nextUrl);
       setActiveOutlineId(nodeId);
-      return writeClipboardText(
+      const ok = await writeClipboardText(
         fullUrl,
         "Gagal menyalin otomatis. Salin tautan secara manual.",
       );
+      if (ok) showToast("Tautan pasal disalin");
+      return ok;
     },
-    [frbrPath, pageMode, writeClipboardText],
+    [frbrPath, pageMode, showToast, writeClipboardText],
   );
 
   const handleCopyText = React.useCallback(
-    (payload: string) =>
-      writeClipboardText(payload, "Gagal menyalin otomatis. Salin teks secara manual."),
-    [writeClipboardText],
+    async (payload: string) => {
+      const ok = await writeClipboardText(
+        payload,
+        "Gagal menyalin otomatis. Salin teks secara manual.",
+      );
+      if (ok) showToast("Teks pasal disalin");
+      return ok;
+    },
+    [showToast, writeClipboardText],
   );
 
   React.useEffect(() => {
@@ -3288,7 +3347,8 @@ export function OfficialPasalView({
     const next = exists ? current.filter((id) => id !== frbrPath) : [...current, frbrPath];
     writeStoredNotifications(activeUserId, next);
     setIsWatched(!exists);
-  }, [activeUserId, frbrPath]);
+    showToast(exists ? "Notifikasi peraturan dinonaktifkan" : "Notifikasi peraturan diaktifkan");
+  }, [activeUserId, frbrPath, showToast]);
 
   // Resume pending intent after returning from /masuk
   React.useEffect(() => {
@@ -3323,6 +3383,7 @@ export function OfficialPasalView({
           const item = (await res.json()) as { id?: string };
           if (item.id) setSavedItemId(item.id);
           setIsSaved(true);
+          showToast("Disimpan ke koleksi");
         } catch {
           setCollectionError("Koneksi terganggu saat menyimpan ke koleksi.");
         } finally {
@@ -3339,6 +3400,7 @@ export function OfficialPasalView({
       const next = current.includes(frbrPath) ? current : [...current, frbrPath];
       writeStoredNotifications(activeUserId, next);
       setIsWatched(true);
+      showToast("Notifikasi peraturan diaktifkan");
     } else if (
       pending.kind === "start_chat" &&
       pending.context.kind === "article" &&
@@ -3353,7 +3415,7 @@ export function OfficialPasalView({
         selectedText: pending.context.selectedText,
       });
     }
-  }, [activeUserId, frbrPath, normalizedFrbr, shortCode, startAssistantChat, title]);
+  }, [activeUserId, frbrPath, normalizedFrbr, shortCode, showToast, startAssistantChat, title]);
 
   // Accessible login prompt modal (focus trap, inert background, focus restore, Escape, scroll lock)
   useAccessibleDialog(
@@ -3551,13 +3613,16 @@ export function OfficialPasalView({
                 {pageMode === "perubahan" && (riskCount > 0 || showAmendedBadge) ? (
                   <span className={styles.articleDiffMeta}>
                     {riskCount > 0 && (
-                      <span className={styles.badgeM} title="Perlu Diwaspadai">
-                        W{riskCount}
+                      <span className={styles.riskCount} title="Perlu Diwaspadai">
+                        <span className={`${styles.dot} ${styles.dotRisk}`} aria-hidden="true" />
+                        {riskCount}
+                        <span className="sr-only"> catatan Perlu Diwaspadai</span>
                       </span>
                     )}
                     {showAmendedBadge && (
-                      <span className={styles.badgeM} title="Ketentuan Perubahan">
-                        M
+                      <span title="Ketentuan perubahan">
+                        <span className={`${styles.dot} ${styles.dotMod}`} aria-hidden="true" />
+                        <span className="sr-only">Ketentuan perubahan</span>
                       </span>
                     )}
                   </span>
@@ -3600,13 +3665,16 @@ export function OfficialPasalView({
             {pageMode === "perubahan" && (riskCount > 0 || showAmendedBadge) ? (
               <span className={styles.articleDiffMeta}>
                 {riskCount > 0 && (
-                  <span className={styles.badgeM} title="Perlu Diwaspadai">
-                    W{riskCount}
+                  <span className={styles.riskCount} title="Perlu Diwaspadai">
+                    <span className={`${styles.dot} ${styles.dotRisk}`} aria-hidden="true" />
+                    {riskCount}
+                    <span className="sr-only"> catatan Perlu Diwaspadai</span>
                   </span>
                 )}
                 {showAmendedBadge && (
-                  <span className={styles.badgeM} title="Ketentuan Perubahan">
-                    M
+                  <span title="Ketentuan perubahan">
+                    <span className={`${styles.dot} ${styles.dotMod}`} aria-hidden="true" />
+                    <span className="sr-only">Ketentuan perubahan</span>
                   </span>
                 )}
               </span>
@@ -3722,14 +3790,18 @@ export function OfficialPasalView({
   const renderDiffTreeItems = (onCloseMobile?: () => void) =>
     filteredDiffUnits.map((unit) => {
       const isActive = activeDiffUnit?.id === unit.id;
-      const statusBadge =
-        unit.status === "added" ? "A" : unit.status === "deleted" ? "D" : "M";
-      const badgeClass =
+      const statusDot =
         unit.status === "added"
-          ? styles.badgeA
+          ? styles.dotAdd
           : unit.status === "deleted"
-            ? styles.badgeD
-            : styles.badgeM;
+            ? styles.dotDel
+            : styles.dotMod;
+      const statusLabel =
+        unit.status === "added"
+          ? "Pasal ditambah"
+          : unit.status === "deleted"
+            ? "Pasal dihapus"
+            : "Pasal diubah";
 
       return (
         <li key={unit.id}>
@@ -3744,23 +3816,17 @@ export function OfficialPasalView({
             <span className={styles.articleLabel}>{unit.label}</span>
             <span className={styles.articleDiffMeta}>
               {unit.riskFlags.length > 0 && (
-                <span className={styles.badgeM} title="Perlu Diwaspadai">
-                  W{unit.riskFlags.length}
+                <span className={styles.riskCount} title="Perlu Diwaspadai">
+                  <span className={`${styles.dot} ${styles.dotRisk}`} aria-hidden="true" />
+                  {unit.riskFlags.length}
+                  <span className="sr-only"> catatan Perlu Diwaspadai</span>
                 </span>
               )}
               {unit.addedLines > 0 && <span className={styles.statAdd}>+{unit.addedLines}</span>}
               {unit.removedLines > 0 && <span className={styles.statDel}>-{unit.removedLines}</span>}
-              <span
-                className={badgeClass}
-                title={
-                  unit.status === "added"
-                    ? "Pasal Ditambah"
-                    : unit.status === "deleted"
-                      ? "Pasal Dihapus"
-                      : "Pasal Diubah"
-                }
-              >
-                {statusBadge}
+              <span title={statusLabel}>
+                <span className={`${styles.dot} ${statusDot}`} aria-hidden="true" />
+                <span className="sr-only">{statusLabel}</span>
               </span>
             </span>
           </button>
@@ -3777,7 +3843,7 @@ export function OfficialPasalView({
     if (isWaitingForLinkedArticle) {
       return (
         <div className={styles.personaStatusBox} role="status">
-          <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <span>Memuat {pendingPasalLabel}...</span>
         </div>
       );
@@ -3853,7 +3919,7 @@ export function OfficialPasalView({
 
         {currentExplainKey && impactLoadingKeys[currentExplainKey] && !activeExplainData ? (
           <div className={styles.personaStatusBox} role="status">
-            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             <span>Menyiapkan ringkasan dampak {sidebarArticleLabel}...</span>
           </div>
         ) : activeExplainData ? (
@@ -3893,7 +3959,7 @@ export function OfficialPasalView({
                   onClick={() => void fetchExplain(activeExplainTarget, selectedPersona, true)}
                 >
                   {impactLoadingKeys[currentExplainKey] ? (
-                    <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   ) : (
                     <RotateCw size={12} aria-hidden="true" />
                   )}
@@ -3982,7 +4048,7 @@ export function OfficialPasalView({
         aria-label={`Ekspor ${sidebarArticleLabel}`}
       >
         <h3 className={styles.cardHeading}>EKSPOR {sidebarArticleLabel.toUpperCase()}</h3>
-        <div className={styles.exportActionsStack}>
+        <div className={styles.exportActionsStack} onClickCapture={downloadClickToast(showToast)}>
           <RdpuPdfButton
             targets={[sidebarPrimaryRef]}
             before={sidebarBeforeRef}
@@ -4035,7 +4101,7 @@ export function OfficialPasalView({
 
         {compareSearchLoading ? (
           <div className={styles.personaStatusBox} role="status">
-            <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+            <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             <span>Mencari peraturan di katalog resmi...</span>
           </div>
         ) : compareSearchError ? (
@@ -4081,7 +4147,7 @@ export function OfficialPasalView({
         <div className={styles.diffSelectorBar} role="status">
           <div className={styles.diffSelectorTop}>
             <div className="inline-flex items-center gap-2 text-sm">
-              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+              <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
               <span>Mencari peraturan pembanding &amp; mengekstrak perbandingan pasal resmi…</span>
             </div>
           </div>
@@ -4150,7 +4216,7 @@ export function OfficialPasalView({
                 <ArrowRight size={13} aria-hidden="true" />
                 <span className={styles.diffVersionChip}>{diffData.afterWork.shortCode}</span>
                 {diffState.status === "loading" && (
-                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                  <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 )}
               </div>
               <p className={styles.diffPairReason}>{diffData.pairingReason}</p>
@@ -4717,6 +4783,7 @@ export function OfficialPasalView({
 
   return (
     <div className={styles.shell}>
+      <ActionToast toast={toast} />
       {metadataPromise ? (
         <React.Suspense fallback={null}>
           <StreamedMetadataBridge
@@ -4796,7 +4863,22 @@ export function OfficialPasalView({
                   className={styles.actionBtn}
                   onClick={() => switchPageMode("baca")}
                 >
-                  <BookOpen size={14} aria-hidden="true" />
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 1.75h5.5L13 5.25v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1Z" />
+                    <path d="M9.5 1.75v3.5H13" />
+                    <path d="M5.5 8h5" />
+                    <path d="M5.5 10.75h3.75" />
+                  </svg>
                   <span>Baca Isi Regulasi</span>
                 </button>
               )}
@@ -4925,7 +5007,7 @@ export function OfficialPasalView({
             className={`${styles.tabBtn} ${activeTab === "isi" ? styles.tabBtnActive : ""}`}
             onClick={() => setActiveTab("isi")}
           >
-            Isi Peraturan ({totalArticlesCount} Pasal)
+            {documentResult.state === "ready" ? `Isi Peraturan (${totalArticlesCount} Pasal)` : "Isi Peraturan"}
           </button>
           <button
             type="button"
@@ -4997,7 +5079,9 @@ export function OfficialPasalView({
                 </div>
                 <p className={styles.treeSubtitle}>
                   {pageMode === "baca"
-                    ? `${shortCode} · ${totalArticlesCount} Pasal · ${pageCount} Hal.`
+                    ? documentResult.state === "ready"
+                      ? `${shortCode} · ${totalArticlesCount} Pasal · ${pageCount} Hal.`
+                      : shortCode
                     : isDiffViewActive && diffData?.state === "ready"
                       ? `${diffData.summary.modifiedCount} ubah · ${diffData.summary.addedCount} tambah · ${diffData.summary.deletedCount} hapus`
                       : `${riskArticleCount} pasal berisiko · ${totalRiskFindings} catatan`}
@@ -5036,25 +5120,25 @@ export function OfficialPasalView({
                   {isDiffViewActive ? (
                     <>
                       <span>
-                        <strong className={styles.badgeM}>M</strong> Diubah
+                        <span className={`${styles.dot} ${styles.dotMod}`} aria-hidden="true" /> Diubah
                       </span>
                       <span>
-                        <strong className={styles.badgeA}>A</strong> Ditambah
+                        <span className={`${styles.dot} ${styles.dotAdd}`} aria-hidden="true" /> Ditambah
                       </span>
                       <span>
-                        <strong className={styles.badgeD}>D</strong> Dihapus
+                        <span className={`${styles.dot} ${styles.dotDel}`} aria-hidden="true" /> Dihapus
                       </span>
                       <span>
-                        <strong className={styles.badgeM}>W</strong> Diwaspadai
+                        <span className={`${styles.dot} ${styles.dotRisk}`} aria-hidden="true" /> Perlu Diwaspadai
                       </span>
                     </>
                   ) : (
                     <>
                       <span>
-                        <strong className={styles.badgeM}>W</strong> Perlu Diwaspadai
+                        <span className={`${styles.dot} ${styles.dotRisk}`} aria-hidden="true" /> Perlu Diwaspadai
                       </span>
                       <span>
-                        <strong className={styles.badgeM}>M</strong> Ketentuan Perubahan
+                        <span className={`${styles.dot} ${styles.dotMod}`} aria-hidden="true" /> Ketentuan perubahan
                       </span>
                     </>
                   )}
@@ -5195,27 +5279,18 @@ export function OfficialPasalView({
                       {isDiffViewActive && diffData?.state === "ready" ? (
                         renderDiffUnifiedContent(diffData)
                       ) : documentResult.state === "failed" ? (
-                        <div className={styles.officialFailedBox} role="status">
-                          <h2 className={styles.officialFailedTitle}>
-                            {FAILED_REASON_COPY[documentResult.reason].heading}
-                          </h2>
-                          <p className={styles.officialFailedMsg}>
-                            {FAILED_REASON_COPY[documentResult.reason].message}
-                          </p>
-                          {officialSourceHref ? (
-                            <div className={styles.pdfInfoActions}>
-                              <a
-                                href={officialSourceHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={styles.actionBtnPrimary}
-                              >
-                                <ExternalLink size={14} aria-hidden="true" />
-                                <span>Buka naskah resmi</span>
-                              </a>
-                            </div>
+                        <DocumentStatusBox
+                          heading={FAILED_REASON_COPY[documentResult.reason].heading}
+                          message={FAILED_REASON_COPY[documentResult.reason].message}
+                          officialSourceHref={officialSourceHref}
+                        >
+                          {RECHECK_SECONDS[documentResult.reason] ? (
+                            <AutoRecheck
+                              key={`failed-recheck-${documentResult.reason}`}
+                              intervalSeconds={RECHECK_SECONDS[documentResult.reason]!}
+                            />
                           ) : null}
-                        </div>
+                        </DocumentStatusBox>
                       ) : (
                         <>
                           {pageMode === "perubahan" && diffData?.state !== "ready" && (
@@ -5260,8 +5335,8 @@ export function OfficialPasalView({
                                     <AlertCircle size={15} aria-hidden="true" />
                                     <span>
                                       {initialDoc.extraction.method === "ocr"
-                                        ? "Teks naskah ini dibaca otomatis menggunakan pengenalan karakter (OCR) dari PDF pindaian, sehingga ejaan atau tanda baca tertentu mungkin perlu dicocokkan."
-                                        : "Teks naskah ini diekstrak otomatis dari PDF resmi dengan beberapa catatan teknis pembacaan."}
+                                        ? "Teks naskah ini dibaca otomatis dari PDF hasil pindaian, sehingga ejaan atau tanda baca tertentu mungkin perlu dicocokkan."
+                                        : "Teks naskah ini diambil otomatis dari PDF resmi dengan beberapa catatan pembacaan."}
                                     </span>
                                   </div>
                                   {officialSourceHref ? (
@@ -5277,16 +5352,39 @@ export function OfficialPasalView({
                                   ) : null}
                                 </div>
                                 {initialDoc.extraction.issues.length > 0 ? (
-                                  <details className={styles.officialExtractionDetails}>
-                                    <summary className={styles.officialExtractionSummary}>
-                                      Lihat catatan teknis ekstraksi ({initialDoc.extraction.issues.length})
-                                    </summary>
-                                    <ul className={styles.officialExtractionIssues}>
-                                      {initialDoc.extraction.issues.map((issue, idx) => (
-                                        <li key={idx}>{issue}</li>
-                                      ))}
-                                    </ul>
-                                  </details>
+                                  <div className={styles.officialExtractionDetails}>
+                                    <button
+                                      type="button"
+                                      aria-expanded={extractionIssuesOpen}
+                                      aria-controls="official-extraction-issues"
+                                      className={styles.officialExtractionToggle}
+                                      onClick={() => setExtractionIssuesOpen((prev) => !prev)}
+                                    >
+                                      <ChevronDown
+                                        size={14}
+                                        aria-hidden="true"
+                                        className={`${styles.officialExtractionChevron} ${
+                                          extractionIssuesOpen
+                                            ? styles.officialExtractionChevronOpen
+                                            : ""
+                                        }`}
+                                      />
+                                      <span>
+                                        Catatan kelengkapan naskah (
+                                        {initialDoc.extraction.issues.length})
+                                      </span>
+                                    </button>
+                                    {extractionIssuesOpen ? (
+                                      <ul
+                                        id="official-extraction-issues"
+                                        className={styles.officialExtractionIssues}
+                                      >
+                                        {initialDoc.extraction.issues.map((issue, idx) => (
+                                          <li key={idx}>{issue}</li>
+                                        ))}
+                                      </ul>
+                                    ) : null}
+                                  </div>
                                 ) : null}
                               </div>
                             )}
@@ -5379,8 +5477,8 @@ export function OfficialPasalView({
                           <footer className={styles.paperFooter}>
                             <span>
                               {initialDoc?.extraction.method === "ocr"
-                                ? "Ekstraksi teks otomatis (OCR)"
-                                : "Ekstraksi teks PDF resmi"}
+                                ? "Teks dibaca otomatis dari PDF pindaian"
+                                : "Teks diambil dari PDF resmi"}
                             </span>
                             <span>{pageCount} halaman</span>
                           </footer>
@@ -5482,7 +5580,7 @@ export function OfficialPasalView({
               <p className={styles.summaryLead}>{title}</p>
               <p className={styles.personaBody}>
                 {documentResult.state === "ready"
-                  ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemindai deterministik mendeteksi ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${riskArticleCount} pasal yang termuat.`
+                  ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemeriksaan otomatis menemukan ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${riskArticleCount} pasal yang termuat.`
                   : "Metadata naskah resmi tersedia; buka tab Dokumen Resmi PDF untuk mengakses sumber asli."}
               </p>
             </div>
@@ -5517,7 +5615,7 @@ export function OfficialPasalView({
                           >
                             {impactLoadingKeys[key] ? (
                               <>
-                                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                                 <span>Memuat...</span>
                               </>
                             ) : (
@@ -5718,7 +5816,7 @@ export function OfficialPasalView({
                         <span className={styles.relationKind}>
                           {conn.relationType === "explicit"
                             ? "Rujukan eksplisit"
-                            : "Kemiripan topik (TF-IDF)"}
+                            : "Topiknya mirip"}
                         </span>
                         <strong className={styles.relationCode}>{conn.targetLabel}</strong>
                         <p>
@@ -5761,7 +5859,7 @@ export function OfficialPasalView({
               <div className={styles.summaryCard}>
                 <span className={styles.cardHeading}>DISKUSI PUBLIK PASAL</span>
                 <div className={styles.personaStatusBox} role="status">
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <span>Memuat {discussionPendingLabel} untuk membuka diskusi...</span>
                 </div>
               </div>
@@ -5909,9 +6007,9 @@ export function OfficialPasalView({
                     : ""}
                   .{" "}
                   {initialDoc
-                    ? `Diekstrak dari ${pageCount} halaman PDF menggunakan metode ${
-                        initialDoc.extraction.method === "ocr" ? "OCR" : "text-layer"
-                      } dengan cakupan teks ${Math.round(initialDoc.extraction.coverage * 1000) / 10}%.`
+                    ? `Teks dibaca dari ${pageCount} halaman PDF ${
+                        initialDoc.extraction.method === "ocr" ? "hasil pindaian" : "resmi"
+                      }; ${Math.round(initialDoc.extraction.coverage * 1000) / 10}% isi naskah berhasil terbaca.`
                     : "Buka tautan resmi untuk melihat berkas PDF sumber."}
                 </p>
 
@@ -5940,7 +6038,10 @@ export function OfficialPasalView({
                     <span>Uji Draf PDF Sendiri</span>
                   </Link>
                   {sidebarPrimaryRef && isValidExportRef ? (
-                    <div className="ws-embedded flex flex-wrap gap-2">
+                    <div
+                      className="ws-embedded flex flex-wrap gap-2"
+                      onClickCapture={downloadClickToast(showToast)}
+                    >
                       <RdpuPdfButton
                         targets={[sidebarPrimaryRef]}
                         before={sidebarBeforeRef}
@@ -6024,7 +6125,9 @@ export function OfficialPasalView({
                 <p className={styles.treeSubtitle}>
                   {isDiffViewActive && diffData?.state === "ready"
                     ? `${diffData.summary.modifiedCount} ubah · ${diffData.summary.addedCount} tambah · ${diffData.summary.deletedCount} hapus`
-                    : `${shortCode} · ${totalArticlesCount} Pasal`}
+                    : documentResult.state === "ready"
+                      ? `${shortCode} · ${totalArticlesCount} Pasal`
+                      : shortCode}
                 </p>
               </div>
               <button
@@ -6117,7 +6220,7 @@ export function OfficialPasalView({
             <div className={styles.mobileSheetBody}>
               {isWaitingForLinkedArticle ? (
                 <div className={styles.personaStatusBox} role="status">
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <span>Memuat {pendingPasalLabel}...</span>
                 </div>
               ) : isTargetArticleFailed || isTargetArticleUnloaded ? (
