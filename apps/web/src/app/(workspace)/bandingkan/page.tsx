@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { CompareWorkspace } from "@/components/workspace/compare-workspace";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
-import { getOptionalWorkspaceUser } from "../_data";
+import { requireWorkspaceUser } from "../_data";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +14,16 @@ export default async function ComparePage({
 }: {
   searchParams: Promise<{ simpan?: string | string[]; mode?: string | string[] }>;
 }) {
-  const [user, params] = await Promise.all([
-    getOptionalWorkspaceUser(),
-    searchParams,
-  ]);
+  const params = await searchParams;
+  const query = new URLSearchParams();
+  if (typeof params.simpan === "string" && params.simpan) {
+    query.set("simpan", params.simpan);
+  }
+  if (typeof params.mode === "string" && params.mode) {
+    query.set("mode", params.mode);
+  }
+  const callbackRoute = query.size ? `/bandingkan?${query}` : "/bandingkan";
+  const user = await requireWorkspaceUser(callbackRoute);
 
   const autoSaveOnMount = params.simpan === "1";
   const initialMode = params.mode === "tempel" ? "paste" : "pdf";
@@ -27,7 +33,7 @@ export default async function ComparePage({
       activeNav="compare"
       headerLabel="Bandingkan versi"
       user={user}
-      loginCallbackURL="/bandingkan"
+      loginCallbackURL={callbackRoute}
     >
       <CompareWorkspace
         user={user}

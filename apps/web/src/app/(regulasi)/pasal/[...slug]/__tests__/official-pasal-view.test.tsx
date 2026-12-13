@@ -323,4 +323,58 @@ describe("official-pasal-view UI upgrades on top of perf layer", () => {
     expect(viewSource).not.toContain('className="animate-spin"');
     expect(viewSource).not.toMatch(/TF-IDF|deterministik|\(OCR\)/);
   });
+
+  it("renders a single compact unpaired compare card without Tutup Pencarian or duplicate PDF banner", () => {
+    expect(viewSource).not.toContain("Tutup Pencarian");
+    expect(viewSource).toContain("Belum ada pasangan perubahan otomatis");
+    expect(viewSource).toContain("Cari peraturan pembanding di bawah, atau unggah draf PDF sendiri.");
+    expect(viewSource).toContain("<span>Unggah Draf PDF</span>");
+    expect(viewSource).toContain("renderCompareSearchPanel(true)");
+    expect(viewSource).toContain("isCompareSearchActive");
+    expect(viewSource).toContain('pageMode === "perubahan" && diffData?.state === "unavailable"');
+    expect(viewSource).not.toContain('pageMode === "perubahan" && diffData?.state !== "ready"');
+
+    // Single 14px card without nested bordered diffSearchBox
+    const diffSelectorBlock = cssSource.slice(
+      cssSource.indexOf(".diffSelectorBar {"),
+      cssSource.indexOf(".diffSelectorTop {"),
+    );
+    expect(diffSelectorBlock).toContain("border-radius: var(--radius-window);");
+    expect(diffSelectorBlock).toContain("background: var(--bg-card);");
+
+    const diffSearchBoxBlock = cssSource.slice(
+      cssSource.indexOf(".diffSearchBox {"),
+      cssSource.indexOf(".diffSearchInputWrap {"),
+    );
+    expect(diffSearchBoxBlock).not.toContain("border:");
+    expect(diffSearchBoxBlock).not.toContain("background:");
+
+    const diffSearchInputWrapBlock = cssSource.slice(
+      cssSource.indexOf(".diffSearchInputWrap {"),
+      cssSource.indexOf(".diffSearchInputWrap:focus-within {"),
+    );
+    expect(diffSearchInputWrapBlock).toContain("border-radius: 999px;");
+  });
+
+  it("gates /bandingkan behind requireWorkspaceUser and prompts login on unauthenticated PDF compare links", () => {
+    const comparePageSource = read("../../../../(workspace)/bandingkan/page.tsx");
+    expect(comparePageSource).toContain("requireWorkspaceUser");
+    expect(comparePageSource).not.toContain("getOptionalWorkspaceUser");
+    expect(comparePageSource).toContain('query.set("simpan", params.simpan)');
+    expect(comparePageSource).toContain('query.set("mode", params.mode)');
+
+    expect(viewSource).toContain('type LoginPromptReason = "save" | "notify" | "compare" | null;');
+    expect(viewSource).toContain("Masuk untuk mengunggah & membandingkan draf PDF");
+    expect(viewSource).toContain('router.push(`/masuk?callbackURL=${encodeURIComponent("/bandingkan")}`)');
+
+    const compareLinks = [...viewSource.matchAll(/<Link[\s\S]*?href="\/bandingkan"[\s\S]*?>/g)];
+    expect(compareLinks.length).toBe(5);
+    for (const [linkTag] of compareLinks) {
+      expect(linkTag).toContain("onClick={handleCompareDraftClick}");
+      expect(linkTag).toContain("prefetch={isLoggedIn ? undefined : false}");
+    }
+
+    expect(viewSource).not.toContain("Uji Draf PDF Sendiri");
+    expect(cssSource).toContain("margin-top: 16px;");
+  });
 });

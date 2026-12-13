@@ -15,6 +15,28 @@ import { GitFork, Link2 } from "lucide-react";
 import { useMemo } from "react";
 import type { OfficialArticleConnection } from "@/lib/official-analysis";
 
+const EDGE_LABEL_PROPS: Pick<
+  Edge,
+  "labelStyle" | "labelShowBg" | "labelBgStyle" | "labelBgPadding" | "labelBgBorderRadius"
+> = {
+  labelStyle: {
+    stroke: "none",
+    strokeWidth: 0,
+    fontWeight: 600,
+    fontSize: 11,
+    fill: "var(--ws-ink)",
+  },
+  labelShowBg: true,
+  labelBgStyle: {
+    stroke: "var(--ws-border)",
+    strokeWidth: 1,
+    fill: "var(--ws-surface)",
+    fillOpacity: 0.96,
+  },
+  labelBgPadding: [6, 3],
+  labelBgBorderRadius: 6,
+};
+
 export function CitationGraphPanel({
   activeNumber,
   connections,
@@ -79,7 +101,7 @@ export function CitationGraphPanel({
         source: "active",
         target: id,
         label: "Rujukan",
-        labelStyle: { fontSize: 10, fill: "var(--ws-ink)", fontWeight: 600 },
+        ...EDGE_LABEL_PROPS,
         markerEnd: { type: MarkerType.ArrowClosed, color: "#141414" },
         style: { stroke: "var(--ws-ink)", strokeWidth: 1.7 },
       });
@@ -113,7 +135,7 @@ export function CitationGraphPanel({
         source: id,
         target: "active",
         label: conn.score ? `${Math.round(conn.score * 100)}%` : "Serupa",
-        labelStyle: { fontSize: 10, fill: "var(--ws-ink-muted)", fontWeight: 600 },
+        ...EDGE_LABEL_PROPS,
         style: { stroke: "var(--ws-ink-muted)", strokeWidth: 1.5, strokeDasharray: "6 4" },
       });
     });
@@ -151,7 +173,7 @@ export function CitationGraphPanel({
         <>
           <div
             aria-label={`Graf rujukan untuk Pasal ${activeNumber}`}
-            className="h-[260px] w-full overflow-hidden rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)]"
+            className="h-[260px] w-full overflow-hidden rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] [&_svg_text]:[stroke:none] [&_svg_text]:[stroke-width:0] [&_.react-flow__background]:[stroke:none] [&_.react-flow__background]:[stroke-width:0] [&_.react-flow__controls-button_svg]:[stroke:none] [&_.react-flow__controls-button_svg]:[stroke-width:0]"
           >
             <ReactFlow
               nodes={nodes}

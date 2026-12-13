@@ -145,7 +145,48 @@ type PageMode = "baca" | "perubahan";
 type DiffViewMode = "unified" | "split" | "original";
 type PersonaKey = z.infer<typeof personaSchema>;
 type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
-type LoginPromptReason = "save" | "notify" | null;
+type LoginPromptReason = "save" | "notify" | "compare" | null;
+
+function getLoginPromptContent(
+  reason: Exclude<LoginPromptReason, null>,
+  title: string,
+): { icon: React.ReactNode; title: string; description: React.ReactNode } {
+  switch (reason) {
+    case "notify":
+      return {
+        icon: <Bell size={18} />,
+        title: "Masuk untuk mengaktifkan notifikasi",
+        description: (
+          <>
+            Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
+            notifikasi perubahan tentang <strong>“{title}”</strong>.
+          </>
+        ),
+      };
+    case "compare":
+      return {
+        icon: <ArrowLeftRight size={18} />,
+        title: "Masuk untuk mengunggah & membandingkan draf PDF",
+        description: (
+          <>
+            Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengunggah dan
+            membandingkan draf PDF di ruang kerja.
+          </>
+        ),
+      };
+    case "save":
+      return {
+        icon: <Bookmark size={18} />,
+        title: "Masuk untuk menyimpan peraturan",
+        description: (
+          <>
+            Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk menyimpan{" "}
+            <strong>“{title}”</strong> ke koleksi pribadimu.
+          </>
+        ),
+      };
+  }
+}
 type OfficialStatusCode = "diubah" | "dicabut" | "berlaku" | "uncertain";
 
 interface CompareSearchCandidate {
@@ -1994,8 +2035,6 @@ export function OfficialPasalView({
           }
           return payload.units[0]?.id ?? null;
         });
-      } else if (payload.state === "unpaired") {
-        setCompareSearchOpen(true);
       }
     };
 
@@ -2055,9 +2094,15 @@ export function OfficialPasalView({
     selectedCompareFrbr,
   ]);
 
+  const isCompareSearchActive =
+    compareSearchOpen ||
+    (pageMode === "perubahan" &&
+      diffState.status !== "loading" &&
+      diffState.data?.state === "unpaired");
+
   // Inline Pembanding Search backed by /api/discovery/search
   React.useEffect(() => {
-    if (!compareSearchOpen) return;
+    if (!isCompareSearchActive) return;
     const trimmed = compareSearchQuery.trim();
     if (trimmed.length < 2) {
       setCompareSearchResults([]);
@@ -2125,7 +2170,7 @@ export function OfficialPasalView({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [compareSearchOpen, compareSearchQuery, frbrPath]);
+  }, [compareSearchQuery, frbrPath, isCompareSearchActive]);
 
   const effectiveDiffViewMode: DiffViewMode =
     isNarrowViewport && diffViewMode === "split" ? "unified" : diffViewMode;
@@ -3459,7 +3504,22 @@ export function OfficialPasalView({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  const handleCompareDraftClick = React.useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (!isLoggedIn) {
+        event.preventDefault();
+        setLoginPrompt("compare");
+      }
+    },
+    [isLoggedIn],
+  );
+
   const handleConfirmLogin = () => {
+    if (loginPrompt === "compare") {
+      setLoginPrompt(null);
+      router.push(`/masuk?callbackURL=${encodeURIComponent("/bandingkan")}`);
+      return;
+    }
     const returnUrl = currentReturnUrl();
     if (loginPrompt === "save") {
       savePendingIntent({
@@ -3480,6 +3540,8 @@ export function OfficialPasalView({
     setLoginPrompt(null);
     router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
   };
+
+  const loginPromptContent = loginPrompt ? getLoginPromptContent(loginPrompt, title) : null;
 
   // Build Konteks 1 outline tree (grouping consecutive considering/observing as Pembukaan)
   const outlineTree = React.useMemo(() => {
@@ -4074,8 +4136,16 @@ export function OfficialPasalView({
       </section>
     ) : null;
 
-  const renderCompareSearchPanel = () =>
-    compareSearchOpen ? (
+  const renderCompareSearchPanel = (alwaysOpen = false) => {
+    if (!alwaysOpen && !compareSearchOpen) return null;
+    const trimmedQuery = compareSearchQuery.trim();
+    const showSearchFeedback =
+      compareSearchLoading ||
+      Boolean(compareSearchError) ||
+      trimmedQuery.length > 0 ||
+      compareSearchResults.length > 0;
+
+    return (
       <div className={styles.diffSearchBox} role="region" aria-label="Cari peraturan pembanding">
         <div className={styles.diffSearchInputWrap}>
           <Search size={14} aria-hidden="true" />
@@ -4083,7 +4153,7 @@ export function OfficialPasalView({
             type="search"
             value={compareSearchQuery}
             onChange={(e) => setCompareSearchQuery(e.target.value)}
-            placeholder="Cari judul atau nomor peraturan pembanding (mis. UU 11/2008)..."
+            placeholder="Cari judul atau nomor peraturan pembanding (mis. UU 11/2008)…"
             aria-label="Cari judul atau nomor peraturan pembanding"
             className={styles.diffSearchInput}
           />
@@ -4091,7 +4161,11 @@ export function OfficialPasalView({
             <button
               type="button"
               aria-label="Hapus kata kunci pembanding"
-              onClick={() => setCompareSearchQuery("")}
+              onClick={() => {
+                setCompareSearchQuery("");
+                setCompareSearchResults([]);
+                setCompareSearchError(null);
+              }}
               className={styles.treeSearchClear}
             >
               <X size={12} aria-hidden="true" />
@@ -4099,45 +4173,48 @@ export function OfficialPasalView({
           ) : null}
         </div>
 
-        {compareSearchLoading ? (
-          <div className={styles.personaStatusBox} role="status">
-            <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span>Mencari peraturan di katalog resmi...</span>
-          </div>
-        ) : compareSearchError ? (
-          <p className={styles.personaBody}>{compareSearchError}</p>
-        ) : compareSearchQuery.trim().length >= 2 && compareSearchResults.length === 0 ? (
-          <p className={styles.riskEmpty}>Tidak ditemukan peraturan pembanding yang cocok.</p>
-        ) : compareSearchResults.length > 0 ? (
-          <ul className={styles.diffSearchResults}>
-            {compareSearchResults.map((hit) => (
-              <li key={hit.id}>
-                <button
-                  type="button"
-                  className={styles.diffSearchResultBtn}
-                  onClick={() =>
-                    selectCompareCandidate(hit.id, {
-                      title: hit.title,
-                      year: hit.year,
-                    })
-                  }
-                >
-                  <span className={styles.diffSearchResultTitle}>{hit.title}</span>
-                  <span className={styles.diffSearchResultMeta}>
-                    {hit.kicker ? `${hit.kicker} · ` : ""}
-                    {hit.id}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={styles.riskEmpty}>
-            Ketik minimal 2 karakter (contoh: &ldquo;ITE&rdquo;, &ldquo;UU Nomor 1 Tahun 2024&rdquo;).
-          </p>
-        )}
+        {showSearchFeedback ? (
+          compareSearchLoading ? (
+            <div className={styles.personaStatusBox} role="status">
+              <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <span>Mencari peraturan di katalog resmi...</span>
+            </div>
+          ) : compareSearchError ? (
+            <p className={styles.personaBody}>{compareSearchError}</p>
+          ) : trimmedQuery.length >= 2 && compareSearchResults.length === 0 ? (
+            <p className={styles.riskEmpty}>Tidak ditemukan peraturan pembanding yang cocok.</p>
+          ) : compareSearchResults.length > 0 ? (
+            <ul className={styles.diffSearchResults}>
+              {compareSearchResults.map((hit) => (
+                <li key={hit.id}>
+                  <button
+                    type="button"
+                    className={styles.diffSearchResultBtn}
+                    onClick={() =>
+                      selectCompareCandidate(hit.id, {
+                        title: hit.title,
+                        year: hit.year,
+                      })
+                    }
+                  >
+                    <span className={styles.diffSearchResultTitle}>{hit.title}</span>
+                    <span className={styles.diffSearchResultMeta}>
+                      {hit.kicker ? `${hit.kicker} · ` : ""}
+                      {hit.id}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.riskEmpty}>
+              Ketik minimal 2 karakter (contoh: &ldquo;ITE&rdquo;, &ldquo;UU Nomor 1 Tahun 2024&rdquo;).
+            </p>
+          )
+        ) : null}
       </div>
-    ) : null;
+    );
+  };
 
   const renderVersionSelectorBar = () => {
     if (pageMode !== "perubahan") return null;
@@ -4185,7 +4262,12 @@ export function OfficialPasalView({
                 <Search size={12} aria-hidden="true" />
                 <span>Ganti Pembanding</span>
               </button>
-              <Link href="/bandingkan" className={styles.officialCompareLink}>
+              <Link
+                href="/bandingkan"
+                prefetch={isLoggedIn ? undefined : false}
+                className={styles.officialCompareLink}
+                onClick={handleCompareDraftClick}
+              >
                 <ArrowLeftRight size={12} aria-hidden="true" />
                 <span>Bandingkan PDF Sendiri</span>
               </Link>
@@ -4251,7 +4333,12 @@ export function OfficialPasalView({
                   <span>Reset</span>
                 </button>
               ) : null}
-              <Link href="/bandingkan" className={styles.officialCompareLink}>
+              <Link
+                href="/bandingkan"
+                prefetch={isLoggedIn ? undefined : false}
+                className={styles.officialCompareLink}
+                onClick={handleCompareDraftClick}
+              >
                 <span>Bandingkan PDF</span>
                 <ArrowRight size={12} aria-hidden="true" />
               </Link>
@@ -4314,24 +4401,23 @@ export function OfficialPasalView({
                 <GitCompare size={15} aria-hidden="true" />
                 <strong>Belum ada pasangan perubahan otomatis</strong>
               </div>
-              <p className={styles.diffPairReason}>{diffData.pairingReason}</p>
+              <p className={styles.diffPairReason}>
+                Cari peraturan pembanding di bawah, atau unggah draf PDF sendiri.
+              </p>
             </div>
             <div className={styles.diffSelectorActions}>
-              <button
-                type="button"
-                className={styles.actionBtn}
-                onClick={() => setCompareSearchOpen((o) => !o)}
+              <Link
+                href="/bandingkan"
+                prefetch={isLoggedIn ? undefined : false}
+                className={styles.officialCompareLink}
+                onClick={handleCompareDraftClick}
               >
-                <Search size={12} aria-hidden="true" />
-                <span>{compareSearchOpen ? "Tutup Pencarian" : "Pilih Pembanding Manual"}</span>
-              </button>
-              <Link href="/bandingkan" className={styles.officialCompareLink}>
                 <ArrowLeftRight size={12} aria-hidden="true" />
-                <span>Unggah Draf PDF Sendiri</span>
+                <span>Unggah Draf PDF</span>
               </Link>
             </div>
           </div>
-          {renderCompareSearchPanel()}
+          {renderCompareSearchPanel(true)}
         </div>
       );
     }
@@ -5293,7 +5379,7 @@ export function OfficialPasalView({
                         </DocumentStatusBox>
                       ) : (
                         <>
-                          {pageMode === "perubahan" && diffData?.state !== "ready" && (
+                          {pageMode === "perubahan" && diffData?.state === "unavailable" && (
                             <div className={styles.officialModeBanner}>
                               <div className={styles.officialModeBannerText}>
                                 <AlertTriangle size={15} aria-hidden="true" />
@@ -5302,7 +5388,12 @@ export function OfficialPasalView({
                                   Ingin membandingkan dua draf PDF secara langsung?
                                 </span>
                               </div>
-                              <Link href="/bandingkan" className={styles.officialCompareLink}>
+                              <Link
+                                href="/bandingkan"
+                                prefetch={isLoggedIn ? undefined : false}
+                                className={styles.officialCompareLink}
+                                onClick={handleCompareDraftClick}
+                              >
                                 <ArrowLeftRight size={13} aria-hidden="true" />
                                 <span>Bandingkan Draf PDF</span>
                                 <ArrowRight size={13} aria-hidden="true" />
@@ -5665,7 +5756,12 @@ export function OfficialPasalView({
                     <GitCompare size={14} aria-hidden="true" />
                     <span>Buka Mode Perubahan Otomatis</span>
                   </button>
-                  <Link href="/bandingkan" className={styles.actionBtn}>
+                  <Link
+                    href="/bandingkan"
+                    prefetch={isLoggedIn ? undefined : false}
+                    className={styles.actionBtn}
+                    onClick={handleCompareDraftClick}
+                  >
                     <ArrowLeftRight size={14} aria-hidden="true" />
                     <span>Unggah Draf PDF Sendiri</span>
                   </Link>
@@ -6033,13 +6129,9 @@ export function OfficialPasalView({
                       <span>Buka di Portal JDIH</span>
                     </a>
                   ) : null}
-                  <Link href="/bandingkan" className={styles.actionBtn}>
-                    <ArrowLeftRight size={14} aria-hidden="true" />
-                    <span>Uji Draf PDF Sendiri</span>
-                  </Link>
                   {sidebarPrimaryRef && isValidExportRef ? (
                     <div
-                      className="ws-embedded flex flex-wrap gap-2"
+                      className="ws-embedded flex flex-wrap items-center gap-2.5"
                       onClickCapture={downloadClickToast(showToast)}
                     >
                       <RdpuPdfButton
@@ -6264,7 +6356,7 @@ export function OfficialPasalView({
       )}
 
       {/* Login Gate Modal — Konteks 1 */}
-      {loginPrompt && (
+      {loginPromptContent && (
         <div
           className={styles.modalBackdrop}
           onClick={() => setLoginPrompt(null)}
@@ -6281,7 +6373,7 @@ export function OfficialPasalView({
           >
             <div className={styles.modalTop}>
               <span className={styles.modalIconWrap} aria-hidden="true">
-                {loginPrompt === "notify" ? <Bell size={18} /> : <Bookmark size={18} />}
+                {loginPromptContent.icon}
               </span>
               <button
                 type="button"
@@ -6294,23 +6386,11 @@ export function OfficialPasalView({
             </div>
 
             <h2 id="official-auth-dialog-title" className={styles.modalTitle}>
-              {loginPrompt === "notify"
-                ? "Masuk untuk mengaktifkan notifikasi"
-                : "Masuk untuk menyimpan peraturan"}
+              {loginPromptContent.title}
             </h2>
 
             <p id="official-auth-dialog-desc" className={styles.modalDesc}>
-              {loginPrompt === "notify" ? (
-                <>
-                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
-                  notifikasi perubahan tentang <strong>“{title}”</strong>.
-                </>
-              ) : (
-                <>
-                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk menyimpan{" "}
-                  <strong>“{title}”</strong> ke koleksi pribadimu.
-                </>
-              )}
+              {loginPromptContent.description}
             </p>
 
             <div className={styles.modalActions}>
