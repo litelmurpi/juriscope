@@ -1,5 +1,10 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getOfficialDocument } from "@/lib/official-document";
+import {
+  readCachedDiff,
+  rememberCachedDiff,
+  writeCachedDiff,
+} from "@/lib/official-document/cache";
 import {
   fitDiffPayloadWithinBudget,
   loadStageDocumentsInBatches,
@@ -25,6 +30,10 @@ import { getRegulation, regulationPath } from "@/lib/pasal-id";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
+
+const DIFF_READY_CACHE_HEADERS = {
+  "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+};
 
 type RegulationLookupResult = Awaited<ReturnType<typeof getRegulation>>;
 
@@ -288,6 +297,20 @@ export async function GET(request: Request) {
     );
   }
 
+  if (!beforePdf && !afterPdf) {
+    const cachedDiff = await readCachedDiff(beforeFrbr, afterFrbr);
+    if (cachedDiff && cachedDiff.chainStatus !== "incomplete") {
+      const mergedCached: OfficialDiffApiResponse = {
+        ...cachedDiff,
+        mode,
+        pairingReason: mode === "auto" ? pairingReason : cachedDiff.pairingReason,
+        ...(candidates.length > 0 ? { candidates } : {}),
+        ...(chainFrbrs.length > 0 ? { chainFrbrs } : {}),
+      };
+      return NextResponse.json(mergedCached, { headers: DIFF_READY_CACHE_HEADERS });
+    }
+  }
+
   const beforeCandidate = candidates.find((c) => c.frbr === beforeFrbr) ?? null;
   const afterCandidate = candidates.find((c) => c.frbr === afterFrbr) ?? null;
 
@@ -515,5 +538,21 @@ export async function GET(request: Request) {
     3_500_000,
   );
 
-  return NextResponse.json(payload);
+  if (!beforePdf && !afterPdf && payload.chainStatus !== "incomplete") {
+    rememberCachedDiff(beforeFrbr, afterFrbr, payload);
+    const persistDiff = () =>
+      writeCachedDiff(beforeFrbr, afterFrbr, payload).catch(() => false);
+    try {
+      after(persistDiff);
+    } catch {
+      void persistDiff();
+    }
+  }
+
+  return NextResponse.json(
+    payload,
+    !beforePdf && !afterPdf && payload.chainStatus !== "incomplete"
+      ? { headers: DIFF_READY_CACHE_HEADERS }
+      : undefined,
+  );
 }

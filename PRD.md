@@ -7,8 +7,8 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.14 (Kontrak Diff Multi-Tahap, Batas 3,5 MB & Konteks Versi Ekspor/AI) |
-| **Tanggal Pembaruan** | 12 Desember 2026 |
+| **Versi PRD** | v1.15 (Multi-Tier Cache Metadata & Diff Resmi pada Skema DB) |
+| **Tanggal Pembaruan** | 13 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(15 hari efektif)* |
 | **Tech Stack** | pnpm Monorepo + Next.js (App Router) + TypeScript + Tailwind CSS + Drizzle ORM + PostgreSQL (Neon) + Better Auth + Vercel |
 | **Tim** | 3 Orang |
@@ -187,6 +187,27 @@ erDiagram
         boolean pinned
         timestamp last_read_at
         timestamp extracted_at
+    }
+    OFFICIAL_METADATA_CACHE {
+        text frbr PK
+        jsonb work_json
+        text source_url
+        jsonb source_candidates
+        jsonb pairing_json
+        timestamp pairing_cached_at
+        timestamp fetched_at
+        timestamp expires_at
+    }
+    OFFICIAL_DIFF_CACHE {
+        text cache_key PK
+        text before_frbr
+        text after_frbr
+        text parser_version
+        text diff_version
+        bytea bytes_compressed
+        timestamp created_at
+        timestamp last_read_at
+        timestamp expires_at
     }
 
     USERS {

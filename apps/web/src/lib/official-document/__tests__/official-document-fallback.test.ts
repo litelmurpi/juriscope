@@ -24,6 +24,7 @@ vi.mock("../../pasal-id", async () => {
 
 vi.mock("../cache", () => ({
   readCachedDocument: readCachedDocumentMock,
+  rememberCachedDocument: vi.fn(),
   selectNodes: vi.fn(() => []),
   writeCachedDocument: writeCachedDocumentMock,
 }));

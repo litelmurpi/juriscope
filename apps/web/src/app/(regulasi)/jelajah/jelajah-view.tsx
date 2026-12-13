@@ -656,6 +656,7 @@ export function JelajahView({
                           href={
                             result.hasComparison !== false ? buildReadHref(result.href) : result.href
                           }
+                          prefetch={result.href.startsWith("/pasal/akn/") ? false : undefined}
                         >
                           {result.title}
                         </Link>
@@ -668,7 +669,11 @@ export function JelajahView({
                       <div className={styles.feedMeta}>
                         <StatusBadge status={status} />
                         <span>{metaInfo}</span>
-                        <Link href={result.href} className={styles.compareLink}>
+                        <Link
+                          href={result.href}
+                          className={styles.compareLink}
+                          prefetch={result.href.startsWith("/pasal/akn/") ? false : undefined}
+                        >
                           {result.hasComparison !== false ? "Lihat Perubahan" : "Buka Peraturan"}
                           <ArrowRight size={14} aria-hidden="true" />
                         </Link>
@@ -797,7 +802,10 @@ export function JelajahView({
                       </div>
 
                       <h3 className={styles.feedTitle}>
-                        <Link href={item.hasComparison ? buildReadHref(item.href) : item.href}>
+                        <Link
+                          href={item.hasComparison ? buildReadHref(item.href) : item.href}
+                          prefetch={item.href.startsWith("/pasal/akn/") ? false : undefined}
+                        >
                           {item.title}
                         </Link>
                       </h3>
@@ -810,7 +818,11 @@ export function JelajahView({
                           {item.issuer} · {item.dateLabel}
                         </span>
                         {item.hasComparison && (
-                          <Link href={item.href} className={styles.compareLink}>
+                          <Link
+                            href={item.href}
+                            className={styles.compareLink}
+                            prefetch={item.href.startsWith("/pasal/akn/") ? false : undefined}
+                          >
                             Lihat Perubahan
                             <ArrowRight size={14} aria-hidden="true" />
                           </Link>

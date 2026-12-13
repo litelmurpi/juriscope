@@ -52,3 +52,58 @@ export function shouldApplyDiffScrollspy(params: {
   if (params.isPointerInRightRail || params.now < params.sideRailInteractedUntil) return false;
   return true;
 }
+
+const ORDINAL_ORDER_HINTS: Record<string, number> = {
+  pertama: 1,
+  kesatu: 1,
+  kedua: 2,
+  ketiga: 3,
+  keempat: 4,
+  kelima: 5,
+  keenam: 6,
+};
+
+function extractYearFromFrbr(frbr: string): number | null {
+  const m = /^akn\/id\/act\/[a-z0-9_-]+\/(\d{4})\//i.exec(frbr.replace(/^\//, ""));
+  return m ? Number(m[1]) : null;
+}
+
+function extractAmendmentOrderHint(title: string): number {
+  const match = /\bperubahan(?:\s+(pertama|kesatu|kedua|ketiga|keempat|kelima|keenam))?\s+atas\b/i.exec(
+    title,
+  );
+  if (!match) return 0;
+  if (!match[1]) return 1;
+  return ORDINAL_ORDER_HINTS[match[1].toLowerCase()] ?? 1;
+}
+
+export function orderPairChronologically(
+  currentFrbr: string,
+  currentMeta: { title?: string | null; year?: number | null; number?: string | null },
+  compareFrbr: string,
+  compareMeta?: { title?: string | null; year?: number | null; amendmentOrder?: number } | null,
+): { beforeFrbr: string; afterFrbr: string } {
+  const yearA = currentMeta.year ?? extractYearFromFrbr(currentFrbr) ?? 0;
+  const yearB = compareMeta?.year ?? extractYearFromFrbr(compareFrbr) ?? 0;
+
+  if (yearB !== yearA && yearA > 0 && yearB > 0) {
+    return yearB < yearA
+      ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
+      : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
+  }
+
+  const orderA = currentMeta.title ? extractAmendmentOrderHint(currentMeta.title) : 0;
+  const orderB =
+    compareMeta?.amendmentOrder ??
+    (compareMeta?.title ? extractAmendmentOrderHint(compareMeta.title) : 0);
+
+  if (orderB !== orderA) {
+    return orderB < orderA
+      ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
+      : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
+  }
+
+  return compareFrbr < currentFrbr
+    ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
+    : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
+}

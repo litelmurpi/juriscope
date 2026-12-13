@@ -34,6 +34,70 @@ function cosine(a: Map<string, number>, b: Map<string, number>) {
   return normA && normB ? dot / Math.sqrt(normA * normB) : 0;
 }
 
+/** Precomputed TF-IDF index with L2-normalized vectors and inverted postings for O(1)-ish queries. */
+export interface TfIdfIndex {
+  vectors: Array<Map<string, number>>;
+  postings: Map<string, number[]>;
+}
+
+export function createTfIdfIndex(texts: string[]): TfIdfIndex {
+  const terms = texts.map(termFrequency);
+  const frequency = documentFrequency(terms);
+  const size = texts.length;
+  const postings = new Map<string, number[]>();
+  const vectors: Array<Map<string, number>> = terms.map((termMap, docIdx) => {
+    const raw = vector(termMap, frequency, size);
+    let normSq = 0;
+    for (const weight of raw.values()) normSq += weight ** 2;
+    const norm = Math.sqrt(normSq);
+    const normalized = new Map<string, number>();
+    if (norm > 0) {
+      for (const [word, weight] of raw) {
+        normalized.set(word, weight / norm);
+        const list = postings.get(word);
+        if (list) list.push(docIdx);
+        else postings.set(word, [docIdx]);
+      }
+    }
+    return normalized;
+  });
+
+  return { vectors, postings };
+}
+
+export function queryTfIdfSimilarity(
+  index: TfIdfIndex,
+  sourceIdx: number,
+  minScore = 0,
+  limit = 5,
+  excludeIndices?: ReadonlySet<number>,
+): Array<{ index: number; score: number }> {
+  const sourceVec = index.vectors[sourceIdx];
+  if (!sourceVec || sourceVec.size === 0 || limit <= 0) return [];
+
+  const dots = new Map<number, number>();
+  for (const [word, weightA] of sourceVec) {
+    const posting = index.postings.get(word);
+    if (!posting) continue;
+    for (const targetIdx of posting) {
+      if (targetIdx === sourceIdx || excludeIndices?.has(targetIdx)) continue;
+      const weightB = index.vectors[targetIdx]?.get(word) ?? 0;
+      if (weightB > 0) {
+        dots.set(targetIdx, (dots.get(targetIdx) ?? 0) + weightA * weightB);
+      }
+    }
+  }
+
+  const results: Array<{ index: number; score: number }> = [];
+  for (const [idx, score] of dots) {
+    if (score >= minScore) {
+      results.push({ index: idx, score });
+    }
+  }
+  results.sort((a, b) => b.score - a.score || a.index - b.index);
+  return results.slice(0, limit);
+}
+
 /** A reference corpus supplies IDF weights. Without it, use term frequency. */
 export function cosineSimilarity(textA: string, textB: string, corpus: string[] = []) {
   const frequency = documentFrequency(corpus.map(termFrequency));

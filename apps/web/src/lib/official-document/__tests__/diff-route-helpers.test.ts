@@ -50,13 +50,18 @@ function makeReadyDoc(frbr: string): OfficialDocumentResult {
 }
 
 describe("diff-route-helpers & RDPU PDF export", () => {
-  it("loads cold-cache multi-stage PDFs in batches of at most 2 and retries busy stages", async () => {
+  it("loads cold-cache multi-stage PDFs in batches of at most 3 and retries busy stages", async () => {
     let active = 0;
     let maxActive = 0;
     let baseAttempts = 0;
 
     const results = await loadStageDocumentsInBatches(
-      ["akn/id/act/uu/2008/11", "akn/id/act/uu/2016/19", "akn/id/act/uu/2024/1"],
+      [
+        "akn/id/act/uu/2008/11",
+        "akn/id/act/uu/2016/19",
+        "akn/id/act/uu/2020/1",
+        "akn/id/act/uu/2024/1",
+      ],
       {
         beforeFrbr: "akn/id/act/uu/2016/19",
         afterFrbr: "akn/id/act/uu/2024/1",
@@ -77,10 +82,11 @@ describe("diff-route-helpers & RDPU PDF export", () => {
       },
     );
 
-    expect(maxActive).toBeLessThanOrEqual(2);
+    expect(maxActive).toBeLessThanOrEqual(3);
     expect(baseAttempts).toBe(2);
     expect(results.get("akn/id/act/uu/2008/11")?.state).toBe("ready");
     expect(results.get("akn/id/act/uu/2016/19")?.state).toBe("ready");
+    expect(results.get("akn/id/act/uu/2020/1")?.state).toBe("ready");
     expect(results.get("akn/id/act/uu/2024/1")?.state).toBe("ready");
   });
 

@@ -1,18 +1,26 @@
 import { createWriteStream } from "node:fs";
 import { mkdtemp, open, readFile, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
+import { Agent } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { createOfficialParser, findQuotedArticleInstruction, markOfficialFurniture } from "@juriscope/legal-engine";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { resolveVerifiedOrdinals } from "./corrections";
-import { characterCount, readLayout, textLayerCoverage } from "./layout";
+import {
+  buildPageLayout,
+  characterCount,
+  extractPageRawData,
+  textLayerCoverage,
+} from "./layout";
 import { openOfficial, pdfLinks, SourceFailure, validateSource } from "./source";
 import type { OfficialDocument, OfficialDocumentResult, OfficialLine, OfficialNode } from "./types";
 
 export const parserVersion = "official-layout-4";
+const IN_MEMORY_PDF_LIMIT = 25 * 1024 * 1024;
+const PUBLIC_PDF_LIMIT = 60 * 1024 * 1024;
+const PAGE_EXTRACT_BATCH_SIZE = 8;
+const MULTI_PDF_DOWNLOAD_CONCURRENCY = 3;
 type Pdf = Awaited<ReturnType<typeof getDocumentProxy>>;
 type Page = Awaited<ReturnType<Pdf["getPage"]>>;
 type Role = OfficialDocument["sources"][number]["role"];
@@ -41,7 +49,8 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     sourceUrl = "https://peraturan.bpk.go.id/Download/278759/Peraturan%20Daerah%20%28PERDA%29%20Provinsi%20Lampung%20No%205%20Tahun%202021.pdf";
   }
   const directory = await mkdtemp(join(tmpdir(), "juriscope-official-"));
-  const filepath = join(directory, "source");
+  const keepAliveAgent = new Agent({ keepAlive: true, maxSockets: 4 });
+  let fileSequence = 0;
   let source = sourceUrl;
   const stage: { step: "download" | "parse" } = { step: "download" };
   try {
@@ -58,63 +67,136 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     let sourceCharacters = 0;
     let pagesRead = 0;
 
-    async function download(response: IncomingMessage, signal: AbortSignal) {
-      if (onDemand) {
-        let bytes = 0;
-        const exceeded = () => new SourceFailure("needs-ingestion", source, "Unduhan melebihi batas publik 60 MiB dan perlu ingestion.");
-        if (Number(response.headers["content-length"]) > 60 * 1024 ** 2) {
-          response.destroy();
-          throw exceeded();
-        }
-        const limit = new Transform({
-          transform(chunk: Buffer, _encoding, callback) {
-            bytes += chunk.length;
-            if (bytes > 60 * 1024 ** 2) callback(exceeded());
-            else callback(null, chunk);
-          },
-        });
-        await pipeline(response, limit, createWriteStream(filepath), { signal });
-      } else {
-        await pipeline(response, createWriteStream(filepath), { signal });
+    type DownloadedSource = {
+      pdf: boolean;
+      bytes: number;
+      buffer?: Buffer;
+      filepath?: string;
+    };
+
+    async function download(response: IncomingMessage, signal: AbortSignal): Promise<DownloadedSource> {
+      const exceeded = () => new SourceFailure("needs-ingestion", source, "Unduhan melebihi batas publik 60 MiB dan perlu ingestion.");
+      if (onDemand && Number(response.headers["content-length"]) > PUBLIC_PDF_LIMIT) {
+        response.destroy();
+        throw exceeded();
       }
-      const file = await open(filepath);
+
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      let diskPath: string | undefined;
+      let diskStream: ReturnType<typeof createWriteStream> | undefined;
+
+      const writeChunk = (stream: ReturnType<typeof createWriteStream>, chunk: Buffer) =>
+        new Promise<void>((resolve, reject) => {
+          stream.write(chunk, (err) => (err ? reject(err) : resolve()));
+        });
+
+      const onAbort = () => {
+        response.destroy(signal.reason instanceof Error ? signal.reason : new Error("AbortError"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+
       try {
-        const prefix = Buffer.alloc(1024);
-        await file.read(prefix);
-        return { pdf: hasPdfHeader(prefix), bytes: (await file.stat()).size };
-      } finally { await file.close(); }
+        for await (const rawChunk of response) {
+          signal.throwIfAborted();
+          const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+          bytes += chunk.length;
+          if (onDemand && bytes > PUBLIC_PDF_LIMIT) {
+            throw exceeded();
+          }
+
+          if (!diskStream && bytes <= IN_MEMORY_PDF_LIMIT) {
+            chunks.push(chunk);
+          } else {
+            if (!diskStream) {
+              diskPath = join(directory, `source-${++fileSequence}`);
+              diskStream = createWriteStream(diskPath);
+              for (const prev of chunks) {
+                await writeChunk(diskStream, prev);
+              }
+              chunks.length = 0;
+            }
+            await writeChunk(diskStream, chunk);
+          }
+        }
+        if (diskStream) {
+          await new Promise<void>((resolve, reject) => {
+            diskStream!.end((err?: Error | null) => (err ? reject(err) : resolve()));
+          });
+          const file = await open(diskPath!);
+          try {
+            const prefix = Buffer.alloc(1024);
+            await file.read(prefix);
+            return { pdf: hasPdfHeader(prefix), bytes, filepath: diskPath };
+          } finally {
+            await file.close();
+          }
+        }
+        const buffer = Buffer.concat(chunks, bytes);
+        return {
+          pdf: hasPdfHeader(buffer.subarray(0, 1024)),
+          bytes,
+          buffer,
+        };
+      } catch (err) {
+        diskStream?.destroy();
+        throw err;
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
     }
 
-    async function parse(url: URL, role: Role) {
+    async function parse(url: URL, role: Role, downloaded: DownloadedSource) {
       source = url.href;
       stage.step = "parse";
       onDemand?.throwIfAborted();
       const { getDocument, PDFDataRangeTransport } = await getResolvedPDFJS();
-      const file = await open(filepath);
+      let file: Awaited<ReturnType<typeof open>> | undefined;
       let rangeFailed: unknown;
-      class LocalRange extends PDFDataRangeTransport {
-        private active = true;
+      let task: ReturnType<typeof getDocument>;
 
-        requestDataRange(begin: number, end: number) {
-          const chunk = new Uint8Array(end - begin);
-          void file.read(chunk, 0, chunk.length, begin).then(({ bytesRead }) => {
-            if (!this.active) return;
-            if (bytesRead !== chunk.length) throw new Error("Berkas PDF lokal tidak lengkap.");
-            this.onDataRange(begin, chunk);
-          }).catch((error: unknown) => {
-            if (!this.active) return;
-            rangeFailed = error;
-            void close().catch(() => undefined);
-          });
+      if (downloaded.buffer) {
+        task = getDocument({
+          data: new Uint8Array(downloaded.buffer),
+          disableAutoFetch: true,
+          disableStream: true,
+          disableFontFace: true,
+          isEvalSupported: false,
+          verbosity: 0,
+          ...(ocr ? { canvasFactory: ocr.canvasFactory } : {}),
+        });
+      } else {
+        file = await open(downloaded.filepath!);
+        const openedFile = file;
+        class LocalRange extends PDFDataRangeTransport {
+          private active = true;
+
+          requestDataRange(begin: number, end: number) {
+            const chunk = new Uint8Array(end - begin);
+            void openedFile.read(chunk, 0, chunk.length, begin).then(({ bytesRead }) => {
+              if (!this.active) return;
+              if (bytesRead !== chunk.length) throw new Error("Berkas PDF lokal tidak lengkap.");
+              this.onDataRange(begin, chunk);
+            }).catch((error: unknown) => {
+              if (!this.active) return;
+              rangeFailed = error;
+              void close().catch(() => undefined);
+            });
+          }
+
+          abort() { this.active = false; }
         }
-
-        abort() { this.active = false; }
+        task = getDocument({
+          range: new LocalRange((await openedFile.stat()).size, null),
+          disableAutoFetch: true,
+          disableStream: true,
+          disableFontFace: true,
+          isEvalSupported: false,
+          verbosity: 0,
+          ...(ocr ? { canvasFactory: ocr.canvasFactory } : {}),
+        });
       }
-      const task = getDocument({
-        range: new LocalRange((await file.stat()).size, null),
-        disableAutoFetch: true, disableStream: true, disableFontFace: true, isEvalSupported: false,
-        ...(ocr ? { canvasFactory: ocr.canvasFactory } : {}),
-      });
+
       let closing: Promise<void> | undefined;
       const close = () => closing ??= task.destroy();
       const cancel = () => { void close().catch(() => undefined); };
@@ -130,37 +212,68 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
         if (onDemand && pageCount + pdf.numPages > 2500) {
           throw new SourceFailure("needs-ingestion", source, "Dokumen melebihi batas publik 2.500 halaman dan perlu ingestion.");
         }
-        for (let index = 1; index <= pdf.numPages; index++) {
-          onDemand?.throwIfAborted();
-          const page = await pdf.getPage(index);
-          const number = pageCount + index;
-          try {
-            const result = await readLayout(page, number, attachment);
-            if (result.rotated) rotated.push(number);
-            attachment = result.inAttachment;
-            tableLayoutEstimated ||= result.uncertainTable;
-            sourceCharacters += result.sourceCharacters;
-            let lines = result.lines;
-            let pageEdges = result.edges;
-            if (result.sourceCharacters) pagesWithText++;
-            else {
-              const operators = await page.getOperatorList();
-              if (operators.fnArray.length) noText.push(number);
-              else empty.push(number);
-              if (ocr && operators.fnArray.length) {
-                const recognized = await ocr.recognize(page, number, attachment);
-                lines = recognized.lines;
-                pageEdges = recognized.edges;
-                ocrConfidence.push(recognized.confidence);
-                if (recognized.confidence < 80) lowConfidence.push(`${number} (${recognized.confidence.toFixed(1)}%)`);
-                if (!lines.length) empty.push(number);
+
+        for (let batchStart = 1; batchStart <= pdf.numPages; batchStart += PAGE_EXTRACT_BATCH_SIZE) {
+          const batchIndices: number[] = [];
+          const batchEnd = Math.min(batchStart + PAGE_EXTRACT_BATCH_SIZE - 1, pdf.numPages);
+          for (let index = batchStart; index <= batchEnd; index++) {
+            batchIndices.push(index);
+          }
+
+          const rawBatch = await Promise.all(
+            batchIndices.map(async (index) => {
+              onDemand?.throwIfAborted();
+              const page = await pdf.getPage(index);
+              try {
+                const raw = await extractPageRawData(page);
+                const keepForOcr = raw.sourceCharacters === 0 && raw.hasOperators && Boolean(ocr);
+                if (!keepForOcr) {
+                  page.cleanup();
+                  return { index, raw, page: null as Page | null };
+                }
+                return { index, raw, page };
+              } catch (err) {
+                page.cleanup();
+                throw err;
               }
+            }),
+          );
+
+          try {
+            for (const entry of rawBatch) {
+              const number = pageCount + entry.index;
+              const result = buildPageLayout(entry.raw, number, attachment);
+              if (result.rotated) rotated.push(number);
+              attachment = result.inAttachment;
+              tableLayoutEstimated ||= result.uncertainTable;
+              sourceCharacters += result.sourceCharacters;
+              let lines = result.lines;
+              let pageEdges = result.edges;
+              if (result.sourceCharacters) {
+                pagesWithText++;
+              } else {
+                if (result.hasOperators) noText.push(number);
+                else empty.push(number);
+                if (ocr && result.hasOperators && entry.page) {
+                  const recognized = await ocr.recognize(entry.page, number, attachment);
+                  lines = recognized.lines;
+                  pageEdges = recognized.edges;
+                  ocrConfidence.push(recognized.confidence);
+                  if (recognized.confidence < 80) lowConfidence.push(`${number} (${recognized.confidence.toFixed(1)}%)`);
+                  if (!lines.length) empty.push(number);
+                }
+              }
+              sourceLines.push(...lines);
+              pageEdges.forEach((edge, line) => edges.set(line, edge));
+              pagesRead++;
             }
-            sourceLines.push(...lines);
-            pageEdges.forEach((edge, line) => edges.set(line, edge));
-            pagesRead++;
-          } finally { page.cleanup(); }
+          } finally {
+            for (const entry of rawBatch) {
+              if (entry.page) entry.page.cleanup();
+            }
+          }
         }
+
         scanned.push(...noText);
         markOfficialFurniture(sourceLines, edges);
         const verifiedOrdinals = resolveVerifiedOrdinals(frbr, url.href, sourceLines);
@@ -173,33 +286,55 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       } finally {
         onDemand?.removeEventListener("abort", cancel);
         try { await close(); }
-        finally { await file.close(); }
+        finally { if (file) await file.close(); }
       }
     }
 
     const sourceSignal = onDemand ?? AbortSignal.timeout(60_000);
-    const initial = await openOfficial(validateSource(sourceUrl), sourceSignal);
+    const initial = await openOfficial(validateSource(sourceUrl), sourceSignal, keepAliveAgent);
     source = initial.url.href;
     const first = await download(initial.response, sourceSignal);
-    if (first.pdf) await parse(initial.url, "combined");
+    if (first.pdf) await parse(initial.url, "combined", first);
     else {
       if (/\.pdf$/i.test(initial.url.pathname) || !/html/i.test(initial.response.headers["content-type"] ?? "")) {
         throw new SourceFailure("not-pdf", source, "Respons sumber tidak berisi PDF.");
       }
       if (first.bytes > 8_000_000) throw new SourceFailure("not-pdf", source, "Halaman katalog terlalu besar untuk diperiksa.");
-      const candidates = pdfLinks(await readFile(filepath, "utf8"), initial.url, frbr);
+      const html = first.buffer
+        ? first.buffer.toString("utf8")
+        : await readFile(first.filepath!, "utf8");
+      const candidates = pdfLinks(html, initial.url, frbr);
       if (!candidates.length) throw new SourceFailure("not-pdf", source, "Tidak ada tautan PDF resmi di halaman katalog.");
       if (onDemand && candidates.length > 8) {
         throw new SourceFailure("needs-ingestion", source, "Katalog memiliki lebih dari 8 PDF dan perlu ingestion.");
       }
-      for (const candidate of candidates) {
-        stage.step = "download";
-        source = candidate.url.href;
-        const signal = onDemand ?? AbortSignal.timeout(90_000);
-        const part = await openOfficial(candidate.url, signal);
-        source = part.url.href;
-        if (!(await download(part.response, signal)).pdf) throw new SourceFailure("not-pdf", source, "Tautan berkas tidak mengembalikan PDF.");
-        await parse(part.url, candidate.role);
+
+      const downloadedParts: Array<{ url: URL; role: Role; downloaded: DownloadedSource }> = new Array(candidates.length);
+      for (let i = 0; i < candidates.length; i += MULTI_PDF_DOWNLOAD_CONCURRENCY) {
+        const batch = candidates.slice(i, i + MULTI_PDF_DOWNLOAD_CONCURRENCY);
+        await Promise.all(
+          batch.map(async (candidate, offset) => {
+            stage.step = "download";
+            const candidateHref = candidate.url.href;
+            source = candidateHref;
+            const signal = onDemand ?? AbortSignal.timeout(90_000);
+            const part = await openOfficial(candidate.url, signal, keepAliveAgent);
+            source = part.url.href;
+            const downloaded = await download(part.response, signal);
+            if (!downloaded.pdf) {
+              throw new SourceFailure("not-pdf", part.url.href, "Tautan berkas tidak mengembalikan PDF.");
+            }
+            downloadedParts[i + offset] = {
+              url: part.url,
+              role: candidate.role,
+              downloaded,
+            };
+          }),
+        );
+      }
+
+      for (const part of downloadedParts) {
+        await parse(part.url, part.role, part.downloaded);
       }
     }
 
@@ -260,7 +395,10 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     const timeout = onDemand?.aborted || error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
     return { state: "failed", reason: timeout ? (lampungMirror && stage.step === "download" ? "source-unreachable" : "timeout") : stage.step === "parse" ? "parse-error" : "source-unreachable",
       sourceUrl: source, detail: error instanceof Error ? error.message : undefined };
-  } finally { await rm(directory, { force: true, recursive: true }); }
+  } finally {
+    keepAliveAgent.destroy();
+    await rm(directory, { force: true, recursive: true });
+  }
 }
 
 function makeOutline(nodes: OfficialNode[], depth = 0): Extract<OfficialDocumentResult, { state: "ready" }>["outline"] {

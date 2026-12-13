@@ -1,7 +1,7 @@
 import type { OfficialDiffApiResponse, OfficialDiffUnitPayload } from "./diff-types";
 import type { OfficialDocumentResult } from "./types";
 
-const MAX_CONCURRENT_STAGE_BATCH = 2;
+const MAX_CONCURRENT_STAGE_BATCH = 3;
 const BUSY_RETRY_DELAYS_MS = [350, 900];
 
 export type StageDocumentLoader = (

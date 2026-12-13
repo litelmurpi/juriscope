@@ -38,7 +38,21 @@ import {
 } from "lucide-react";
 import type { z } from "zod";
 import { FactCardPngButton, RdpuPdfButton } from "@/components/export/download-buttons";
-import { ArticleDiscussionPanel } from "@/components/regulasi/article-discussion-panel";
+const ArticleDiscussionPanel = dynamic(
+  () =>
+    import("@/components/regulasi/article-discussion-panel").then(
+      (mod) => mod.ArticleDiscussionPanel,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className={styles.personaStatusBox} role="status">
+        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+        <span>Memuat panel diskusi publik...</span>
+      </div>
+    ),
+  },
+);
 const CitationGraphPanel = dynamic(
   () =>
     import("@/components/regulasi/citation-graph-panel").then(
@@ -76,6 +90,7 @@ import {
 } from "@/components/workspace/pending-intent";
 import { useSession } from "@/lib/auth-client";
 import {
+  createOfficialConnectionsIndex,
   getOfficialArticleConnections,
   getOfficialArticleRisks,
   type OfficialArticleRisk,
@@ -101,6 +116,7 @@ import type {
 } from "@/lib/workspace/contract";
 import {
   buildDiffExplainRequestBody,
+  orderPairChronologically,
   shouldApplyDiffScrollspy,
 } from "./official-diff-helpers";
 import styles from "./pasal.module.css";
@@ -135,63 +151,38 @@ interface CompareSearchCandidate {
   status?: string;
 }
 
-const ORDINAL_ORDER_HINTS: Record<string, number> = {
-  pertama: 1,
-  kesatu: 1,
-  kedua: 2,
-  ketiga: 3,
-  keempat: 4,
-  kelima: 5,
-  keenam: 6,
-};
+export interface InitialDiffHydration {
+  requestKey: string;
+  data: OfficialDiffApiResponse;
+}
+
+interface ActiveArticleStore {
+  get: () => string | null;
+  set: (next: string | null) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createActiveArticleStore(initial: string | null): ActiveArticleStore {
+  let current = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => current,
+    set: (next) => {
+      if (current === next) return;
+      current = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 function normalizeArticleNumKey(raw: string): string {
   return raw.replace(/^Pasal\s+/i, "").replace(/\s+/g, "").toUpperCase();
-}
-
-function extractYearFromFrbr(frbr: string): number | null {
-  const m = /^akn\/id\/act\/[a-z0-9_-]+\/(\d{4})\//i.exec(frbr.replace(/^\//, ""));
-  return m ? Number(m[1]) : null;
-}
-
-function extractAmendmentOrderHint(title: string): number {
-  const match = /\bperubahan(?:\s+(pertama|kesatu|kedua|ketiga|keempat|kelima|keenam))?\s+atas\b/i.exec(
-    title,
-  );
-  if (!match) return 0;
-  if (!match[1]) return 1;
-  return ORDINAL_ORDER_HINTS[match[1].toLowerCase()] ?? 1;
-}
-
-function orderPairChronologically(
-  currentFrbr: string,
-  currentMeta: { title?: string | null; year?: number | null; number?: string | null },
-  compareFrbr: string,
-  compareMeta?: { title?: string | null; year?: number | null; amendmentOrder?: number } | null,
-): { beforeFrbr: string; afterFrbr: string } {
-  const yearA = currentMeta.year ?? extractYearFromFrbr(currentFrbr) ?? 0;
-  const yearB = compareMeta?.year ?? extractYearFromFrbr(compareFrbr) ?? 0;
-
-  if (yearB !== yearA && yearA > 0 && yearB > 0) {
-    return yearB < yearA
-      ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
-      : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
-  }
-
-  const orderA = currentMeta.title ? extractAmendmentOrderHint(currentMeta.title) : 0;
-  const orderB =
-    compareMeta?.amendmentOrder ??
-    (compareMeta?.title ? extractAmendmentOrderHint(compareMeta.title) : 0);
-
-  if (orderB !== orderA) {
-    return orderB < orderA
-      ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
-      : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
-  }
-
-  return compareFrbr < currentFrbr
-    ? { beforeFrbr: compareFrbr, afterFrbr: currentFrbr }
-    : { beforeFrbr: currentFrbr, afterFrbr: compareFrbr };
 }
 
 function resolveInitialTab(initialTab?: string): TopTab {
@@ -481,30 +472,11 @@ function getExplainStatusLabel(mode: ExplainResponse["mode"]): string {
   return "Penjelasan AI berbasis naskah resmi";
 }
 
-function OfficialPaperNode({
-  node,
-  depth = 0,
-  pageMode,
-  activeArticleId,
-  risksByNodeId,
-  amendmentArticleIds,
-  articleAnchorByNumber,
-  startingChatNodeId,
-  penutupOpen,
-  showOriginalMarkers,
-  onTogglePenutup,
-  onJumpToAnchor,
-  onCopyLink,
-  onCopyText,
-  onAskJuris,
-  onLoadStub,
-  loadingNodeIds,
-  failedNodeIds,
-}: {
+interface OfficialPaperNodeProps {
   node: OfficialNode;
   depth?: number;
   pageMode: PageMode;
-  activeArticleId: string | null;
+  activeArticleStore: ActiveArticleStore;
   risksByNodeId: Map<string, OfficialArticleRisk[]>;
   amendmentArticleIds: Set<string>;
   articleAnchorByNumber: Map<string, string>;
@@ -519,9 +491,212 @@ function OfficialPaperNode({
   onLoadStub: (id: string) => void;
   loadingNodeIds: Set<string>;
   failedNodeIds: Set<string>;
-}) {
+}
+
+const OfficialPaperArticle = React.memo(function OfficialPaperArticle({
+  node,
+  depth = 0,
+  pageMode,
+  activeArticleStore,
+  risksByNodeId,
+  amendmentArticleIds,
+  articleAnchorByNumber,
+  startingChatNodeId,
+  penutupOpen,
+  showOriginalMarkers,
+  onTogglePenutup,
+  onJumpToAnchor,
+  onCopyLink,
+  onCopyText,
+  onAskJuris,
+  onLoadStub,
+  loadingNodeIds,
+  failedNodeIds,
+}: OfficialPaperNodeProps) {
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [copiedText, setCopiedText] = React.useState(false);
+  const isActive = React.useSyncExternalStore(
+    activeArticleStore.subscribe,
+    () => activeArticleStore.get() === node.id,
+    () => false,
+  );
+  const articleNumber = extractArticleNumber(node.label, node.id);
+  const plainText = nodePlainText(node, true);
+  const bodyLines =
+    node.lines.length > 0 && node.label && node.lines[0].text.trim() === node.label.trim()
+      ? node.lines.slice(1)
+      : node.lines;
+  const ayatGroups = groupArticleLines(bodyLines, showOriginalMarkers);
+  const risks = risksByNodeId.get(node.id) ?? [];
+  const isAmendment = amendmentArticleIds.has(node.id);
+  const isFlagged = pageMode === "perubahan" && (risks.length > 0 || isAmendment);
+  const isStartingChat = startingChatNodeId === node.id;
+  const articleHeading = node.label ?? `Pasal ${articleNumber}`;
+  let lastArticlePage = node.pageStart;
+
+  return (
+    <article
+      id={node.id}
+      data-article-id={node.id}
+      data-article-number={articleNumber}
+      className={`${styles.officialArticle} ${styles.officialAnchorTarget} ${
+        isFlagged ? styles.officialArticleFlagged : ""
+      } ${isActive ? styles.officialArticleFocused : ""}`}
+    >
+      <header className={styles.officialArticleHeader}>
+        <h4 className={styles.officialArticleTitle}>{articleHeading}</h4>
+        <div className={styles.officialArticleMeta}>
+          <span className={styles.officialArticlePageTag}>Hlm. {node.pageStart}</span>
+          {risks.length > 0 ? (
+            <span className={styles.officialWarnPill}>
+              <AlertTriangle size={11} aria-hidden="true" />
+              <span>{risks.length} Perlu Diwaspadai</span>
+            </span>
+          ) : null}
+          {isAmendment && pageMode === "perubahan" ? (
+            <span className={styles.officialWarnPill}>
+              <Pencil size={11} aria-hidden="true" />
+              <span>Ketentuan Perubahan</span>
+            </span>
+          ) : null}
+        </div>
+
+        <div className={styles.officialArticleActions} role="group" aria-label={`Aksi ${articleHeading}`}>
+          <button
+            type="button"
+            className={styles.officialArticleActionBtn}
+            aria-label={`Salin tautan ${articleHeading}`}
+            onClick={async () => {
+              const ok = await onCopyLink(node.id);
+              if (ok) {
+                setCopiedLink(true);
+                window.setTimeout(() => setCopiedLink(false), 1800);
+              }
+            }}
+          >
+            {copiedLink ? (
+              <Check size={12} aria-hidden="true" />
+            ) : (
+              <Link2 size={12} aria-hidden="true" />
+            )}
+            <span>{copiedLink ? "Tersalin" : "Salin tautan"}</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.officialArticleActionBtn}
+            aria-label={`Salin teks ${articleHeading}`}
+            onClick={async () => {
+              const payload = `${articleHeading}\n${plainText}`.trim();
+              const ok = await onCopyText(payload);
+              if (ok) {
+                setCopiedText(true);
+                window.setTimeout(() => setCopiedText(false), 1800);
+              }
+            }}
+          >
+            {copiedText ? (
+              <Check size={12} aria-hidden="true" />
+            ) : (
+              <Copy size={12} aria-hidden="true" />
+            )}
+            <span>{copiedText ? "Tersalin" : "Salin teks"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isStartingChat}
+            className={styles.officialArticleJurisBtn}
+            onClick={() => onAskJuris(articleNumber, node.id, plainText)}
+          >
+            {isStartingChat ? (
+              <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <MessageSquare size={12} aria-hidden="true" />
+            )}
+            <span>{isStartingChat ? "Membuka..." : "Tanya Juris"}</span>
+          </button>
+        </div>
+      </header>
+
+      {ayatGroups.length > 0 ? (
+        <div className={styles.officialArticleBody}>
+          {ayatGroups.map((group, gIdx) => (
+            <React.Fragment key={gIdx}>
+              {gIdx > 0 && group.isAyatStart ? (
+                <hr aria-hidden="true" className={styles.officialAyatDivider} />
+              ) : null}
+              <div className={styles.officialAyatGroup}>
+                {group.lines.map((line, lIdx) => {
+                  const showPageBreak = !line.furniture && line.page > lastArticlePage;
+                  if (!line.furniture && line.page > lastArticlePage) {
+                    lastArticlePage = line.page;
+                  }
+                  return (
+                    <React.Fragment key={lIdx}>
+                      {showPageBreak ? <PaperPageBreak page={line.page} /> : null}
+                      <PaperLineRow
+                        line={line}
+                        ownNumber={articleNumber}
+                        articleAnchorByNumber={articleAnchorByNumber}
+                        onJumpToAnchor={onJumpToAnchor}
+                      />
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
+      ) : null}
+
+      {node.children.map((child) => (
+        <OfficialPaperNode
+          key={child.id}
+          node={child}
+          depth={depth + 1}
+          pageMode={pageMode}
+          activeArticleStore={activeArticleStore}
+          risksByNodeId={risksByNodeId}
+          amendmentArticleIds={amendmentArticleIds}
+          articleAnchorByNumber={articleAnchorByNumber}
+          startingChatNodeId={startingChatNodeId}
+          penutupOpen={penutupOpen}
+          showOriginalMarkers={showOriginalMarkers}
+          onTogglePenutup={onTogglePenutup}
+          onJumpToAnchor={onJumpToAnchor}
+          onCopyLink={onCopyLink}
+          onCopyText={onCopyText}
+          onAskJuris={onAskJuris}
+          onLoadStub={onLoadStub}
+          loadingNodeIds={loadingNodeIds}
+          failedNodeIds={failedNodeIds}
+        />
+      ))}
+    </article>
+  );
+});
+
+const OfficialPaperNode = React.memo(function OfficialPaperNode({
+  node,
+  depth = 0,
+  pageMode,
+  activeArticleStore,
+  risksByNodeId,
+  amendmentArticleIds,
+  articleAnchorByNumber,
+  startingChatNodeId,
+  penutupOpen,
+  showOriginalMarkers,
+  onTogglePenutup,
+  onJumpToAnchor,
+  onCopyLink,
+  onCopyText,
+  onAskJuris,
+  onLoadStub,
+  loadingNodeIds,
+  failedNodeIds,
+}: OfficialPaperNodeProps) {
   const isStub = isStubRootNode(node);
   const isLoading = loadingNodeIds.has(node.id);
   const isFailed = failedNodeIds.has(node.id);
@@ -533,7 +708,7 @@ function OfficialPaperNode({
         node={child}
         depth={depth + 1}
         pageMode={pageMode}
-        activeArticleId={activeArticleId}
+        activeArticleStore={activeArticleStore}
         risksByNodeId={risksByNodeId}
         amendmentArticleIds={amendmentArticleIds}
         articleAnchorByNumber={articleAnchorByNumber}
@@ -733,139 +908,27 @@ function OfficialPaperNode({
   }
 
   if (node.kind === "article") {
-    const articleNumber = extractArticleNumber(node.label, node.id);
-    const plainText = nodePlainText(node, true);
-    const bodyLines =
-      node.lines.length > 0 && node.label && node.lines[0].text.trim() === node.label.trim()
-        ? node.lines.slice(1)
-        : node.lines;
-    const ayatGroups = groupArticleLines(bodyLines, showOriginalMarkers);
-    const risks = risksByNodeId.get(node.id) ?? [];
-    const isAmendment = amendmentArticleIds.has(node.id);
-    const isActive = activeArticleId === node.id;
-    const isFlagged = pageMode === "perubahan" && (risks.length > 0 || isAmendment);
-    const isStartingChat = startingChatNodeId === node.id;
-    const articleHeading = node.label ?? `Pasal ${articleNumber}`;
-    let lastArticlePage = node.pageStart;
-
     return (
-      <article
-        id={node.id}
-        data-article-id={node.id}
-        data-article-number={articleNumber}
-        className={`${styles.officialArticle} ${styles.officialAnchorTarget} ${
-          isFlagged ? styles.officialArticleFlagged : ""
-        } ${isActive ? styles.officialArticleFocused : ""}`}
-      >
-        <header className={styles.officialArticleHeader}>
-          <h4 className={styles.officialArticleTitle}>{articleHeading}</h4>
-          <div className={styles.officialArticleMeta}>
-            <span className={styles.officialArticlePageTag}>Hlm. {node.pageStart}</span>
-            {risks.length > 0 ? (
-              <span className={styles.officialWarnPill}>
-                <AlertTriangle size={11} aria-hidden="true" />
-                <span>{risks.length} Perlu Diwaspadai</span>
-              </span>
-            ) : null}
-            {isAmendment && pageMode === "perubahan" ? (
-              <span className={styles.officialWarnPill}>
-                <Pencil size={11} aria-hidden="true" />
-                <span>Ketentuan Perubahan</span>
-              </span>
-            ) : null}
-          </div>
-
-          <div className={styles.officialArticleActions} role="group" aria-label={`Aksi ${articleHeading}`}>
-            <button
-              type="button"
-              className={styles.officialArticleActionBtn}
-              aria-label={`Salin tautan ${articleHeading}`}
-              onClick={async () => {
-                const ok = await onCopyLink(node.id);
-                if (ok) {
-                  setCopiedLink(true);
-                  window.setTimeout(() => setCopiedLink(false), 1800);
-                }
-              }}
-            >
-              {copiedLink ? (
-                <Check size={12} aria-hidden="true" />
-              ) : (
-                <Link2 size={12} aria-hidden="true" />
-              )}
-              <span>{copiedLink ? "Tersalin" : "Salin tautan"}</span>
-            </button>
-
-            <button
-              type="button"
-              className={styles.officialArticleActionBtn}
-              aria-label={`Salin teks ${articleHeading}`}
-              onClick={async () => {
-                const payload = `${articleHeading}\n${plainText}`.trim();
-                const ok = await onCopyText(payload);
-                if (ok) {
-                  setCopiedText(true);
-                  window.setTimeout(() => setCopiedText(false), 1800);
-                }
-              }}
-            >
-              {copiedText ? (
-                <Check size={12} aria-hidden="true" />
-              ) : (
-                <Copy size={12} aria-hidden="true" />
-              )}
-              <span>{copiedText ? "Tersalin" : "Salin teks"}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isStartingChat}
-              className={styles.officialArticleJurisBtn}
-              onClick={() => onAskJuris(articleNumber, node.id, plainText)}
-            >
-              {isStartingChat ? (
-                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <MessageSquare size={12} aria-hidden="true" />
-              )}
-              <span>{isStartingChat ? "Membuka..." : "Tanya Juris"}</span>
-            </button>
-          </div>
-        </header>
-
-        {ayatGroups.length > 0 ? (
-          <div className={styles.officialArticleBody}>
-            {ayatGroups.map((group, gIdx) => (
-              <React.Fragment key={gIdx}>
-                {gIdx > 0 && group.isAyatStart ? (
-                  <hr aria-hidden="true" className={styles.officialAyatDivider} />
-                ) : null}
-                <div className={styles.officialAyatGroup}>
-                  {group.lines.map((line, lIdx) => {
-                    const showPageBreak = !line.furniture && line.page > lastArticlePage;
-                    if (!line.furniture && line.page > lastArticlePage) {
-                      lastArticlePage = line.page;
-                    }
-                    return (
-                      <React.Fragment key={lIdx}>
-                        {showPageBreak ? <PaperPageBreak page={line.page} /> : null}
-                        <PaperLineRow
-                          line={line}
-                          ownNumber={articleNumber}
-                          articleAnchorByNumber={articleAnchorByNumber}
-                          onJumpToAnchor={onJumpToAnchor}
-                        />
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </React.Fragment>
-            ))}
-          </div>
-        ) : null}
-
-        {renderChildren(node.children)}
-      </article>
+      <OfficialPaperArticle
+        node={node}
+        depth={depth}
+        pageMode={pageMode}
+        activeArticleStore={activeArticleStore}
+        risksByNodeId={risksByNodeId}
+        amendmentArticleIds={amendmentArticleIds}
+        articleAnchorByNumber={articleAnchorByNumber}
+        startingChatNodeId={startingChatNodeId}
+        penutupOpen={penutupOpen}
+        showOriginalMarkers={showOriginalMarkers}
+        onTogglePenutup={onTogglePenutup}
+        onJumpToAnchor={onJumpToAnchor}
+        onCopyLink={onCopyLink}
+        onCopyText={onCopyText}
+        onAskJuris={onAskJuris}
+        onLoadStub={onLoadStub}
+        loadingNodeIds={loadingNodeIds}
+        failedNodeIds={failedNodeIds}
+      />
     );
   }
 
@@ -986,7 +1049,7 @@ function OfficialPaperNode({
       {renderChildren(node.children)}
     </section>
   );
-}
+});
 
 const OUTLINE_FALLBACK_LABELS: Record<string, string> = {
   title: "Judul",
@@ -1209,6 +1272,7 @@ export function OfficialPasalView({
   initialTab,
   initialDraft,
   initialCompareFrbr = null,
+  initialDiffData = null,
 }: {
   frbrPath: string;
   work: OfficialWorkMetadata | null;
@@ -1221,6 +1285,7 @@ export function OfficialPasalView({
   initialTab?: string;
   initialDraft?: string;
   initialCompareFrbr?: string | null;
+  initialDiffData?: InitialDiffHydration | null;
 }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -1272,17 +1337,39 @@ export function OfficialPasalView({
     beforeFrbr: string;
     afterFrbr: string;
   } | null>(null);
+  const diffCacheRef = React.useRef<Map<string, OfficialDiffApiResponse>>(
+    initialDiffData ? new Map([[initialDiffData.requestKey, initialDiffData.data]]) : new Map(),
+  );
+  const lastHandledReloadNonceRef = React.useRef(0);
   const [diffState, setDiffState] = React.useState<{
     status: "idle" | "loading" | "loaded" | "error";
     data: OfficialDiffApiResponse | null;
     requestKey?: string;
     errorMessage?: string;
-  }>({ status: "idle", data: null });
+  }>(() =>
+    initialDiffData
+      ? {
+          status: "loaded",
+          data: initialDiffData.data,
+          requestKey: initialDiffData.requestKey,
+        }
+      : { status: "idle", data: null },
+  );
   const [discoveredCandidates, setDiscoveredCandidates] = React.useState<
     OfficialDiffVersionCandidate[]
-  >([]);
+  >(() =>
+    initialDiffData &&
+    "candidates" in initialDiffData.data &&
+    initialDiffData.data.candidates.length > 0
+      ? initialDiffData.data.candidates
+      : [],
+  );
   const [diffReloadNonce, setDiffReloadNonce] = React.useState(0);
-  const [activeDiffUnitId, setActiveDiffUnitId] = React.useState<string | null>(null);
+  const [activeDiffUnitId, setActiveDiffUnitId] = React.useState<string | null>(() =>
+    initialDiffData?.data.state === "ready"
+      ? initialDiffData.data.units[0]?.id ?? null
+      : null,
+  );
   const [compareSearchOpen, setCompareSearchOpen] = React.useState(false);
   const [compareSearchQuery, setCompareSearchQuery] = React.useState("");
   const [compareSearchLoading, setCompareSearchLoading] = React.useState(false);
@@ -1292,7 +1379,20 @@ export function OfficialPasalView({
   const [compareSearchError, setCompareSearchError] = React.useState<string | null>(null);
   const [compareMetaMap, setCompareMetaMap] = React.useState<
     Record<string, { title: string; year: number | null; amendmentOrder?: number }>
-  >({});
+  >(() => {
+    const initial: Record<string, { title: string; year: number | null; amendmentOrder?: number }> =
+      {};
+    if (initialDiffData && "candidates" in initialDiffData.data) {
+      for (const c of initialDiffData.data.candidates) {
+        initial[c.frbr] = {
+          title: c.title,
+          year: c.year,
+          amendmentOrder: c.amendmentOrder,
+        };
+      }
+    }
+    return initial;
+  });
 
   const [activeTab, setActiveTab] = React.useState<TopTab>(() => resolveInitialTab(initialTab));
   const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
@@ -1568,6 +1668,11 @@ export function OfficialPasalView({
     [articles],
   );
 
+  const connectionsIndex = React.useMemo(
+    () => createOfficialConnectionsIndex(analysisArticleItems),
+    [analysisArticleItems],
+  );
+
   const outlineNumberMap = React.useMemo(() => {
     const map = new Map<string, { id: string; number: string }>();
     for (const item of outline) {
@@ -1592,7 +1697,11 @@ export function OfficialPasalView({
   const computeArticleConnections = React.useCallback(
     (article: FlattenedOfficialArticle | null) => {
       if (!article) return [];
-      const raw = getOfficialArticleConnections(article.number, analysisArticleItems);
+      const raw = getOfficialArticleConnections(
+        article.number,
+        analysisArticleItems,
+        connectionsIndex,
+      );
       return raw.map((conn) => {
         if (conn.relationType !== "explicit") return conn;
         const numKey = conn.key.replace(/^explicit-/i, "").trim().toUpperCase();
@@ -1619,7 +1728,7 @@ export function OfficialPasalView({
         return conn;
       });
     },
-    [analysisArticleItems, outlineNumberMap],
+    [analysisArticleItems, connectionsIndex, outlineNumberMap],
   );
 
   const activeConnections = React.useMemo(
@@ -1783,6 +1892,59 @@ export function OfficialPasalView({
       queryString = params.toString();
     }
 
+    const applyLoadedDiffPayload = (payload: OfficialDiffApiResponse) => {
+      if (payload.candidates && payload.candidates.length > 0) {
+        setDiscoveredCandidates(payload.candidates);
+        setCompareMetaMap((prev) => {
+          const next = { ...prev };
+          for (const c of payload.candidates) {
+            next[c.frbr] = {
+              title: c.title,
+              year: c.year,
+              amendmentOrder: c.amendmentOrder,
+            };
+          }
+          return next;
+        });
+      }
+
+      if (payload.state === "ready") {
+        if (
+          pinnedDiffUnitIdRef.current &&
+          !payload.units.some((u) => u.id === pinnedDiffUnitIdRef.current)
+        ) {
+          pinnedDiffUnitIdRef.current = null;
+        }
+        setActiveDiffUnitId((prev) => {
+          if (prev && payload.units.some((u) => u.id === prev)) return prev;
+          const currentId = activeArticleIdRef.current;
+          const currentArt = currentId
+            ? articlesRef.current.find((a) => a.id === currentId) ?? null
+            : null;
+          if (currentArt) {
+            const matched = payload.units.find(
+              (u) =>
+                normalizeArticleNumKey(u.articleNumber) ===
+                normalizeArticleNumKey(currentArt.number),
+            );
+            if (matched) return matched.id;
+          }
+          return payload.units[0]?.id ?? null;
+        });
+      } else if (payload.state === "unpaired") {
+        setCompareSearchOpen(true);
+      }
+    };
+
+    const isExplicitReload = lastHandledReloadNonceRef.current !== diffReloadNonce;
+    lastHandledReloadNonceRef.current = diffReloadNonce;
+    const cachedClientDiff = !isExplicitReload ? diffCacheRef.current.get(queryString) : undefined;
+    if (cachedClientDiff) {
+      setDiffState({ status: "loaded", data: cachedClientDiff, requestKey: queryString });
+      applyLoadedDiffPayload(cachedClientDiff);
+      return;
+    }
+
     setDiffState({
       status: "loading",
       data: null,
@@ -1801,49 +1963,14 @@ export function OfficialPasalView({
         const payload = (await res.json()) as OfficialDiffApiResponse;
         if (controller.signal.aborted) return;
 
+        if (
+          (payload.state === "ready" && payload.chainStatus !== "incomplete") ||
+          payload.state === "unpaired"
+        ) {
+          diffCacheRef.current.set(queryString, payload);
+        }
         setDiffState({ status: "loaded", data: payload, requestKey: queryString });
-
-        if (payload.candidates && payload.candidates.length > 0) {
-          setDiscoveredCandidates(payload.candidates);
-          setCompareMetaMap((prev) => {
-            const next = { ...prev };
-            for (const c of payload.candidates) {
-              next[c.frbr] = {
-                title: c.title,
-                year: c.year,
-                amendmentOrder: c.amendmentOrder,
-              };
-            }
-            return next;
-          });
-        }
-
-        if (payload.state === "ready") {
-          if (
-            pinnedDiffUnitIdRef.current &&
-            !payload.units.some((u) => u.id === pinnedDiffUnitIdRef.current)
-          ) {
-            pinnedDiffUnitIdRef.current = null;
-          }
-          setActiveDiffUnitId((prev) => {
-            if (prev && payload.units.some((u) => u.id === prev)) return prev;
-            const currentId = activeArticleIdRef.current;
-            const currentArt = currentId
-              ? articlesRef.current.find((a) => a.id === currentId) ?? null
-              : null;
-            if (currentArt) {
-              const matched = payload.units.find(
-                (u) =>
-                  normalizeArticleNumKey(u.articleNumber) ===
-                  normalizeArticleNumKey(currentArt.number),
-              );
-              if (matched) return matched.id;
-            }
-            return payload.units[0]?.id ?? null;
-          });
-        } else if (payload.state === "unpaired") {
-          setCompareSearchOpen(true);
-        }
+        applyLoadedDiffPayload(payload);
       } catch (err) {
         if (controller.signal.aborted) return;
         setDiffState({
@@ -1943,6 +2070,15 @@ export function OfficialPasalView({
   const diffData = pageMode === "perubahan" && diffState.status !== "loading" ? diffState.data : null;
   const isDiffReady = Boolean(pageMode === "perubahan" && diffData?.state === "ready");
   const isDiffViewActive = Boolean(isDiffReady && effectiveDiffViewMode !== "original");
+
+  const splitPairedLinesByUnitId = React.useMemo(() => {
+    const map = new Map<string, ReturnType<typeof pairSplitDiffLines>>();
+    if (diffData?.state !== "ready") return map;
+    for (const unit of diffData.units) {
+      map.set(unit.id, pairSplitDiffLines(unit.lines));
+    }
+    return map;
+  }, [diffData]);
 
   const activeDiffUnit: OfficialDiffUnitPayload | null = React.useMemo(() => {
     if (!isDiffReady || diffData?.state !== "ready") return null;
@@ -2306,6 +2442,33 @@ export function OfficialPasalView({
       await jumpToAnchorRef.current(`#${discussionArticleId}`, false, true);
     }
   }, [discussionArticleId, failedDiscussionAnchor]);
+
+  const activeArticleStore = React.useMemo(
+    () => createActiveArticleStore(activeArticle?.id ?? null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  React.useEffect(() => {
+    activeArticleStore.set(activeArticle?.id ?? null);
+  }, [activeArticle?.id, activeArticleStore]);
+
+  const handleTogglePenutup = React.useCallback(() => {
+    setPenutupOpen((prev) => !prev);
+  }, []);
+
+  const handleJumpToAnchorFromNode = React.useCallback(
+    (id: string) => {
+      void jumpToAnchor(id, true);
+    },
+    [jumpToAnchor],
+  );
+
+  const handleLoadStub = React.useCallback(
+    (id: string) => {
+      void fetchRootNodes([id]);
+    },
+    [fetchRootNodes],
+  );
 
   const jumpToArticleNumber = React.useCallback(
     (articleNumber: string) => {
@@ -4360,7 +4523,8 @@ export function OfficialPasalView({
           onPointerDown={clearDiffPinFromStream}
         >
           {unitsToRender.map((unit) => {
-            const pairedRows = pairSplitDiffLines(unit.lines);
+            const pairedRows =
+              splitPairedLinesByUnitId.get(unit.id) ?? pairSplitDiffLines(unit.lines);
             const isFocused = activeDiffUnit?.id === unit.id;
             return (
               <div
@@ -5145,19 +5309,19 @@ export function OfficialPasalView({
                                             key={item.id}
                                             node={item}
                                             pageMode={pageMode}
-                                            activeArticleId={activeArticle?.id ?? null}
+                                            activeArticleStore={activeArticleStore}
                                             risksByNodeId={risksByNodeId}
                                             amendmentArticleIds={amendmentArticleIds}
                                             articleAnchorByNumber={articleAnchorByNumber}
                                             startingChatNodeId={startingChatNodeId}
                                             penutupOpen={penutupOpen}
                                             showOriginalMarkers={showOriginalMarkers}
-                                            onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
-                                            onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                            onTogglePenutup={handleTogglePenutup}
+                                            onJumpToAnchor={handleJumpToAnchorFromNode}
                                             onCopyLink={handleCopyLink}
                                             onCopyText={handleCopyText}
                                             onAskJuris={handleAskJuris}
-                                            onLoadStub={(id) => void fetchRootNodes([id])}
+                                            onLoadStub={handleLoadStub}
                                             loadingNodeIds={loadingNodeIds}
                                             failedNodeIds={failedNodeIds}
                                           />
@@ -5173,19 +5337,19 @@ export function OfficialPasalView({
                                   key={block.node.id}
                                   node={block.node}
                                   pageMode={pageMode}
-                                  activeArticleId={activeArticle?.id ?? null}
+                                  activeArticleStore={activeArticleStore}
                                   risksByNodeId={risksByNodeId}
                                   amendmentArticleIds={amendmentArticleIds}
                                   articleAnchorByNumber={articleAnchorByNumber}
                                   startingChatNodeId={startingChatNodeId}
                                   penutupOpen={penutupOpen}
                                   showOriginalMarkers={showOriginalMarkers}
-                                  onTogglePenutup={() => setPenutupOpen((prev) => !prev)}
-                                  onJumpToAnchor={(id) => void jumpToAnchor(id, true)}
+                                  onTogglePenutup={handleTogglePenutup}
+                                  onJumpToAnchor={handleJumpToAnchorFromNode}
                                   onCopyLink={handleCopyLink}
                                   onCopyText={handleCopyText}
                                   onAskJuris={handleAskJuris}
-                                  onLoadStub={(id) => void fetchRootNodes([id])}
+                                  onLoadStub={handleLoadStub}
                                   loadingNodeIds={loadingNodeIds}
                                   failedNodeIds={failedNodeIds}
                                 />

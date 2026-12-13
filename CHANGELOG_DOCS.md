@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-13 20:40 WIB] — `PRD.md` (v1.14 → v1.15)
+- **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
+- **Perubahan:** Memperbarui diagram ERD §6.2 pada [PRD.md](PRD.md) dengan menambahkan tabel `OFFICIAL_METADATA_CACHE` (`official_metadata_cache`) dan `OFFICIAL_DIFF_CACHE` (`official_diff_cache`) sesuai migrasi Drizzle `0005_official_caches.sql`.
+- **Alasan:** Mendokumentasikan lapisan cache persisten multi-tier untuk metadata Pasal.id, hasil pairing versi, dan payload diff terkompresi guna mempercepat halaman `/pasal/[...slug]`.
+
 ### [2026-12-12 20:15 WIB] — `PRD.md` (v1.13 → v1.14)
 - **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui [PRD.md](PRD.md) metadata ke `v1.14` dan melengkapi §7 mengenai kontrak `/api/regulasi/diff` (batching maks. 2 PDF, `chainStatus`, penolakan parameter berulang & putusan MK, validasi `beforePdf`/`afterPdf` terhadap `sourceCandidates`, serta batas keras payload `< 3,5 MB` dengan `truncated`/`unitTruncated`), dukungan parameter `diffStatus` + `opponentFrbr`/`beforeVersion`/`afterVersion` pada `/api/export/rdpu/pdf`, `/api/og/fact-card`, dan `/api/ai/explain`.

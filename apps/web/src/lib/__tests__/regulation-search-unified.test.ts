@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import { getRegulation, searchRegulations } from "../pasal-id";
 import { buildReadHref, toUnifiedPasalHref } from "../regulation-search";
 

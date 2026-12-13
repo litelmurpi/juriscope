@@ -8,12 +8,20 @@ import { JuriscopePageFrame } from "@/components/juriscope-landing";
 import { getDb } from "@/db";
 import { collectionItems } from "@/db/schema";
 import { getOfficialDocument } from "@/lib/official-document";
-import { readCachedDocument } from "@/lib/official-document/cache";
+import {
+  peekMemoryCachedDocument,
+  readCachedDiff,
+  readCachedMetadata,
+  readCachedPairing,
+} from "@/lib/official-document/cache";
+import type { OfficialDiffApiResponse } from "@/lib/official-document/diff-types";
 import { buildInitialReaderDocument } from "@/lib/official-document/initial-document";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import { findPreviewBySlug } from "@/lib/regulation-preview-data";
+import { orderPairChronologically } from "./official-diff-helpers";
 import {
   OfficialPasalView,
+  type InitialDiffHydration,
   type OfficialWorkMetadata,
   type StreamedOfficialMetadata,
 } from "./official-pasal-view";
@@ -120,6 +128,60 @@ function OfficialPasalSkeleton({
   );
 }
 
+async function readCachedDiffForTarget(
+  frbrPath: string,
+  compareFrbr?: string | null,
+): Promise<InitialDiffHydration | null> {
+  const normCurrent = frbrPath.replace(/^\//, "").toLowerCase();
+  const normCompare = compareFrbr ? compareFrbr.replace(/^\//, "").toLowerCase() : null;
+
+  if (normCompare && normCompare !== normCurrent) {
+    const [currentMeta, compareMeta] = await Promise.all([
+      readCachedMetadata(normCurrent).catch(() => undefined),
+      readCachedMetadata(normCompare).catch(() => undefined),
+    ]);
+    const ordered = orderPairChronologically(
+      normCurrent,
+      {
+        title: currentMeta?.work.title ?? null,
+        year: currentMeta?.work.year ?? null,
+        number: currentMeta?.work.number ?? null,
+      },
+      normCompare,
+      compareMeta
+        ? {
+            title: compareMeta.work.title,
+            year: compareMeta.work.year ?? null,
+          }
+        : null,
+    );
+    const cached = await readCachedDiff(ordered.beforeFrbr, ordered.afterFrbr).catch(() => undefined);
+    if (!cached || cached.chainStatus === "incomplete") return null;
+    const requestKey = new URLSearchParams({
+      before: ordered.beforeFrbr,
+      after: ordered.afterFrbr,
+    }).toString();
+    return { requestKey, data: cached };
+  }
+
+  const pairing = await readCachedPairing(normCurrent).catch(() => undefined);
+  if (!pairing || pairing.status !== "paired" || !pairing.beforeFrbr || !pairing.afterFrbr) {
+    return null;
+  }
+  const cached = await readCachedDiff(pairing.beforeFrbr, pairing.afterFrbr).catch(() => undefined);
+  if (!cached || cached.chainStatus === "incomplete") return null;
+
+  const data: OfficialDiffApiResponse = {
+    ...cached,
+    mode: "auto",
+    pairingReason: pairing.pairingReason,
+    candidates: pairing.candidates.length > 0 ? pairing.candidates : cached.candidates,
+    ...(pairing.chainFrbrs.length > 0 ? { chainFrbrs: pairing.chainFrbrs } : {}),
+  };
+  const requestKey = new URLSearchParams({ discover: normCurrent }).toString();
+  return { requestKey, data };
+}
+
 async function OfficialPasalLoader({
   frbrPath,
   initialMode,
@@ -136,9 +198,19 @@ async function OfficialPasalLoader({
   const regPromise = getRegulation(frbrPath).catch(
     () => ({ state: "offline" as const, reason: "source-unreachable" as const }),
   );
-  const [docResult, user] = await Promise.all([
+  const userAndSavedPromise = getOptionalWorkspaceUser().then(async (user) => ({
+    user,
+    saved: await isRegulationSaved(user?.id, frbrPath),
+  }));
+  const diffHydrationPromise =
+    initialMode === "perubahan"
+      ? readCachedDiffForTarget(frbrPath, initialCompareFrbr)
+      : Promise.resolve(null);
+
+  const [docResult, { user, saved: initialSaved }, initialDiffData] = await Promise.all([
     getOfficialDocument(frbrPath),
-    getOptionalWorkspaceUser(),
+    userAndSavedPromise,
+    diffHydrationPromise,
   ]);
 
   let work: OfficialWorkMetadata | null = null;
@@ -159,8 +231,6 @@ async function OfficialPasalLoader({
       sourceFallback = regResult.sourceUrl;
     }
   }
-
-  const initialSaved = await isRegulationSaved(user?.id, frbrPath);
 
   const preparedResult =
     docResult.state === "ready"
@@ -184,6 +254,7 @@ async function OfficialPasalLoader({
       initialTab={initialTab}
       initialDraft={initialDraft}
       initialCompareFrbr={initialCompareFrbr ?? null}
+      initialDiffData={initialDiffData}
     />
   );
 }
@@ -251,21 +322,24 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
   const frbrPath = regulationPath(slug.join("/"));
   if (!frbrPath) notFound();
 
-  const cachedDoc = await readCachedDocument(frbrPath.toLowerCase());
-  let skeletonWork: OfficialWorkMetadata | null = null;
-  if (!cachedDoc || cachedDoc.state !== "ready") {
-    const regResult = await getRegulation(frbrPath);
-    if (regResult.state === "not-found") notFound();
-    if (regResult.state === "ready") {
-      skeletonWork = regResult.work;
-    }
+  const memDoc = peekMemoryCachedDocument(frbrPath.toLowerCase());
+  if (memDoc && memDoc.state === "ready") {
+    return (
+      <JuriscopePageFrame currentPage="/jelajah">
+        <OfficialPasalLoader
+          frbrPath={frbrPath}
+          initialMode={initialMode}
+          initialTab={tab}
+          initialDraft={draft}
+          initialCompareFrbr={initialCompareFrbr}
+        />
+      </JuriscopePageFrame>
+    );
   }
-
-  void getOfficialDocument(frbrPath);
 
   return (
     <JuriscopePageFrame currentPage="/jelajah">
-      <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={skeletonWork} />}>
+      <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={null} />}>
         <OfficialPasalLoader
           frbrPath={frbrPath}
           initialMode={initialMode}

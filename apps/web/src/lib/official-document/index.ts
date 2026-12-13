@@ -1,14 +1,87 @@
 import "server-only";
 
+import { after } from "next/server";
 import { getRegulation, regulationPath } from "../pasal-id";
-import { readCachedDocument, selectNodes, writeCachedDocument } from "./cache";
+import {
+  readCachedDocument,
+  rememberCachedDocument,
+  selectNodes,
+  writeCachedDocument,
+} from "./cache";
 import { extractOfficialDocument } from "./extract";
 import { validateSource, SourceFailure } from "./source";
 import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
 
+const MAX_CONCURRENT_EXTRACTIONS = 4;
+const MAX_QUEUED_EXTRACTIONS = 12;
+
 const pending = new Map<string, Promise<OfficialDocumentResult>>();
 const failures = new Map<string, { expires: number; result: Extract<OfficialDocumentResult, { state: "failed" }> }>();
+const extractionWaiters: Array<{
+  resolve: (acquired: boolean) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+}> = [];
 let extracting = 0;
+
+function acquireExtractionSlot(signal?: AbortSignal): Promise<(() => void) | null> {
+  if (signal?.aborted) return Promise.resolve(null);
+  if (extracting < MAX_CONCURRENT_EXTRACTIONS) {
+    extracting++;
+    return Promise.resolve(() => releaseExtractionSlot());
+  }
+  if (extractionWaiters.length >= MAX_QUEUED_EXTRACTIONS) {
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve) => {
+    const waiter: (typeof extractionWaiters)[number] = {
+      signal,
+      resolve: (acquired) => {
+        if (waiter.onAbort && signal) {
+          signal.removeEventListener("abort", waiter.onAbort);
+        }
+        resolve(acquired ? () => releaseExtractionSlot() : null);
+      },
+    };
+    if (signal) {
+      waiter.onAbort = () => {
+        const idx = extractionWaiters.indexOf(waiter);
+        if (idx !== -1) extractionWaiters.splice(idx, 1);
+        waiter.resolve(false);
+      };
+      signal.addEventListener("abort", waiter.onAbort, { once: true });
+    }
+    extractionWaiters.push(waiter);
+  });
+}
+
+function releaseExtractionSlot() {
+  extracting = Math.max(0, extracting - 1);
+  while (extracting < MAX_CONCURRENT_EXTRACTIONS && extractionWaiters.length > 0) {
+    const next = extractionWaiters.shift()!;
+    if (next.signal?.aborted) {
+      next.resolve(false);
+      continue;
+    }
+    extracting++;
+    next.resolve(true);
+    break;
+  }
+}
+
+function scheduleWriteCachedDocument(result: Extract<OfficialDocumentResult, { state: "ready" }>) {
+  if (typeof rememberCachedDocument === "function") {
+    rememberCachedDocument(result);
+  }
+  const persist = () =>
+    writeCachedDocument(result).catch(() => false);
+  try {
+    after(persist);
+  } catch {
+    void persist();
+  }
+}
 
 export function getOfficialDocument(frbrPath: string, officialPdf?: string): Promise<OfficialDocumentResult> {
   const frbr = regulationPath(frbrPath)?.toLowerCase();
@@ -23,28 +96,45 @@ export function getOfficialDocument(frbrPath: string, officialPdf?: string): Pro
 }
 
 async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise<OfficialDocumentResult> {
-  const cached = await readCachedDocument(frbr);
-  if (cached) return cached;
+  if (!officialPdf) {
+    const cached = await readCachedDocument(frbr);
+    if (cached) return cached;
+  }
   const key = officialPdf ? frbr + " " + officialPdf : frbr;
   const failure = failures.get(key);
   if (failure && failure.expires > Date.now()) return failure.result;
-  if (extracting >= 2) return { state: "failed", reason: "rate-limited", sourceUrl: null, detail: "Dua ekstraksi sedang berjalan." };
-  extracting++;
+
+  const signal = AbortSignal.timeout(85_000);
+  const release = await acquireExtractionSlot(signal);
+  if (!release) {
+    return {
+      state: "failed",
+      reason: "rate-limited",
+      sourceUrl: null,
+      detail: "Antrean ekstraksi naskah penuh. Silakan coba lagi sebentar.",
+    };
+  }
+
   try {
-    const result = await fetchOfficialDocument(frbr, officialPdf);
+    const result = await fetchOfficialDocument(frbr, officialPdf, signal);
     if (result.state === "failed") {
       failures.delete(key);
       failures.set(key, { expires: Date.now() + 5 * 60_000, result });
       if (failures.size > 128) failures.delete(failures.keys().next().value!);
     } else if (!officialPdf) {
-      await writeCachedDocument(result).catch(() => false);
+      scheduleWriteCachedDocument(result);
     }
     return result;
-  } finally { extracting--; }
+  } finally {
+    release();
+  }
 }
 
-async function fetchOfficialDocument(frbr: string, officialPdf?: string): Promise<OfficialDocumentResult> {
-  const signal = AbortSignal.timeout(85_000);
+async function fetchOfficialDocument(
+  frbr: string,
+  officialPdf?: string,
+  signal: AbortSignal = AbortSignal.timeout(85_000),
+): Promise<OfficialDocumentResult> {
   let candidates: string[] = [];
   if (officialPdf) {
     candidates = [officialPdf];

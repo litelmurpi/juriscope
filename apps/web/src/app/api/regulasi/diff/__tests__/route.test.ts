@@ -28,6 +28,12 @@ vi.mock("@/lib/official-document", async () => {
   };
 });
 
+vi.mock("@/lib/official-document/cache", async () => {
+  return vi.importActual<typeof import("../../../../../lib/official-document/cache")>(
+    "../../../../../lib/official-document/cache",
+  );
+});
+
 vi.mock("@/lib/official-document/initial-document", async () => {
   return vi.importActual<typeof import("../../../../../lib/official-document/initial-document")>(
     "../../../../../lib/official-document/initial-document",
@@ -64,6 +70,7 @@ vi.mock("@/lib/official-document/version-pairing", async () => {
 
 import uu2008Raw from "../../../../../lib/official-document/__fixtures__/uu-2008-11.json";
 import uu2016Raw from "../../../../../lib/official-document/__fixtures__/uu-2016-19.json";
+import { resetOfficialCachesForTest } from "../../../../../lib/official-document/cache";
 import { GET } from "../route";
 
 describe("GET /api/regulasi/diff", () => {
@@ -71,6 +78,7 @@ describe("GET /api/regulasi/diff", () => {
     getRegulationMock.mockReset();
     getOfficialDocumentMock.mockReset();
     discoverVersionPairMock.mockReset();
+    resetOfficialCachesForTest();
   });
 
   it("returns 400 when parameters are missing, mixed, identical, or non-allowlisted PDF", async () => {
@@ -325,5 +333,36 @@ describe("GET /api/regulasi/diff", () => {
     const body = (await res.json()) as { state: string; reason: string };
     expect(body.state).toBe("unpaired");
     expect(body.reason).toBe("metadata_busy");
+  });
+
+  it("serves cached diff on repeat requests without calling getOfficialDocument and includes Cache-Control", async () => {
+    getRegulationMock.mockResolvedValue({
+      state: "ready",
+      work: { title: "UU 11/2008", type: "uu", number: "11", year: 2008 },
+      sourceUrl: "https://peraturan.go.id/files/uu-11-2008.pdf",
+      sourceCandidates: [],
+    });
+
+    getOfficialDocumentMock
+      .mockResolvedValueOnce({ state: "ready", document: uu2008Raw, outline: [] })
+      .mockResolvedValueOnce({ state: "ready", document: uu2016Raw, outline: [] });
+
+    const req1 = new Request(
+      "http://localhost/api/regulasi/diff?before=akn/id/act/uu/2008/11&after=akn/id/act/uu/2016/19",
+    );
+    const res1 = await GET(req1);
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("Cache-Control")).toContain("s-maxage=3600");
+    expect(getOfficialDocumentMock).toHaveBeenCalledTimes(2);
+
+    getOfficialDocumentMock.mockClear();
+
+    const req2 = new Request(
+      "http://localhost/api/regulasi/diff?before=akn/id/act/uu/2008/11&after=akn/id/act/uu/2016/19",
+    );
+    const res2 = await GET(req2);
+    expect(res2.status).toBe(200);
+    expect(res2.headers.get("Cache-Control")).toContain("s-maxage=3600");
+    expect(getOfficialDocumentMock).not.toHaveBeenCalled();
   });
 });

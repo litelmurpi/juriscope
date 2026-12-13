@@ -1,5 +1,9 @@
 import * as React from "react";
 import { z } from "zod";
+import {
+  readCachedMetadata,
+  writeCachedMetadata,
+} from "./official-document/cache";
 import { officialSourceUrl } from "./official-document/source";
 import type { RegulationChangeStatus } from "./regulation-catalog";
 import { findLocalResults, type RegulationSearch } from "./regulation-search";
@@ -76,9 +80,54 @@ async function requestPasalId(
   }
 }
 
-export async function searchRegulations(query: string, limit = 5): Promise<RegulationSearch> {
-  if (query.length < 2) return { state: "ready", results: [] };
+export type RegulationDetailResult =
+  | { state: "not-found" }
+  | { state: "offline"; reason: "rate-limited" | "timeout" | "source-unreachable" }
+  | {
+      state: "ready";
+      work: z.infer<typeof workSchema>;
+      sourceUrl: string | null;
+      sourceCandidates: string[];
+    };
 
+const SEARCH_CACHE_TTL_MS = 10 * 60_000;
+const SEARCH_CACHE_MAX_ENTRIES = 200;
+const GLOBAL_PASAL_ID_CACHE_KEY = "__juriscopePasalIdCache";
+
+interface PasalIdGlobalStore {
+  searchCache: Map<string, { value: RegulationSearch; expires: number }>;
+  inFlightSearch: Map<string, Promise<RegulationSearch>>;
+  inFlightRegulation: Map<string, Promise<RegulationDetailResult>>;
+  enableCacheInTest: boolean;
+}
+
+function getPasalIdStore(): PasalIdGlobalStore {
+  const g = globalThis as typeof globalThis & { [GLOBAL_PASAL_ID_CACHE_KEY]?: PasalIdGlobalStore };
+  if (!g[GLOBAL_PASAL_ID_CACHE_KEY]) {
+    g[GLOBAL_PASAL_ID_CACHE_KEY] = {
+      searchCache: new Map(),
+      inFlightSearch: new Map(),
+      inFlightRegulation: new Map(),
+      enableCacheInTest: false,
+    };
+  }
+  return g[GLOBAL_PASAL_ID_CACHE_KEY];
+}
+
+function shouldUsePasalIdCache(): boolean {
+  if (!process.env.VITEST) return true;
+  return getPasalIdStore().enableCacheInTest;
+}
+
+export function resetPasalIdCacheForTest(enableInTest = false) {
+  const store = getPasalIdStore();
+  store.searchCache.clear();
+  store.inFlightSearch.clear();
+  store.inFlightRegulation.clear();
+  store.enableCacheInTest = enableInTest;
+}
+
+async function searchRegulationsUncached(query: string, limit: number): Promise<RegulationSearch> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
   const { status, body } = await requestPasalId("search?" + params, {
     timeoutMs: 3500,
@@ -135,23 +184,68 @@ export async function searchRegulations(query: string, limit = 5): Promise<Regul
   };
 }
 
-const getRegulationCached = requestCache(async (normalizedPath: string) => {
+export async function searchRegulations(query: string, limit = 5): Promise<RegulationSearch> {
+  if (query.length < 2) return { state: "ready", results: [] };
+  if (!shouldUsePasalIdCache()) {
+    return searchRegulationsUncached(query, limit);
+  }
+
+  const store = getPasalIdStore();
+  const cacheKey = `${query.trim().toLowerCase()}|${limit}`;
+  const now = Date.now();
+  const cached = store.searchCache.get(cacheKey);
+  if (cached) {
+    store.searchCache.delete(cacheKey);
+    if (cached.expires > now) {
+      store.searchCache.set(cacheKey, cached);
+      return cached.value;
+    }
+  }
+
+  const inflight = store.inFlightSearch.get(cacheKey);
+  if (inflight) return inflight;
+
+  const promise = searchRegulationsUncached(query, limit)
+    .then((result) => {
+      if (result.state === "ready") {
+        store.searchCache.delete(cacheKey);
+        store.searchCache.set(cacheKey, {
+          value: result,
+          expires: Date.now() + SEARCH_CACHE_TTL_MS,
+        });
+        while (store.searchCache.size > SEARCH_CACHE_MAX_ENTRIES) {
+          const oldest = store.searchCache.keys().next().value;
+          if (!oldest) break;
+          store.searchCache.delete(oldest);
+        }
+      }
+      return result;
+    })
+    .finally(() => {
+      store.inFlightSearch.delete(cacheKey);
+    });
+
+  store.inFlightSearch.set(cacheKey, promise);
+  return promise;
+}
+
+async function fetchRegulationUncached(normalizedPath: string): Promise<RegulationDetailResult> {
   const { status, body } = await requestPasalId("laws/" + normalizedPath, {
     timeoutMs: 8000,
     retryOn429: true,
   });
-  if (status === 404) return { state: "not-found" as const };
+  if (status === 404) return { state: "not-found" };
 
   const parsed = z.object({ work: workSchema, source_url: z.string().nullish() }).safeParse(body);
   if (!parsed.success) {
     return {
-      state: "offline" as const,
+      state: "offline",
       reason:
         status === 429
-          ? ("rate-limited" as const)
+          ? "rate-limited"
           : status === 504
-            ? ("timeout" as const)
-            : ("source-unreachable" as const),
+            ? "timeout"
+            : "source-unreachable",
     };
   }
 
@@ -167,11 +261,62 @@ const getRegulationCached = requestCache(async (normalizedPath: string) => {
     sourceCandidates[0] ?? httpsLink(work.source_url) ?? httpsLink(parsed.data.source_url);
 
   return {
-    state: "ready" as const,
+    state: "ready",
     work,
     sourceUrl: primaryUrl,
     sourceCandidates,
   };
+}
+
+const getRegulationCached = requestCache(async (normalizedPath: string): Promise<RegulationDetailResult> => {
+  if (!shouldUsePasalIdCache()) {
+    return fetchRegulationUncached(normalizedPath);
+  }
+
+  const store = getPasalIdStore();
+  const inflight = store.inFlightRegulation.get(normalizedPath);
+  if (inflight) return inflight;
+
+  const promise = (async (): Promise<RegulationDetailResult> => {
+    const fresh = await readCachedMetadata(normalizedPath);
+    if (fresh) {
+      return {
+        state: "ready",
+        work: fresh.work,
+        sourceUrl: fresh.sourceUrl,
+        sourceCandidates: fresh.sourceCandidates,
+      };
+    }
+
+    const result = await fetchRegulationUncached(normalizedPath);
+    if (result.state === "ready") {
+      void writeCachedMetadata(normalizedPath, {
+        work: result.work,
+        sourceUrl: result.sourceUrl,
+        sourceCandidates: result.sourceCandidates,
+      }).catch(() => undefined);
+      return result;
+    }
+
+    if (result.state === "offline") {
+      const stale = await readCachedMetadata(normalizedPath, { allowStale: true });
+      if (stale) {
+        return {
+          state: "ready",
+          work: stale.work,
+          sourceUrl: stale.sourceUrl,
+          sourceCandidates: stale.sourceCandidates,
+        };
+      }
+    }
+
+    return result;
+  })().finally(() => {
+    store.inFlightRegulation.delete(normalizedPath);
+  });
+
+  store.inFlightRegulation.set(normalizedPath, promise);
+  return promise;
 });
 
 export function getRegulation(path: string) {

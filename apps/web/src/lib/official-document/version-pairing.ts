@@ -2,6 +2,7 @@ import "server-only";
 
 import { getRegulation, regulationPath, searchRegulations } from "../pasal-id";
 import type { RegulationKindCode } from "../regulation-catalog";
+import { readCachedPairing, writeCachedPairing } from "./cache";
 
 export type SupportedPairingKind = RegulationKindCode;
 
@@ -491,7 +492,86 @@ function toCurrentWorkSummary(
   };
 }
 
+const GLOBAL_PAIRING_STORE_KEY = "__juriscopePairingStore";
+
+interface PairingGlobalStore {
+  inFlight: Map<string, Promise<VersionPairingDiscovery>>;
+  enableCacheInTest: boolean;
+}
+
+function getPairingStore(): PairingGlobalStore {
+  const g = globalThis as typeof globalThis & { [GLOBAL_PAIRING_STORE_KEY]?: PairingGlobalStore };
+  if (!g[GLOBAL_PAIRING_STORE_KEY]) {
+    g[GLOBAL_PAIRING_STORE_KEY] = {
+      inFlight: new Map(),
+      enableCacheInTest: false,
+    };
+  }
+  return g[GLOBAL_PAIRING_STORE_KEY];
+}
+
+export function resetVersionPairingCacheForTest(enableInTest = false) {
+  const store = getPairingStore();
+  store.inFlight.clear();
+  store.enableCacheInTest = enableInTest;
+}
+
+function isDeterministicPairing(result: VersionPairingDiscovery): boolean {
+  if (result.status === "paired") return true;
+  if (result.unsupportedReason === "unsupported_document_type") return true;
+  return result.metadataStatus === "ready" && result.searchStatus === "ready";
+}
+
 export async function discoverVersionPair(
+  frbrPath: string,
+  providedWork?: PairingWorkMeta | null,
+  providedMetaStatus?: "ready" | "busy" | "offline",
+): Promise<VersionPairingDiscovery> {
+  const normalizedFrbr = (regulationPath(frbrPath) ?? frbrPath.replace(/^\//, "")).toLowerCase();
+  const store = getPairingStore();
+  const useCache = !process.env.VITEST || store.enableCacheInTest;
+
+  if (!useCache) {
+    return discoverVersionPairInternal(frbrPath, providedWork, providedMetaStatus);
+  }
+
+  const inflight = store.inFlight.get(normalizedFrbr);
+  if (inflight) return inflight;
+
+  const promise = (async () => {
+    const cached = await readCachedPairing(normalizedFrbr);
+    if (cached) return cached;
+
+    const result = await discoverVersionPairInternal(
+      frbrPath,
+      providedWork,
+      providedMetaStatus,
+    );
+    if (isDeterministicPairing(result)) {
+      const workFallback = result.currentWork
+        ? {
+            frbr_uri: result.currentWork.frbr,
+            title: result.currentWork.title,
+            type: result.currentWork.type,
+            type_name: result.currentWork.type_name ?? null,
+            number: result.currentWork.number ?? null,
+            year: result.currentWork.year ?? null,
+            status: result.currentWork.status ?? null,
+            source_url: result.currentWork.source_url ?? null,
+          }
+        : undefined;
+      void writeCachedPairing(normalizedFrbr, result, workFallback).catch(() => undefined);
+    }
+    return result;
+  })().finally(() => {
+    store.inFlight.delete(normalizedFrbr);
+  });
+
+  store.inFlight.set(normalizedFrbr, promise);
+  return promise;
+}
+
+async function discoverVersionPairInternal(
   frbrPath: string,
   providedWork?: PairingWorkMeta | null,
   providedMetaStatus?: "ready" | "busy" | "offline",

@@ -111,4 +111,27 @@ describe("official-pasal-view diff explain & scroll pin regressions", () => {
       }),
     ).toBe(true);
   });
+
+  it("supports SSR initialDiffData hydration, client diffCacheRef, memoized nodes, and CSS content-visibility", () => {
+    const viewSource = readFileSync(
+      resolve(__dirname, "../official-pasal-view.tsx"),
+      "utf8",
+    );
+    const cssSource = readFileSync(
+      resolve(__dirname, "../pasal.module.css"),
+      "utf8",
+    );
+    const jelajahSource = readFileSync(
+      resolve(__dirname, "../../../jelajah/jelajah-view.tsx"),
+      "utf8",
+    );
+
+    expect(viewSource).toContain("initialDiffData");
+    expect(viewSource).toContain("diffCacheRef.current.get(queryString)");
+    expect(viewSource).toContain("createOfficialConnectionsIndex");
+    expect(viewSource).toContain("React.memo(function OfficialPaperNode");
+    expect(viewSource).toContain('import("@/components/regulasi/article-discussion-panel")');
+    expect(cssSource).toContain("content-visibility: auto;");
+    expect(jelajahSource).toContain('prefetch={result.href.startsWith("/pasal/akn/") ? false : undefined}');
+  });
 });

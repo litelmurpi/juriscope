@@ -1,10 +1,14 @@
 import { lookup } from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
-import { request } from "node:https";
+import { Agent, request } from "node:https";
 import type { IncomingMessage } from "node:http";
 import { BlockList } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import type { OfficialDocument, OfficialDocumentResult } from "./types";
+
+const DNS_CACHE_TTL_MS = 60_000;
+const DNS_CACHE_MAX_ENTRIES = 128;
+const dnsCache = new Map<string, { addresses: LookupAddress[]; expires: number }>();
 
 type Failure = Extract<OfficialDocumentResult, { state: "failed" }>;
 type Role = OfficialDocument["sources"][number]["role"];
@@ -46,8 +50,17 @@ for (const [network, prefix] of [
 const publicV6 = new BlockList();
 publicV6.addSubnet("2000::", 3, "ipv6");
 
-async function get(url: URL, signal: AbortSignal) {
-  signal.throwIfAborted();
+async function resolvePublicAddresses(url: URL, signal: AbortSignal): Promise<LookupAddress[]> {
+  const host = url.hostname.toLowerCase();
+  const cached = dnsCache.get(host);
+  if (cached) {
+    dnsCache.delete(host);
+    if (cached.expires > Date.now()) {
+      dnsCache.set(host, cached);
+      return cached.addresses;
+    }
+  }
+
   const addresses = await new Promise<LookupAddress[]>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
@@ -58,12 +71,25 @@ async function get(url: URL, signal: AbortSignal) {
       !publicV6.check(address, "ipv6") || blocked.check(address, "ipv6"))) {
     throw new SourceFailure("source-unreachable", url.href, "DNS sumber tidak mengarah ke alamat publik.");
   }
+
+  dnsCache.set(host, { addresses, expires: Date.now() + DNS_CACHE_TTL_MS });
+  while (dnsCache.size > DNS_CACHE_MAX_ENTRIES) {
+    const oldest = dnsCache.keys().next().value;
+    if (!oldest) break;
+    dnsCache.delete(oldest);
+  }
+  return addresses;
+}
+
+async function get(url: URL, signal: AbortSignal, agent?: Agent) {
+  signal.throwIfAborted();
+  const addresses = await resolvePublicAddresses(url, signal);
   signal.throwIfAborted();
   // Keep the original hostname for Host, SNI and TLS verification, but connect only to the checked IP.
   const pinned = addresses.find(({ family }) => family === 4) ?? addresses[0];
   return new Promise<IncomingMessage>((resolve, reject) => {
     const req = request(url, {
-      agent: false, family: pinned.family, signal,
+      agent: agent ?? false, family: pinned.family, signal,
       lookup: (_host, _options, callback) => callback(null, pinned.address, pinned.family),
       headers: { "user-agent": "Mozilla/5.0 (compatible; Juriscope Official Document Reader)" },
     }, (response) => {
@@ -76,12 +102,12 @@ async function get(url: URL, signal: AbortSignal) {
   });
 }
 
-export async function openOfficial(url: URL, signal: AbortSignal) {
+export async function openOfficial(url: URL, signal: AbortSignal, agent?: Agent) {
   for (let redirects = 0; redirects <= 4; redirects++) {
     let response: IncomingMessage | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        response = await get(url, signal);
+        response = await get(url, signal, agent);
       } catch (error) {
         if (error instanceof SourceFailure) throw error;
         if (attempt === 0 && !signal.aborted) continue;

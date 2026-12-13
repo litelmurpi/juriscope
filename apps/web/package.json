@@ -13,7 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed-dev": "node --env-file-if-exists=.env.local scripts/seed-dev-user.mjs",
-    "db:prewarm": "node --env-file-if-exists=.env.local scripts/prewarm-ai.mjs"
+    "db:prewarm": "node --env-file-if-exists=.env.local scripts/prewarm-ai.mjs",
+    "db:prewarm-regulations": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env.local scripts/prewarm-regulations.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^1.2.10",

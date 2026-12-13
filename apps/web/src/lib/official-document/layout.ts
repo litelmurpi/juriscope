@@ -12,7 +12,16 @@ export function textLayerCoverage(retained: number, source: number) {
   return source ? Math.min(retained / source, 1) : 0;
 }
 
-export async function readLayout(page: PdfPage, number: number, attachment: boolean) {
+export interface RawPageData {
+  viewportWidth: number;
+  viewportHeight: number;
+  fragments: Fragment[];
+  sourceCharacters: number;
+  rotated: boolean;
+  hasOperators: boolean;
+}
+
+export async function extractPageRawData(page: PdfPage): Promise<RawPageData> {
   const viewport = page.getViewport({ scale: 1 });
   const { items, styles } = await page.getTextContent({ disableNormalization: true });
   let sourceCharacters = 0;
@@ -33,8 +42,27 @@ export async function readLayout(page: PdfPage, number: number, attachment: bool
     });
   }
 
+  let hasOperators = false;
+  if (!sourceCharacters) {
+    const operators = await page.getOperatorList();
+    hasOperators = operators.fnArray.length > 0;
+  }
+
+  return {
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
+    fragments,
+    sourceCharacters,
+    rotated,
+    hasOperators,
+  };
+}
+
+export function buildPageLayout(raw: RawPageData, number: number, attachment: boolean) {
+  const { viewportWidth, viewportHeight, fragments, sourceCharacters, rotated, hasOperators } = raw;
+  const sortedFragments = [...fragments].sort((a, b) => a.y - b.y || a.x - b.x);
   const rows: Fragment[][] = [];
-  for (const fragment of fragments.sort((a, b) => a.y - b.y || a.x - b.x)) {
+  for (const fragment of sortedFragments) {
     const row = rows.at(-1);
     const baseline = row?.[0];
     if (baseline && fragment.y - baseline.y <= Math.max(1.5, Math.min(fragment.height, baseline.height) * 0.27)) {
@@ -47,13 +75,13 @@ export async function readLayout(page: PdfPage, number: number, attachment: bool
     row.sort((a, b) => a.x - b.x);
     const start = Math.round(row[0].x / 4) * 4;
     const right = Math.max(...row.map(({ x, width }) => x + width));
-    if (right - start > viewport.width / 3 && Math.abs(start + right - viewport.width) > 8) {
+    if (right - start > viewportWidth / 3 && Math.abs(start + right - viewportWidth) > 8) {
       margins.set(start, (margins.get(start) ?? 0) + 1);
     }
   }
   const margin = [...margins].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0]
     ?? Math.min(...rows.map((row) => row[0].x));
-  const bodyRight = Math.max(viewport.width - margin, 0);
+  const bodyRight = Math.max(viewportWidth - margin, 0);
   const lines: OfficialLine[] = [];
   const edges = new Map<OfficialLine, "top" | "bottom">();
   let inAttachment = attachment;
@@ -75,7 +103,7 @@ export async function readLayout(page: PdfPage, number: number, attachment: bool
       else cells[cells.length - 1] += separator + fragment.text;
       previous = fragment;
     }
-    const center = Math.abs(first.x + right - viewport.width) <= 12 && right - first.x < viewport.width * 0.7;
+    const center = Math.abs(first.x + right - viewportWidth) <= 12 && right - first.x < viewportWidth * 0.7;
     const align = center ? "center" : Math.abs(right - bodyRight) < 10
       ? first.x - margin > 28 ? "right" : "justify" : "left";
     const font = row.reduce((longest, item) => item.text.length > longest.text.length ? item : longest).font;
@@ -90,10 +118,15 @@ export async function readLayout(page: PdfPage, number: number, attachment: bool
       line.cells = cells;
       uncertainTable = true;
     }
-    if (first.y < viewport.height * 0.26) edges.set(line, "top");
-    else if (first.y > viewport.height * 0.82) edges.set(line, "bottom");
+    if (first.y < viewportHeight * 0.26) edges.set(line, "top");
+    else if (first.y > viewportHeight * 0.82) edges.set(line, "bottom");
     lines.push(line);
   }
 
-  return { lines, sourceCharacters, edges, inAttachment, uncertainTable, rotated };
+  return { lines, sourceCharacters, edges, inAttachment, uncertainTable, rotated, hasOperators };
+}
+
+export async function readLayout(page: PdfPage, number: number, attachment: boolean) {
+  const raw = await extractPageRawData(page);
+  return buildPageLayout(raw, number, attachment);
 }

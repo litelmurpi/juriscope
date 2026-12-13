@@ -784,6 +784,8 @@
 
 .hunkBlock {
   scroll-margin-top: 96px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
 }
 
 .inlineChapterRow {
@@ -1827,6 +1829,8 @@
   border-radius: 8px;
   scroll-margin-top: 96px;
   transition: background-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
 }
 
 .officialArticleFlagged {
@@ -2887,6 +2891,8 @@
   display: flex;
   flex-direction: column;
   border-bottom: 1px solid var(--line-hairline);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
 }
 
 .splitAlignedUnit:last-child {
