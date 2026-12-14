@@ -39,11 +39,9 @@ function itemIcon(kind: CollectionKind) {
 
 export function CollectionView({
   data,
-  embedded = false,
   basePath = "/koleksi",
 }: {
   data: Pick<CollectionPageData, "initialQuery" | "initialKind" | "items">;
-  embedded?: boolean;
   basePath?: string;
 }) {
   const { initialQuery: query, initialKind: activeFilter } = data;
@@ -60,12 +58,6 @@ export function CollectionView({
 
   return (
     <div className="space-y-6">
-      {!embedded ? (
-        <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
-          Koleksi saya
-        </h1>
-      ) : null}
-
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <form action={basePath} method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
           <label htmlFor="ws-collection-search" className="sr-only">

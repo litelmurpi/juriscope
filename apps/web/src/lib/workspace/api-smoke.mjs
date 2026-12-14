@@ -61,7 +61,6 @@ assert.equal((await call(analyze, 422, { method: "POST", json: { oldText: "a".re
 assert.equal((await call(analyze, 422, { method: "POST", json: { oldText: "", newText } })).body.code, "empty_input");
 console.log("Sandbox: 200 text/PDF/identical, 413 oversize, 415 unsupported, 422 scanned/empty/long");
 
-const summaryPath = "/api/workspace/summary";
 const demoPath = "/api/auth/sign-in/demo";
 if (process.argv.includes("--demo-unavailable")) {
   const { body, response } = await call(demoPath, 503, { method: "POST", json: {} });
@@ -69,7 +68,7 @@ if (process.argv.includes("--demo-unavailable")) {
   assert.equal(response.headers.get("set-cookie"), null);
   console.log("Demo login unavailable: 503 and no session cookie");
 } else if (noStorage) {
-  for (const path of [summaryPath, "/api/comparisons", "/api/collection", "/api/activity"]) {
+  for (const path of ["/api/comparisons", "/api/collection", "/api/activity"]) {
     assert.deepEqual((await call(path, 503)).body, { code: "storage_unavailable" });
   }
   console.log("Without DATABASE_URL: public Sandbox works and private routes return 503");
@@ -102,8 +101,7 @@ if (process.argv.includes("--demo-unavailable")) {
   }
   assert.equal(demoUsers[0], demoUsers[1]);
 
-  const emptySummary = { lastComparison: null, lastChat: null, collectionCount: 0, recentCollection: [], recentActivity: [] };
-  assert.deepEqual((await call(summaryPath, 200, { cookie: cookieA })).body, emptySummary);
+  assert.deepEqual((await call("/api/collection", 200, { cookie: cookieA })).body, { items: [] });
   assert.deepEqual((await call("/api/activity", 200, { cookie: cookieA })).body, { items: [] });
 
   const requestId = randomUUID();
@@ -120,16 +118,14 @@ if (process.argv.includes("--demo-unavailable")) {
 
   const renamed = { title: "Hasil Pasal 4" };
   assert.equal((await call(comparisonPath, 200, { method: "PATCH", cookie: cookieA, json: renamed })).body.title, renamed.title);
-  const { body: summary } = await call(summaryPath, 200, { cookie: cookieA });
-  assert.equal(summary.lastComparison.id, id);
-  assert.equal(summary.lastComparison.preview.length, 2);
-  assert.equal(summary.collectionCount, 1);
-  const saved = summary.recentCollection[0];
+  const { body: collection } = await call("/api/collection", 200, { cookie: cookieA });
+  assert.equal(collection.items.length, 1);
+  const saved = collection.items[0];
   assert.equal(saved.href, "/bandingkan/" + id);
   assert.equal(saved.title, renamed.title);
   assert.equal((await call("/api/collection?q=PASAL&kind=comparison", 200, { cookie: cookieA })).body.items[0].id, saved.id);
   assert.deepEqual((await call("/api/collection?q=none", 200, { cookie: cookieA })).body.items, []);
-  assert.deepEqual((await call(summaryPath, 200, { cookie: cookieB })).body, emptySummary);
+  assert.deepEqual((await call("/api/collection", 200, { cookie: cookieB })).body, { items: [] });
 
   const uploadInput = { id: randomUUID(), filename: "version.pdf", sizeBytes: pdf.length, extractedText: pdfResult.oldText };
   const uploadDocument = () => call("/api/uploads", [200, 201], { method: "POST", cookie: cookieA, json: uploadInput });
@@ -149,7 +145,6 @@ if (process.argv.includes("--demo-unavailable")) {
   const { body: chat } = await call("/api/chat/sessions", 201, { method: "POST", cookie: cookieA, json: chatInput });
   const chatPath = "/api/chat/sessions/" + chat.id;
   assert.deepEqual((await call(chatPath, 200, { cookie: cookieA })).body, { session: chat, messages: [] });
-  assert.deepEqual((await call(summaryPath, 200, { cookie: cookieA })).body.lastChat, { id: chat.id, title: chat.title });
 
   for (const [path, method, json] of [
     [comparisonPath, "GET"], [comparisonPath, "PATCH", renamed], [comparisonPath, "DELETE"],
@@ -162,12 +157,12 @@ if (process.argv.includes("--demo-unavailable")) {
   assert.deepEqual((await call("/api/collection", 200, { cookie: cookieB })).body, { items: [] });
   const savedByB = await call("/api/comparisons", 201, { method: "POST", cookie: cookieB, json: input });
   assert.notEqual(savedByB.body.comparison.id, id);
-  for (const path of [summaryPath, "/api/activity"]) {
+  for (const path of ["/api/collection", "/api/activity"]) {
     assert.deepEqual((await call(path, 401)).body, { code: "auth_required" });
   }
   assert.deepEqual((await call(comparisonPath, 200, { method: "DELETE", cookie: cookieA })).body, { success: true });
   assert.deepEqual((await call("/api/collection/" + saved.id, 404, { method: "DELETE", cookie: cookieA })).body, { code: "not_found" });
   assert.deepEqual((await call("/api/collection/" + document.id, 200, { method: "DELETE", cookie: cookieA })).body, { success: true });
-  console.log("Workspace: email/demo sessions, create/retry/read/rename/delete, summary, collection, upload and chat");
+  console.log("Workspace: email/demo sessions, create/retry/read/rename/delete, collection, upload and chat");
   console.log("Access: 404 for user B and 401 without a session");
 }

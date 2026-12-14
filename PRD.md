@@ -385,7 +385,6 @@ Field opsional `labelSource: "normalized"` menandai label yang dinormalisasi. Ba
 | `/api/uploads` | `POST` | Simpan dokumen hasil ekstraksi ke akun. |
 | `/api/uploads/[id]` | `GET` | Buka unggahan milik akun. |
 | `/api/activity` | `GET` | Daftar draf dan komentar terbit milik akun beserta tautan pasal. |
-| `/api/workspace/summary` | `GET` | Perbandingan terakhir dan cuplikannya, jumlah dan item koleksi terkini, aktivitas terkini, serta sesi chat terakhir jika ada. |
 | `/api/chat/sessions` | `POST` | Buat sesi asisten milik akun dengan konteks pasal, perbandingan, atau riset umum (`{ "kind": "general" }`). |
 | `/api/chat/sessions/[id]` | `GET` | Buka sesi dan pesan milik akun. |
 | `/api/chat/sessions/[id]/messages` | `POST` | Simpan pertanyaan dan jawaban berdasarkan sumber sesi milik akun. Sesi umum meriset sumber sebelum menyusun jawaban. |

@@ -103,7 +103,6 @@ assert.equal(answer.citations[0].unitId, analysis.units[0].id);
 const { body: history } = await call(chat, 200, { cookie });
 assert.deepEqual(history.messages.map(({ role }) => role), ["user", "assistant"]);
 assert.deepEqual(history.messages[1].citations, answer.citations);
-assert.equal((await call("/api/workspace/summary", 200, { cookie })).body.lastChat.id, session.id);
 
 const { body: explanation } = await call("/api/ai/explain", 200, {
   method: "POST", json: { articleRef: target, persona: "warga" },

@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-14 16:05 WIB] — `PRD.md` (v1.15)
+- **Pelaku:** AI Agent (Claude Code — Claude Opus 5.5)
+- **Perubahan:** Menghapus baris `/api/workspace/summary` dari tabel API §7 [PRD.md](PRD.md).
+- **Alasan:** Endpoint ringkasan dasbor `/ruang-kerja` tidak lagi dipanggil di mana pun setelah dasbor dipensiunkan; route, `getWorkspaceSummary`, dan `workspaceSummaryResponseSchema` ikut dihapus, smoke test beralih ke `/api/collection`.
+
 ### [2026-12-13 01:12 WIB] — `DESIGN.md` (v2.5 → v2.6)
 - **Pelaku:** AI Agent (Antigravity — Gemini 4 Hydrogen)
 - **Perubahan:** Memperbarui [DESIGN.md](DESIGN.md) Bagian 4 (`--radius-window`, `--radius-pill`) dan Bagian 6 untuk mendokumentasikan penyatuan kapsul `999px` pada pill navigasi, lencana/chip, tombol fitur, dan kolom cari peraturan (`.cnl-search-form` beserta tombol di dalamnya `.cnl-search-form button`, dengan adaptasi `24px` pada seluler `<= 600px` saat *wrapping*), sementara kartu, jendela *Vista*, potret, dan *dropdown* pencarian (`.cnl-search-dropdown`) tetap menggunakan `14px` (`[role="option"]` `10px`).

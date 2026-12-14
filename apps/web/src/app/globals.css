@@ -853,11 +853,6 @@
   outline-offset: 2px;
 }
 
-.ws-dark-card :where(a, button):focus-visible {
-  outline: 2px solid #ffffff;
-  outline-offset: 2px;
-}
-
 .ws-search-box:focus-within {
   border-color: var(--ws-ink);
   box-shadow: 0 0 0 1px var(--ws-ink);

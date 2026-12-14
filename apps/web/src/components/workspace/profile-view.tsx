@@ -237,7 +237,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
                 initialKind: collection.initialKind,
                 items: collection.items,
               }}
-              embedded
               basePath="/profil"
             />
           </section>
@@ -248,7 +247,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
                 initialKind: activity.initialKind,
                 items: activity.items,
               }}
-              embedded
             />
           </section>
         ) : (

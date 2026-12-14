@@ -1,11 +1,5 @@
 import type { ChatDetailResponse, ChatSession } from "@/lib/workspace/contract";
 
-export type WorkspaceNavKey =
-  | "home"
-  | "compare"
-  | "assistant"
-  | "profile";
-
 export type WorkspaceUser = {
   id: string;
   name: string;

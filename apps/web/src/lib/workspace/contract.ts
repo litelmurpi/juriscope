@@ -351,16 +351,6 @@ export const rdpuExportResponseSchema = z.object({
   }),
   articles: z.array(rdpuArticleSchema),
 });
-export const workspaceSummaryResponseSchema = z.object({
-  lastComparison: z.object({
-    ...comparisonSchema.omit({ oldText: true, newText: true }).shape,
-    preview: z.array(diffSegmentSchema),
-  }).nullable(),
-  collectionCount: z.number().int().nonnegative(),
-  recentCollection: z.array(collectionItemSchema),
-  recentActivity: z.array(commentSchema),
-  lastChat: chatSessionSchema.pick({ id: true, title: true }).nullable(),
-});
 
 export type WorkspaceErrorCode = z.infer<typeof workspaceErrorCodeSchema>;
 export type WorkspaceError = z.infer<typeof workspaceErrorSchema>;
@@ -394,4 +384,3 @@ export type ChatAnswerReason = z.infer<typeof chatAnswerReasonSchema>;
 export type SourceCitation = z.infer<typeof sourceCitationSchema>;
 export type AiExplanation = z.infer<typeof aiExplanationSchema>;
 export type CachedAiExplanation = AiExplanation & { mode?: "ai" | "fallback" };
-export type WorkspaceSummaryResponse = z.infer<typeof workspaceSummaryResponseSchema>;

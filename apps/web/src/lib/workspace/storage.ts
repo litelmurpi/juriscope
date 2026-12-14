@@ -1,13 +1,13 @@
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { type getDb } from "@/db";
 import { chatMessages, chatSessions, collectionItems, comments, comparisons, uploads } from "@/db/schema";
 import { analyzeComparison } from "./analysis";
 import type {
   ChatDetailResponse, ChatMessage, ChatSession, CollectionItem, CollectionQuery, Comment, Comparison,
-  ComparisonDetailResponse, Upload, WorkspaceSummaryResponse,
+  ComparisonDetailResponse, Upload,
 } from "./contract";
 
 export type WorkspaceDb = NonNullable<ReturnType<typeof getDb>>;
@@ -66,37 +66,6 @@ export function serializeChatSession(row: typeof chatSessions.$inferSelect): Cha
 export function serializeChatMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
   const { answer, createdAt, ...message } = row;
   return { ...message, ...answer, createdAt: createdAt.toISOString() };
-}
-
-export async function getWorkspaceSummary(db: WorkspaceDb, ownerId: string): Promise<WorkspaceSummaryResponse> {
-  const [[last], [collection], recentCollection, recentActivity, [lastChat]] = await Promise.all([
-    db.select().from(comparisons).where(eq(comparisons.ownerId, ownerId))
-      .orderBy(desc(comparisons.updatedAt), desc(comparisons.id)).limit(1),
-    db.select({ count: count() }).from(collectionItems).where(eq(collectionItems.ownerId, ownerId)),
-    db.select().from(collectionItems).where(eq(collectionItems.ownerId, ownerId))
-      .orderBy(desc(collectionItems.createdAt), desc(collectionItems.id)).limit(5),
-    activityQuery(db, ownerId).limit(5),
-    db.select({ id: chatSessions.id, title: chatSessions.title }).from(chatSessions)
-      .where(eq(chatSessions.ownerId, ownerId)).orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id)).limit(1),
-  ]);
-
-  let lastComparison: WorkspaceSummaryResponse["lastComparison"] = null;
-  if (last) {
-    const { oldText, newText, ...comparison } = serializeComparison(last);
-    const { units } = analyzeComparison(oldText, newText);
-    const preview = units.filter((unit) => unit.changeType !== "unchanged")
-      .flatMap((unit) => unit.segments.filter((segment) => segment.type !== "equal"))
-      .slice(0, 6).map(({ type, value }) => ({ type, value: value.slice(0, 160) }));
-    lastComparison = { ...comparison, preview };
-  }
-
-  return {
-    lastComparison,
-    collectionCount: collection?.count ?? 0,
-    recentCollection: recentCollection.map(serializeCollectionItem),
-    recentActivity: recentActivity.map(serializeComment),
-    lastChat: lastChat ?? null,
-  };
 }
 
 export async function getWorkspaceCollection(db: WorkspaceDb, ownerId: string, { q, kind }: CollectionQuery) {
