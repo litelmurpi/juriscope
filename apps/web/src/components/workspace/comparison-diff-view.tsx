@@ -212,7 +212,7 @@ function RiskCards({
                 key={other.id}
                 type="button"
                 onClick={() => onSelectUnit(other.id)}
-                className="ws-interactive inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-2.5 text-[12px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                className="ws-interactive inline-flex min-h-[34px] items-center gap-1 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-2.5 text-[12px] font-medium text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
               >
                 <span>{other.label}</span>
                 <span className="ws-tabular text-[var(--ws-ink-muted)]">({other.risks.length})</span>
@@ -404,7 +404,7 @@ export function ComparisonDiffView({
             <button
               type="button"
               onClick={onEditInput}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
               <Edit3 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Ubah input</span>
@@ -412,7 +412,7 @@ export function ComparisonDiffView({
           ) : mode === "saved" ? (
             <Link
               href="/bandingkan"
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
               <FileDiff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Bandingkan versi baru</span>
@@ -424,7 +424,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
             >
               <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{saving ? "Menyimpan..." : "Simpan hasil"}</span>
@@ -438,7 +438,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={handleAskAssistant}
               disabled={startingChat}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-60"
             >
               {startingChat ? (
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
@@ -461,7 +461,7 @@ export function ComparisonDiffView({
             type="button"
             onClick={handleAskAssistant}
             disabled={startingChat}
-            className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
+            className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -480,7 +480,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
+              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Coba lagi</span>
@@ -518,7 +518,7 @@ export function ComparisonDiffView({
               type="button"
               aria-expanded={showDetails}
               onClick={() => setShowDetails((prev) => !prev)}
-              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
               {showDetails ? (
                 <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -572,7 +572,7 @@ export function ComparisonDiffView({
             <button
               type="button"
               onClick={onEditInput}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
               <Edit3 className="h-4 w-4" aria-hidden="true" />
               <span>Ubah input</span>
