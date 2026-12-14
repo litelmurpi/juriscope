@@ -348,7 +348,12 @@ describe("researchChat & researchStateMessage", () => {
     expect(powersSource?.text).toContain("memegang kekuasaan pemerintahan");
   });
 
-  it("returns ready with verified official sources for legal questions", async () => {
+  it.each([
+    [{ pdf_url: "https://peraturan.go.id/files/uud1945.pdf" }, "/pasal/akn/id/act/uud/1945/0#pasal-4"],
+    [{ official_url: "https://peraturan.bpk.go.id/Download/12345/UUD1945.pdf", pdf_url: "https://peraturan.go.id/files/uud1945.pdf" }, "/pasal/akn/id/act/uud/1945/0#pasal-4"],
+    [{ official_url: "https://peraturan.bpk.go.id/Download/12345" }, "/pasal/akn/id/act/uud/1945/0#pasal-4"],
+    [{ official_url: "https://peraturan.bpk.go.id/Details/12345/uud-1945" }, "https://peraturan.bpk.go.id/Details/12345/uud-1945"],
+  ])("returns ready with verified official sources linked to a web page, never a PDF (%o)", async (lawSource, expectedHref) => {
     generateWithGeminiDetailedMock
       .mockResolvedValueOnce({
         ok: true,
@@ -390,7 +395,7 @@ describe("researchChat & researchStateMessage", () => {
               frbr_uri: "/akn/id/act/uud/1945/0",
               status: "berlaku",
               promulgation: { tanggal_berlaku: "1945-08-18" },
-              source: { pdf_url: "https://peraturan.go.id/files/uud1945.pdf" },
+              source: lawSource,
             },
           }),
         }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -430,7 +435,7 @@ describe("researchChat & researchStateMessage", () => {
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0]).toMatchObject({
       unitId: "akn/id/act/uud/1945/0#pasal-4",
-      href: "https://peraturan.go.id/files/uud1945.pdf#page=2",
+      href: expectedHref,
       label: "Pasal 4 UUD 1945",
       side: "after",
     });
@@ -1194,7 +1199,7 @@ describe("researchChat & researchStateMessage", () => {
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0]).toMatchObject({
       unitId: "akn/id/act/uu/2026/27#penutup",
-      href: "https://jdih.kemnaker.go.id/asset/data_puu/2026uu027.pdf#page=88",
+      href: "/pasal/akn/id/act/uu/2026/27#penutup",
       label: "Pengesahan UU 27/2026",
       side: "after",
     });

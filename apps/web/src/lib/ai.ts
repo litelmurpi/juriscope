@@ -133,9 +133,25 @@ export interface ChatReplyPoint {
 }
 
 export interface ChatReplyOutput {
+  summaryHeading?: string;
+  stepsHeading?: string;
   summary: ChatReplyPoint;
   steps: ChatReplyPoint[];
   followUp: string;
+}
+
+export const DEFAULT_SUMMARY_HEADING = "Gambaran umum";
+export const DEFAULT_STEPS_HEADING = "Yang perlu diperhatikan";
+
+/** Cleans a model-written section heading: no markers, Markdown, or duplicate "I." / "II." numbering. */
+export function cleanSectionHeading(raw: string | undefined, fallback: string): string {
+  const heading = stripModelCitationMarkers(raw ?? "")
+    .replace(/^#+\s*/, "")
+    .replace(/\*\*/g, "")
+    .replace(/^(?:[IVX]+|\d+)[.)]\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return heading || fallback;
 }
 
 export interface ChatPassage {
@@ -411,11 +427,10 @@ function buildReadableSourcedFallback(params: {
     : "Berikut aturan yang relevan dengan pertanyaanmu:";
 
   const answer = [
-    "## Jawaban singkat",
+    `## I. ${DEFAULT_SUMMARY_HEADING}`,
     intro,
-    "## Langkah yang perlu dicek",
+    `## II. ${DEFAULT_STEPS_HEADING}`,
     items.join("\n"),
-    "## Langkah lanjutan",
     `Saran umum (bukan dari sumber): ${guidance.join(" ")}`,
     readingNotice,
   ].join("\n\n");
@@ -532,12 +547,12 @@ export function buildChatReply(params: {
     );
 
     const answer = [
-      "## Jawaban singkat",
+      `## I. ${cleanSectionHeading(output.summaryHeading, DEFAULT_SUMMARY_HEADING)}`,
       summaryText,
       ...(formattedSteps.length
-        ? ["## Langkah yang perlu dicek", formattedSteps.join("\n")]
+        ? [`## II. ${cleanSectionHeading(output.stepsHeading, DEFAULT_STEPS_HEADING)}`, formattedSteps.join("\n")]
         : []),
-      ...(sanitizedFollowUp ? ["## Yang masih perlu diketahui", sanitizedFollowUp] : []),
+      ...(sanitizedFollowUp ? [sanitizedFollowUp] : []),
       readingNotice,
     ].join("\n\n");
     return { metadata: { mode: "ai", citations }, answer };

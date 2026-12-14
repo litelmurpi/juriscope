@@ -589,8 +589,41 @@ describe("generateWithGeminiDetailed & generateWithGemini", () => {
     });
     expect(droppedSummaryReply.metadata.mode).toBe("ai");
     expect(droppedSummaryReply.answer).toContain("Ringkasan utama belum terhubung ke kutipan sumber secara pasti");
-    expect(droppedSummaryReply.answer).toContain("## Langkah yang perlu dicek");
+    expect(droppedSummaryReply.answer).toContain("## I. Gambaran umum");
+    expect(droppedSummaryReply.answer).toContain("## II. Yang perlu diperhatikan");
     expect(droppedSummaryReply.answer).toContain("1. Pemerintah daerah mendampingi sertifikasi standar");
+  });
+
+  it("assembles Lexpand-style memo sections with model headings and a header-less closing summary", () => {
+    const source = {
+      unitId: "akn/id/act/pp/2025/28#pasal-124",
+      label: "Pasal 124 PP 28/2025",
+      href: "/pasal/akn/id/act/pp/2025/28#pasal-124",
+      side: "after" as const,
+      text: "Pemerintah daerah memberikan pendampingan sertifikasi standar bagi pelaku usaha mikro dan kecil.",
+    };
+    const reply = buildChatReply({
+      question: "Apakah usaha kecil mendapat pendampingan sertifikasi?",
+      sources: [source],
+      passages: [{ label: source.label, side: source.side, excerpts: [source.text] }],
+      output: {
+        summaryHeading: "I. Apakah usaha kecil mendapat pendampingan?",
+        stepsHeading: "## II. **Langkah yang perlu ditempuh**",
+        summary: { text: "**Ya, dari pemerintah daerah.** Pemerintah daerah memberikan pendampingan sertifikasi standar.", evidence: [{ source: 0, excerpt: 0 }] },
+        steps: [{ text: "**Hubungi pemerintah daerah.** Pemerintah daerah memberikan pendampingan sertifikasi standar bagi usaha mikro dan kecil.", evidence: [{ source: 0, excerpt: 0 }] }],
+        followUp: "Singkatnya, usaha kecil dapat meminta pendampingan sertifikasi.",
+      },
+      compare: false,
+      generalSession: true,
+      noSourceMessage: "no-source",
+    });
+    const sections = reply.answer.split("\n\n");
+    expect(sections[0]).toBe("## I. Apakah usaha kecil mendapat pendampingan?");
+    expect(sections[1]).toMatch(/^\*\*Ya, dari pemerintah daerah\.\*\* .* \[1\]$/);
+    expect(sections[2]).toBe("## II. Langkah yang perlu ditempuh");
+    expect(sections[3]).toMatch(/^1\. \*\*Hubungi pemerintah daerah\.\*\*/);
+    expect(sections[4]).toBe("Singkatnya, usaha kecil dapat meminta pendampingan sertifikasi.");
+    expect(reply.answer).not.toMatch(/Jawaban singkat|Langkah yang perlu dicek|Yang masih perlu diketahui/);
   });
 
   it("keeps only the latest closing source (2025 over 2014) and keeps ttd. signature blocks intact", () => {

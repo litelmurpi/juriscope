@@ -46,6 +46,7 @@ import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar";
 import { signOut, useSession } from "@/lib/auth-client";
 import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
 import { toUnifiedPasalHref } from "@/lib/regulation-search";
+import { formatInlineSourceLabel, resolveWebCitationHref } from "@/lib/workspace/citation-links";
 import {
   hasFallbackSourceSummary,
   shouldShowAssistantActions,
@@ -433,6 +434,49 @@ function InlineSegments({ segments }: { segments: AssistantInlineSegment[] }) {
   );
 }
 
+function InlineSourceLink({ source }: { source: SourceCitation }) {
+  const href = resolveWebCitationHref(source);
+  const external = href.startsWith("https://");
+  return (
+    <Link
+      href={href}
+      target={external ? "_blank" : undefined}
+      rel={external ? "noopener noreferrer" : undefined}
+      title={source.label}
+      aria-label={`Sumber: ${source.label}`}
+      className="font-medium text-[var(--ws-ink)] underline decoration-[var(--ws-ink-muted)] decoration-1 underline-offset-[3px] hover:decoration-[var(--ws-ink)]"
+    >
+      {formatInlineSourceLabel(source)}
+    </Link>
+  );
+}
+
+function FallbackInline({ text, citations }: { text: string; citations: SourceCitation[] }) {
+  return (
+    <>
+      {text.split(/(\*\*[^*\n]+\*\*|(?:\s*\[\d+\])+)/g).map((part, i) => {
+        const bold = /^\*\*([^*\n]+)\*\*$/.exec(part);
+        if (bold) return <strong key={i} className="font-semibold text-[var(--ws-ink)]">{bold[1]}</strong>;
+        if (!/^(?:\s*\[\d+\])+$/.test(part)) return part;
+        // Consecutive markers "[1] [2]" render as one Lexpand-style group: (Pasal A; Pasal B).
+        const sources = [...part.matchAll(/\[(\d+)\]/g)]
+          .map((m) => citations[Number(m[1]) - 1])
+          .filter((source): source is SourceCitation => Boolean(source));
+        if (!sources.length) return part;
+        return (
+          <span key={i}>
+            {" ("}
+            {sources.map((source, j) => (
+              <span key={j}>{j > 0 ? "; " : null}<InlineSourceLink source={source} /></span>
+            ))}
+            {")"}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function AssistantStructuredBody({
   blocks,
   fallbackContent,
@@ -443,29 +487,29 @@ function AssistantStructuredBody({
   citations: SourceCitation[];
 }) {
   if (!blocks || blocks.length === 0) {
-    let activeSectionHeading = "";
     return (
       <div className="space-y-3 break-words text-[14px] leading-[1.65] text-[var(--ws-ink)]">
         {fallbackContent.split("\n\n").map((section, index) => {
           if (section.startsWith("## ")) {
-            activeSectionHeading = section.slice(3).trim();
-            return <h3 key={index} className="text-[16px] font-bold">{activeSectionHeading}</h3>;
+            return (
+              <h3 key={index} className="pt-1 text-[15.5px] font-bold leading-[1.35] text-[var(--ws-ink)] sm:text-[16px]">
+                {section.slice(3).trim()}
+              </h3>
+            );
           }
-          const allowCitationLinks = activeSectionHeading === "Jawaban singkat" ||
-            activeSectionHeading === "Langkah yang perlu dicek";
-          return (
-            <p key={index} className="whitespace-pre-wrap">
-              {allowCitationLinks
-                ? section.split(/(\[\d+\])/g).map((part, i) => {
-                    const marker = /^\[(\d+)\]$/.exec(part);
-                    const source = marker && citations[Number(marker[1]) - 1];
-                    return source ? <Link key={i} href={toUnifiedPasalHref(source.href)} aria-label={source.label}
-                      target={source.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer"
-                      title={source.label} className="font-semibold underline underline-offset-2">{part}</Link> : part;
-                  })
-                : section}
-            </p>
-          );
+          const inline = (text: string) => <FallbackInline text={text} citations={citations} />;
+          const lines = section.split("\n").filter((line) => line.trim());
+          const ordered = lines.length > 0 && lines.every((line) => /^\s*\d+[.)]\s+/.test(line));
+          const bulleted = lines.length > 0 && lines.every((line) => /^\s*[-•*]\s+/.test(line));
+          if (ordered || bulleted) {
+            const items = lines.map((line, i) => (
+              <li key={i} className="pl-1">{inline(line.replace(/^\s*(?:\d+[.)]|[-•*])\s+/, ""))}</li>
+            ));
+            return ordered
+              ? <ol key={index} className="list-decimal space-y-2.5 pl-5">{items}</ol>
+              : <ul key={index} className="list-disc space-y-2 pl-5">{items}</ul>;
+          }
+          return <p key={index} className="whitespace-pre-wrap">{inline(section)}</p>;
         })}
       </div>
     );
@@ -520,9 +564,9 @@ function ExpandableCitationCard({
     <div className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)]">
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <Link
-          href={toUnifiedPasalHref(citation.href)}
-          target={citation.href.startsWith("https://") ? "_blank" : undefined}
-          rel="noreferrer"
+          href={resolveWebCitationHref(citation)}
+          target={resolveWebCitationHref(citation).startsWith("https://") ? "_blank" : undefined}
+          rel="noopener noreferrer"
           className="ws-interactive inline-flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:underline hover:underline-offset-2"
         >
           <Link2
@@ -562,9 +606,9 @@ function ExpandableCitationCard({
             “{citation.quote}”
           </blockquote>
           <Link
-            href={toUnifiedPasalHref(citation.href)}
-            target={citation.href.startsWith("https://") ? "_blank" : undefined}
-            rel="noreferrer"
+            href={resolveWebCitationHref(citation)}
+            target={resolveWebCitationHref(citation).startsWith("https://") ? "_blank" : undefined}
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ws-ink)] underline underline-offset-4 hover:text-[var(--ws-ink-muted)]"
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />

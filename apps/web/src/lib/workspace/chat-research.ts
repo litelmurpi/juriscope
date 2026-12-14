@@ -6,7 +6,7 @@ import {
   type GroundingSource,
 } from "../ai";
 import { flattenArticles, getOfficialDocument } from "../official-document";
-import type { OfficialDocument, OfficialNode } from "../official-document/types";
+import type { OfficialNode } from "../official-document/types";
 import { regulationPath } from "../pasal-id";
 
 const endpoint = "https://mcp.pasal.id/mcp";
@@ -344,11 +344,17 @@ function isTrustedCitationUrl(value: string | null | undefined): value is string
   );
 }
 
+// Citation links must open a web page; PDF/download URLs trigger file downloads on JDIH/BPK hosts.
+function isWebPageCitationUrl(value: string | null | undefined): value is string {
+  if (!isTrustedCitationUrl(value)) return false;
+  const url = new URL(value);
+  return !/\.pdf(?:$|[?#])/i.test(value) && !/\/download(?:\/|$)/i.test(url.pathname);
+}
+
 function safeReadLawHref(law: z.infer<typeof lawContext>["law"], path: string | undefined, anchor: string): string {
-  if (isTrustedCitationUrl(law.source?.official_url)) return law.source.official_url;
-  if (isTrustedCitationUrl(law.source?.pdf_url)) return law.source.pdf_url;
-  if (path) return `/regulasi/${path}#${anchor}`;
-  if (isTrustedCitationUrl(law.law_url)) return `${law.law_url.split("#")[0]}#${anchor}`;
+  if (isWebPageCitationUrl(law.source?.official_url)) return law.source.official_url;
+  if (path) return `/pasal/${path}#${anchor}`;
+  if (isWebPageCitationUrl(law.law_url)) return `${law.law_url.split("#")[0]}#${anchor}`;
   return "/cari";
 }
 
@@ -576,14 +582,8 @@ function buildDeterministicReadings(
   return readings;
 }
 
-function sourceHref(doc: OfficialDocument, path: string, anchor: string, startPage: number) {
-  let page = startPage;
-  const pdf = doc.sources.find((source) => {
-    if (page <= source.pages) return true;
-    page -= source.pages;
-    return false;
-  });
-  return pdf ? pdf.url + "#page=" + page : "/regulasi/" + path + "#" + anchor;
+function sourceHref(path: string, anchor: string, officialUrl?: string | null) {
+  return isWebPageCitationUrl(officialUrl) ? officialUrl : "/pasal/" + path + "#" + anchor;
 }
 
 function collectClosingNodes(nodes: OfficialNode[], insideElucidation = false): OfficialNode[] {
@@ -819,7 +819,7 @@ export async function researchChat(
               if (!article?.text.trim()) continue;
               extracted.push({
                 unitId: path + "#" + article.anchor,
-                href: sourceHref(official.document, path, article.anchor, article.page),
+                href: sourceHref(path, article.anchor, choice.context.law.source?.official_url),
                 label: `Pasal ${number} ${citationLabel}`,
                 side: "after",
                 text: article.text.slice(0, 4800),
@@ -840,7 +840,7 @@ export async function researchChat(
             const parsedEnactment = parseIndonesianEnactmentDate(text) ?? (date ? parseIndonesianEnactmentDate(date) : undefined);
             extracted.push({
               unitId: path + "#" + closingNode.id,
-              href: sourceHref(official.document, path, closingNode.id, closingNode.pageStart),
+              href: sourceHref(path, closingNode.id, choice.context.law.source?.official_url),
               label: `Pengesahan ${citationLabel}`,
               side: "after",
               text: text.slice(0, 4800),
