@@ -34,6 +34,9 @@ export default async function AssistantListPage({
     context?: string | string[];
     sumber?: string | string[];
     simulasi?: string | string[];
+    alat?: string | string[];
+    simpan?: string | string[];
+    mode?: string | string[];
   }>;
 }) {
   const params = await searchParams;
@@ -53,12 +56,18 @@ export default async function AssistantListPage({
     : null;
   const initialSimulation = process.env.NODE_ENV === "development"
     ? parseSimulationMode(firstString(params.simulasi)) : null;
+  const initialTool = firstString(params.alat) === "bandingkan" ? "compare" : "chat";
+  const compareAutoSave = firstString(params.simpan) === "1";
+  const compareInitialMode = firstString(params.mode) === "tempel" ? "paste" : "pdf";
 
   return (
     <AssistantSessionListView
       data={data}
       initialContext={initialContext}
       initialSimulation={initialSimulation}
+      initialTool={initialTool}
+      compareAutoSave={compareAutoSave}
+      compareInitialMode={compareInitialMode}
     />
   );
 }

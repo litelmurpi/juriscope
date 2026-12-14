@@ -41,7 +41,13 @@ const STANCE_LABELS = {
   oppose: "Tolak",
 } as const;
 
-export function ActivityView({ data }: { data: ActivityPageData }) {
+export function ActivityView({
+  data,
+  embedded = false,
+}: {
+  data: Pick<ActivityPageData, "initialKind" | "items">;
+  embedded?: boolean;
+}) {
   const [activeFilter, setActiveFilter] = useState<FilterKind>(data.initialKind);
 
   const filteredItems = useMemo(() => {
@@ -52,9 +58,11 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
 
   return (
     <div className="space-y-6">
-      <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
-        Aktivitas saya
-      </h1>
+      {!embedded ? (
+        <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
+          Aktivitas saya
+        </h1>
+      ) : null}
 
       <div
         role="group"

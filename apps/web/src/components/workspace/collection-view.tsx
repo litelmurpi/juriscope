@@ -37,31 +37,44 @@ function itemIcon(kind: CollectionKind) {
   }
 }
 
-export function CollectionView({ data }: { data: CollectionPageData }) {
+export function CollectionView({
+  data,
+  embedded = false,
+  basePath = "/koleksi",
+}: {
+  data: Pick<CollectionPageData, "initialQuery" | "initialKind" | "items">;
+  embedded?: boolean;
+  basePath?: string;
+}) {
   const { initialQuery: query, initialKind: activeFilter } = data;
   const hasFilters = !!query || activeFilter !== "all";
+  const isProfilePath = basePath === "/profil";
 
   function collectionHref(nextQuery: string, kind: FilterKind) {
     const params = new URLSearchParams();
+    if (isProfilePath) params.set("tab", "koleksi");
     if (nextQuery) params.set("q", nextQuery);
     if (kind !== "all") params.set("jenis", kind);
-    return params.size ? `/koleksi?${params}` : "/koleksi";
+    return params.size ? `${basePath}?${params}` : basePath;
   }
 
   return (
     <div className="space-y-6">
-      <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
-        Koleksi saya
-      </h1>
+      {!embedded ? (
+        <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
+          Koleksi saya
+        </h1>
+      ) : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <form action="/koleksi" method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
+        <form action={basePath} method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
           <label htmlFor="ws-collection-search" className="sr-only">
             Cari di koleksi
           </label>
           <button type="submit" aria-label="Cari" className="flex h-8 w-7 shrink-0 items-center justify-center text-[var(--ws-ink-muted)]">
             <Search className="h-4 w-4" aria-hidden="true" />
           </button>
+          {isProfilePath ? <input type="hidden" name="tab" value="koleksi" /> : null}
           {activeFilter !== "all" && <input type="hidden" name="jenis" value={activeFilter} />}
           <input
             id="ws-collection-search"
@@ -160,7 +173,7 @@ export function CollectionView({ data }: { data: CollectionPageData }) {
             {query.trim() ? ` untuk "${query.trim()}"` : ""}
           </p>
           <a
-            href="/koleksi"
+            href={collectionHref("", "all")}
             className="ws-interactive mt-3 inline-flex min-h-[40px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
           >
             Atur ulang filter

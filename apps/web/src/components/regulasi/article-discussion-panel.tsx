@@ -515,11 +515,11 @@ export function ArticleDiscussionPanel({
             </div>
           </div>
           <Link
-            href="/aktivitas"
+            href="/profil?tab=aktivitas"
             className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-white"
           >
             <History className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Buka Aktivitas saya</span>
+            <span>Buka Aktivitas di Profil</span>
           </Link>
         </div>
       ) : null}

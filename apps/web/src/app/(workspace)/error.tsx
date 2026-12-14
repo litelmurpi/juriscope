@@ -12,8 +12,8 @@ export default function WorkspaceError({ reset }: { reset: () => void }) {
     <main className="ws-root min-h-dvh px-4 py-8">
       <div className="mx-auto max-w-xl">
         <WorkspaceErrorCard
-          title="Ruang kerja gagal dimuat"
-          message="Penyimpanan ruang kerja sedang tidak tersedia."
+          title="Halaman gagal dimuat"
+          message="Layanan sedang tidak tersedia. Coba muat ulang beberapa saat lagi."
           onRetry={() => startTransition(() => {
             router.refresh();
             reset();

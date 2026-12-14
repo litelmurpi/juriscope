@@ -1063,7 +1063,7 @@ export function OfficialReaderWorkspace({
           ) : null}
 
           {saved ? (
-            <Link href="/koleksi" className={`${styles.pillButton} ${styles.pillButtonActive}`}>
+            <Link href="/profil?tab=koleksi" className={`${styles.pillButton} ${styles.pillButtonActive}`}>
               <Check className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Tersimpan di koleksi</span>
             </Link>

@@ -1,12 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { Moon, Search, Sun } from "lucide-react"
+import { Activity, History, LogOut, MessageSquare, Search, Settings } from "lucide-react"
 import JuriscopeMark from "./juriscope-mark"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
 import { buildReadHref, findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
 import { POPULAR_TOPICS } from "@/lib/regulation-catalog"
-import { useSession } from "@/lib/auth-client"
+import { signOut, useSession } from "@/lib/auth-client"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 
@@ -88,9 +88,7 @@ const MONOCHROME = {
 const DEFAULT_NAV = [
   { label: "Beranda", href: "/" },
   { label: "Jelajah", href: "/jelajah" },
-  { label: "Cara kerja", href: "#product" },
-  { label: "Demo", href: "#demo" },
-  { label: "Istilah", href: "/istilah" },
+  { label: "Cara Kerja", href: "#product" },
   { label: "Tentang", href: "/about" },
 ]
 
@@ -138,7 +136,7 @@ const DEFAULT_CTA = { title: "Pasal mana yang\ningin kamu telusuri?", action: "C
 const DEFAULT_FOOTER = {
   columns: [
     { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "#talk" }, { label: "Topik", href: "#customers" }] },
-    { title: "Alat", links: [{ label: "Bandingkan pasal", href: "#demo" }] },
+    { title: "Alat", links: [{ label: "Bandingkan versi", href: "/bandingkan" }, { label: "Tanya Juris", href: "/asisten" }] },
     { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Istilah & singkatan", href: "/istilah" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
   ],
 }
@@ -220,6 +218,22 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-signin-label{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cnl-signin-avatar{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:11px;font-weight:700;line-height:1;flex:none}
 .cnl-pill.is-lg .cnl-signin-avatar{width:26px;height:26px;font-size:12px}
+.cnl-profile-wrap{position:relative;display:inline-flex;align-items:center}
+.cnl-avatar-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:13px;font-weight:700;line-height:1;overflow:hidden;border:1.5px solid transparent;transition:transform .2s var(--cnl-ease),box-shadow .2s,border-color .2s}
+.cnl-avatar-btn.is-lg{width:44px;height:44px;font-size:15px}
+.cnl-avatar-btn:hover,.cnl-avatar-btn[aria-expanded=true]{box-shadow:0 0 0 3px var(--cnl-soft)}
+.cnl-avatar-btn img{width:100%;height:100%;object-fit:cover;display:block}
+.cnl-profile-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:70;width:220px;border-radius:14px;border:1px solid var(--cnl-line);background:var(--cnl-card);color:var(--cnl-card-ink);padding:6px;box-shadow:0 14px 36px -8px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.06);animation:cnl-fade .18s var(--cnl-ease)}
+.cnl-profile-menu.is-up{top:auto;bottom:calc(100% + 10px);left:0;right:auto}
+.cnl-profile-head{display:block;padding:8px 10px;border-radius:10px;transition:background-color .15s}
+.cnl-profile-head:hover{background:var(--cnl-card-soft)}
+.cnl-profile-name{font-size:13.5px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cnl-profile-email{margin-top:2px;font-size:11.5px;color:var(--cnl-card-mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cnl-profile-sep{height:1px;background:var(--cnl-card-line);margin:5px 4px}
+.cnl-profile-item{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;border-radius:9px;font-size:13.5px;font-weight:500;color:var(--cnl-card-ink);transition:background-color .15s}
+.cnl-profile-item:hover{background:var(--cnl-card-soft)}
+.cnl-profile-item:disabled{opacity:.5;cursor:not-allowed}
+.cnl-profile-item svg{flex:none;color:var(--cnl-card-mute)}
 .cnl-pill.cnl-signin:disabled{opacity:.65}
 .cnl-roll{position:relative;display:inline-block;overflow:hidden;height:1.3em;line-height:1.3em}
 .cnl-roll>span{display:block;transition:transform .5s var(--cnl-ease)}
@@ -891,7 +905,7 @@ function Words({ text }: { text: string }) {
 
 function resolveAccountDisplay(name?: string | null): { label: string; initial: string | null } {
   const trimmed = name?.trim() ?? ""
-  if (!trimmed) return { label: "Dashboard", initial: null }
+  if (!trimmed) return { label: "Profil", initial: null }
   return { label: trimmed, initial: trimmed[0].toUpperCase() }
 }
 
@@ -902,8 +916,6 @@ function Nav({
   logo,
   nav,
   login,
-  theme = "light",
-  onToggleTheme,
   onNav,
 }: {
   brand: string
@@ -911,7 +923,7 @@ function Nav({
   currentPage?: string
   logo?: React.ReactNode
   nav: CnlLink[]
-  login: CnlLink | null
+  login?: CnlLink | null
   theme?: "light" | "dark"
   onToggleTheme?: () => void
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
@@ -921,7 +933,11 @@ function Nav({
   const [scrolled, setScrolled] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
   const [open, setOpen] = React.useState(false)
+  const [profileOpen, setProfileOpen] = React.useState(false)
+  const [signingOut, setSigningOut] = React.useState(false)
   const links = React.useRef(null as HTMLDivElement | null)
+  const profileWrapRef = React.useRef(null as HTMLDivElement | null)
+  const mobileProfileWrapRef = React.useRef(null as HTMLDivElement | null)
 
   React.useEffect(() => {
     let last = window.scrollY
@@ -938,11 +954,41 @@ function Nav({
   }, [])
 
   React.useEffect(() => {
-    if (!open) return
-    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    if (!open && !profileOpen) return
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false)
+        setProfileOpen(false)
+      }
+    }
     window.addEventListener("keydown", k)
     return () => window.removeEventListener("keydown", k)
-  }, [open])
+  }, [open, profileOpen])
+
+  React.useEffect(() => {
+    if (!profileOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (profileWrapRef.current?.contains(target) || mobileProfileWrapRef.current?.contains(target)) return
+      setProfileOpen(false)
+    }
+    window.addEventListener("pointerdown", onPointerDown)
+    return () => window.removeEventListener("pointerdown", onPointerDown)
+  }, [profileOpen])
+
+  async function handleLogout() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await signOut()
+      setProfileOpen(false)
+      setOpen(false)
+      window.location.assign("/")
+    } catch {
+      setSigningOut(false)
+    }
+  }
 
   const hover = (e: React.PointerEvent | React.FocusEvent) => {
     const box = links.current
@@ -953,44 +999,125 @@ function Nav({
     box.style.setProperty("--cnl-lo", "1")
   }
   const out = () => links.current && links.current.style.setProperty("--cnl-lo", "0")
-  const isDark = theme === "dark"
-  const themeLabel = isDark ? "Ubah ke tema terang" : "Ubah ke tema gelap"
 
   const renderAuthButton = (isMobile: boolean) => {
     if (!login) return null
     const sizeClass = isMobile ? " is-lg" : ""
+    const closeMenu = () => {
+      setProfileOpen(false)
+      if (isMobile) setOpen(false)
+    }
     if (activeUser) {
       const { label, initial } = resolveAccountDisplay(activeUser.name)
+      const avatarUrl = typeof activeUser.image === "string" && activeUser.image.trim() ? activeUser.image.trim() : null
       return (
-        <a
-          className={`cnl-pill cnl-signin is-account${sizeClass}`}
-          href="/ruang-kerja"
-          title={label}
-          aria-label={label}
-          onClick={isMobile ? () => setOpen(false) : undefined}
+        <div
+          className="cnl-profile-wrap"
+          ref={isMobile ? mobileProfileWrapRef : profileWrapRef}
         >
-          <span className="cnl-signin-avatar" aria-hidden="true">
-            {initial ?? <Icon name="user" size={12} stroke={2} />}
-          </span>
-          <span className="cnl-signin-label">{label}</span>
-        </a>
+          <button
+            type="button"
+            className={`cnl-avatar-btn${sizeClass}`}
+            aria-label={`Menu profil ${label}`}
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+            title={label}
+            onClick={() => setProfileOpen((prev) => !prev)}
+          >
+            {avatarUrl ? (
+              <img src={avatarUrl} alt={label} referrerPolicy="no-referrer" />
+            ) : (
+              initial ?? <Icon name="user" size={16} stroke={2} />
+            )}
+          </button>
+
+          {profileOpen ? (
+            <div
+              role="menu"
+              aria-label="Menu profil"
+              className={`cnl-profile-menu${isMobile ? " is-up" : ""}`}
+            >
+              <a
+                href="/profil"
+                role="menuitem"
+                className="cnl-profile-head"
+                onClick={closeMenu}
+              >
+                <div className="cnl-profile-name">{label}</div>
+                {activeUser.email ? (
+                  <div className="cnl-profile-email">{activeUser.email}</div>
+                ) : null}
+              </a>
+              <div className="cnl-profile-sep" role="separator" />
+              <a
+                href="/profil?tab=koleksi"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={closeMenu}
+              >
+                <History size={15} aria-hidden="true" />
+                <span>History</span>
+              </a>
+              <a
+                href="/profil?tab=aktivitas"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={closeMenu}
+              >
+                <Activity size={15} aria-hidden="true" />
+                <span>Activity</span>
+              </a>
+              <a
+                href="/profil?tab=pengaturan"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={closeMenu}
+              >
+                <Settings size={15} aria-hidden="true" />
+                <span>Setting</span>
+              </a>
+              <div className="cnl-profile-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                disabled={signingOut}
+                className="cnl-profile-item"
+                onClick={() => void handleLogout()}
+              >
+                <LogOut size={15} aria-hidden="true" />
+                <span>{signingOut ? "Logging out..." : "Logout"}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
       )
     }
-    return login.href
-      ? (
-        <a
-          className={`cnl-pill cnl-signin${sizeClass}`}
-          href={login.href}
-          onClick={isMobile ? () => setOpen(false) : undefined}
-        >
-          {login.label}
-        </a>
-      )
-      : (
-        <button className={`cnl-pill cnl-signin${sizeClass}`} type="button" disabled>
-          {login.label}
-        </button>
-      )
+    return login.href ? (
+      <a className={`cnl-pill cnl-signin${sizeClass}`} href={login.href} onClick={closeMenu}>
+        {login.label}
+      </a>
+    ) : (
+      <button className={`cnl-pill cnl-signin${sizeClass}`} type="button" disabled>
+        {login.label}
+      </button>
+    )
+  }
+
+  const renderAssistantButton = (isMobile: boolean) => {
+    const sizeClass = isMobile ? " is-lg" : ""
+    const iconSize = isMobile ? 16 : 15
+    const closeMenu = isMobile ? () => setOpen(false) : undefined
+    return (
+      <a
+        className={`cnl-pill${sizeClass}`}
+        href="/asisten"
+        aria-current={currentPage === "/asisten" ? "page" : undefined}
+        onClick={closeMenu}
+      >
+        <MessageSquare size={iconSize} aria-hidden="true" />
+        <span>Tanya Juris</span>
+      </a>
+    )
   }
 
   return (
@@ -1008,16 +1135,7 @@ function Nav({
       </nav>
       <div className="cnl-nav-end">
         {renderAuthButton(false)}
-        <button
-          className="cnl-pill cnl-signin cnl-theme-btn"
-          type="button"
-          aria-label={themeLabel}
-          aria-pressed={isDark}
-          title={themeLabel}
-          onClick={onToggleTheme}
-        >
-          {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
-        </button>
+        {renderAssistantButton(false)}
         <button className="cnl-burger" aria-label="Buka menu" aria-expanded={open} onClick={() => setOpen(true)}>
           <Icon name="menu" size={18} />
         </button>
@@ -1050,17 +1168,8 @@ function Nav({
             ))}
           </div>
           <div className="cnl-sheet-end">
-            <button
-              className="cnl-pill cnl-signin cnl-theme-btn is-lg"
-              type="button"
-              aria-label={themeLabel}
-              aria-pressed={isDark}
-              title={themeLabel}
-              onClick={onToggleTheme}
-            >
-              {isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-            </button>
             {renderAuthButton(true)}
+            {renderAssistantButton(true)}
           </div>
         </div>
       ) : null}
@@ -1974,6 +2083,17 @@ function useThemeScheme(initialScheme: "auto" | "light" | "dark" = "auto") {
     document.documentElement.classList.toggle("dark", isDark)
   }, [initialScheme])
 
+  React.useEffect(() => {
+    const onThemeChange = (event: Event) => {
+      const next = (event as CustomEvent<"light" | "dark">).detail
+      if (next === "light" || next === "dark") {
+        setTheme(next)
+      }
+    }
+    window.addEventListener("juriscope:theme-change", onThemeChange)
+    return () => window.removeEventListener("juriscope:theme-change", onThemeChange)
+  }, [])
+
   const toggleTheme = React.useCallback(() => {
     setTheme((prev) => {
       const next = prev === "dark" ? "light" : "dark"
@@ -2004,7 +2124,7 @@ export function JuriscopePageFrame({
   const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
   const loginHref = currentPage ? `/masuk?callbackURL=${encodeURIComponent(currentPage)}` : "/masuk"
   const loginLink: CnlLink = loggedIn
-    ? { label: "Ruang kerja", href: "/ruang-kerja" }
+    ? { label: "Profil", href: "/profil" }
     : { label: "Masuk", href: loginHref }
   const homeLink = (link: CnlLink) => link.href?.startsWith("#") ? { ...link, href: "/" + link.href } : link
   const footer = {

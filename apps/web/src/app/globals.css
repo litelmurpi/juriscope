@@ -824,6 +824,20 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+.cnl-root[data-scheme="dark"] .ws-embedded,
+:where(.dark) .cnl-root[data-scheme="auto"] .ws-embedded {
+  --ws-bg: #111111;
+  --ws-sidebar: #161616;
+  --ws-surface: #181818;
+  --ws-surface-muted: #242424;
+  --ws-border: rgba(255, 255, 255, 0.12);
+  --ws-border-subtle: rgba(255, 255, 255, 0.08);
+  --ws-ink: #f2f2f2;
+  --ws-ink-muted: #a6a6a6;
+  --ws-ink-subtle: #8c8c8c;
+  --ws-hero-bg: #262626;
+}
+
 :is(.ws-root, .ws-embedded) :where(a, button, input, textarea, select, [tabindex]):focus-visible {
   outline: 2px solid var(--ws-ink);
   outline-offset: 2px;

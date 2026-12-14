@@ -1,39 +1,15 @@
-import type { Metadata } from "next";
-import { CompareWorkspace } from "@/components/workspace/compare-workspace";
-import { WorkspaceShell } from "@/components/workspace/workspace-shell";
-import { getOptionalWorkspaceUser } from "../_data";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Bandingkan versi | Juriscope",
-};
-
-export default async function ComparePage({
+export default async function CompareRedirectPage({
   searchParams,
 }: {
   searchParams: Promise<{ simpan?: string | string[]; mode?: string | string[] }>;
 }) {
-  const [user, params] = await Promise.all([
-    getOptionalWorkspaceUser(),
-    searchParams,
-  ]);
-
-  const autoSaveOnMount = params.simpan === "1";
-  const initialMode = params.mode === "tempel" ? "paste" : "pdf";
-
-  return (
-    <WorkspaceShell
-      activeNav="compare"
-      headerLabel="Bandingkan versi"
-      user={user}
-      loginCallbackURL="/bandingkan"
-    >
-      <CompareWorkspace
-        user={user}
-        autoSaveOnMount={autoSaveOnMount}
-        initialMode={initialMode}
-      />
-    </WorkspaceShell>
-  );
+  const params = await searchParams;
+  const next = new URLSearchParams({ alat: "bandingkan" });
+  if (typeof params.simpan === "string" && params.simpan) next.set("simpan", params.simpan);
+  if (typeof params.mode === "string" && params.mode) next.set("mode", params.mode);
+  redirect(`/asisten?${next}`);
 }

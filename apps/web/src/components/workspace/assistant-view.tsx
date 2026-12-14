@@ -4,20 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
-  Bookmark,
   Check,
   Copy,
   CornerDownRight,
   Download,
   FileDiff,
   FileText,
-  Globe,
-  History,
-  Home,
   Link2,
   LogIn,
   LogOut,
-  MessageSquare,
   Minus,
   PanelLeft,
   Plus,
@@ -59,10 +54,10 @@ import {
   type AssistantMockContext,
 } from "./assistant-mock";
 import { clearPendingIntent, readPendingIntent } from "./pending-intent";
+import { CompareWorkspace } from "./compare-workspace";
 import type {
   AssistantDetailPageData,
   AssistantListPageData,
-  WorkspaceNavKey,
   WorkspaceUser,
 } from "./types";
 import { WorkspaceErrorCard } from "./workspace-error-card";
@@ -71,22 +66,6 @@ export type AssistantSimulationMode = "loading" | "gagal" | "rujukan" | null;
 type FeedbackVote = "up" | "down" | null;
 
 const HISTORY_COLLAPSED_KEY = "juriscope:assistant-history-collapsed";
-
-type RailNavItem = {
-  key: WorkspaceNavKey | "explore";
-  label: string;
-  href: string;
-  icon: typeof Home;
-};
-
-const RAIL_NAV_ITEMS: RailNavItem[] = [
-  { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
-  { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
-  { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
-  { key: "assistant", label: "Tanya Juris", href: "/asisten", icon: MessageSquare },
-  { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
-  { key: "explore", label: "Jelajahi regulasi", href: "/jelajah", icon: Globe },
-];
 
 function userInitial(name: string): string {
   const trimmed = name.trim();
@@ -430,6 +409,9 @@ interface AssistantWorkspaceProps {
   initialMessages?: ChatMessage[];
   initialContext?: AssistantMockContext | null;
   initialSimulation?: AssistantSimulationMode;
+  initialTool?: "chat" | "compare";
+  compareAutoSave?: boolean;
+  compareInitialMode?: "pdf" | "paste";
 }
 
 export function AssistantWorkspace({
@@ -440,9 +422,15 @@ export function AssistantWorkspace({
   initialMessages = [],
   initialContext = null,
   initialSimulation = null,
+  initialTool = "chat",
+  compareAutoSave = false,
+  compareInitialMode = "pdf",
 }: AssistantWorkspaceProps) {
   const router = useRouter();
   useSession();
+  const [activeTool, setActiveTool] = useState<"chat" | "compare">(
+    activeSession ? "chat" : initialTool,
+  );
   const initialThreadFromSim =
     initialSimulation === "rujukan" ? ASSISTANT_MOCK_THREADS[0] : null;
 
@@ -516,7 +504,6 @@ export function AssistantWorkspace({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [simulateNextError, setSimulateNextError] = useState(false);
   const [devPopoverOpen, setDevPopoverOpen] = useState(false);
@@ -809,6 +796,14 @@ export function AssistantWorkspace({
       return;
     }
     if (sending) return;
+    setActiveTool("chat");
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("alat")) {
+        url.searchParams.delete("alat");
+        window.history.replaceState(null, "", url.pathname + url.search);
+      }
+    }
     sessionIdRef.current = undefined;
     contextRef.current = null;
     setContextChip(null);
@@ -822,9 +817,24 @@ export function AssistantWorkspace({
     textareaRef.current?.focus();
   }
 
+  function handleOpenCompareTool() {
+    setMobileHistoryOpen(false);
+    if (activeSession) {
+      router.push("/asisten?alat=bandingkan");
+      return;
+    }
+    setActiveTool("compare");
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("alat", "bandingkan");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+  }
+
   function handleOpenMockThread(threadId: string) {
     const found = ASSISTANT_MOCK_THREADS.find((item) => item.id === threadId);
     if (!found) return;
+    setActiveTool("chat");
     setActiveMockThreadId(found.id);
     setContextChip(found.context);
     setMessages(found.messages);
@@ -865,12 +875,12 @@ export function AssistantWorkspace({
 
   const historyPanelBody = (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="p-2.5">
+      <div className="space-y-1 p-2.5">
         {activeSession ? (
           <Link
             href="/asisten"
             onClick={() => setMobileHistoryOpen(false)}
-            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] border border-transparent px-3 text-[13px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Percakapan baru</span>
@@ -880,7 +890,7 @@ export function AssistantWorkspace({
             type="button"
             onClick={handleStartFresh}
             className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] ${
-              isNewChat && !activeMockThreadId
+              activeTool === "chat" && isNewChat && !activeMockThreadId
                 ? "border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
                 : "border border-transparent font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
             }`}
@@ -889,6 +899,20 @@ export function AssistantWorkspace({
             <span>Percakapan baru</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleOpenCompareTool}
+          aria-pressed={activeTool === "compare"}
+          className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] ${
+            activeTool === "compare"
+              ? "border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+              : "border border-transparent font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+          }`}
+        >
+          <FileDiff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Bandingkan versi</span>
+        </button>
       </div>
 
       <div className="h-px w-full bg-[var(--ws-border)]" />
@@ -1109,125 +1133,6 @@ export function AssistantWorkspace({
         mobileViewportHeight ? { height: `${mobileViewportHeight}px` } : undefined
       }
     >
-      {/* Desktop narrow icon rail (Lexpand / Muse style) */}
-      <aside
-        aria-label="Navigasi ruang kerja"
-        className="hidden w-[58px] shrink-0 flex-col items-center justify-between border-r border-[var(--ws-border)] bg-[var(--ws-sidebar)] py-3 lg:flex"
-      >
-        <div className="flex flex-col items-center gap-2">
-          <Link
-            href="/ruang-kerja"
-            aria-label="Juriscope — Ringkasan ruang kerja"
-            title="Juriscope"
-            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--ws-ink)] hover:bg-black/[0.05]"
-          >
-            <JuriscopeMark size={22} />
-          </Link>
-
-          <button
-            type="button"
-            onClick={toggleHistoryCollapsed}
-            aria-label={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
-            aria-expanded={!historyCollapsed}
-            title={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
-            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
-          >
-            <PanelLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <div
-            role="separator"
-            className="my-1 h-px w-6 bg-[var(--ws-border-subtle)]"
-          />
-
-          <nav aria-label="Menu utama" className="flex flex-col items-center gap-1.5">
-            {RAIL_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.key === "assistant";
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-label={item.label}
-                  title={item.label}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] ${
-                    isActive
-                      ? "border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_1px_3px_rgba(17,18,17,0.06)]"
-                      : "border border-transparent text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Account trigger at bottom of rail */}
-        <div className="relative">
-          {user ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setAccountMenuOpen((prev) => !prev)}
-                aria-label={`Akun ${user.name}`}
-                aria-expanded={accountMenuOpen}
-                title={user.name}
-                className="ws-interactive flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[13px] font-bold text-white hover:opacity-90"
-              >
-                {userInitial(user.name)}
-              </button>
-
-              {accountMenuOpen ? (
-                <div
-                  role="dialog"
-                  aria-label="Menu akun"
-                  className="absolute bottom-0 left-[calc(100%+8px)] z-40 w-56 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3 shadow-[0_10px_28px_rgba(17,18,17,0.14)]"
-                >
-                  <p
-                    className="truncate text-[13px] font-semibold text-[var(--ws-ink)]"
-                    title={user.name}
-                  >
-                    {user.name}
-                  </p>
-                  <p className="truncate text-[11.5px] text-[var(--ws-ink-muted)]">
-                    {user.accountLabel}
-                  </p>
-                  <div className="my-2.5 h-px w-full bg-[var(--ws-border)]" />
-                  <div className="space-y-1">
-                    <Link
-                      href="/"
-                      className="ws-interactive flex min-h-[34px] items-center rounded-[8px] px-2 text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
-                    >
-                      Beranda publik
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => void handleSignOut()}
-                      disabled={signingOut}
-                      className="ws-interactive flex min-h-[34px] w-full items-center gap-2 rounded-[8px] px-2 text-left text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)] disabled:opacity-50"
-                    >
-                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{signingOut ? "Keluar..." : "Keluar"}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <Link
-              href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
-              aria-label="Masuk"
-              title="Masuk"
-              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:bg-black/[0.04]"
-            >
-              <LogIn className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          )}
-        </div>
-      </aside>
-
       {/* Desktop collapsible history panel */}
       <aside
         aria-label="Riwayat percakapan"
@@ -1239,11 +1144,75 @@ export function AssistantWorkspace({
         }`}
       >
         <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] px-3.5">
-          <span className="ws-serif text-[20px] leading-none tracking-[-0.02em] text-[var(--ws-ink)]">
-            Juriscope
-          </span>
+          <Link
+            href="/"
+            aria-label="Juriscope — Beranda"
+            className="inline-flex items-center gap-2 text-[var(--ws-ink)] hover:opacity-85"
+          >
+            <JuriscopeMark size={20} />
+            <span className="ws-serif text-[20px] leading-none tracking-[-0.02em]">
+              Juriscope
+            </span>
+          </Link>
+          <button
+            type="button"
+            onClick={toggleHistoryCollapsed}
+            aria-label="Lipat panel riwayat"
+            title="Lipat panel riwayat"
+            className="ws-interactive flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+          >
+            <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
+
         {historyPanelBody}
+
+        <div className="border-t border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-2.5">
+          {user ? (
+            <div className="flex items-center justify-between gap-2">
+              <Link
+                href="/profil"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-0.5 hover:opacity-85"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[12px] font-bold text-white"
+                >
+                  {userInitial(user.name)}
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className="truncate text-[12.5px] font-semibold text-[var(--ws-ink)]"
+                    title={user.name}
+                  >
+                    {user.name}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--ws-ink-muted)]">
+                    Lihat profil
+                  </p>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                disabled={signingOut}
+                aria-label="Keluar dari akun"
+                title="Keluar"
+                className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)] disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
+              className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-white"
+            >
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Masuk</span>
+            </Link>
+          )}
+        </div>
       </aside>
 
       {/* Full-screen borderless main chat area */}
@@ -1251,6 +1220,20 @@ export function AssistantWorkspace({
         aria-label="Percakapan Juris"
         className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--ws-surface)]"
       >
+        {/* Desktop top-left expand history trigger when collapsed */}
+        {historyCollapsed ? (
+          <div className="absolute left-3.5 top-3 z-20 hidden items-center gap-1.5 lg:flex">
+            <button
+              type="button"
+              onClick={toggleHistoryCollapsed}
+              aria-label="Buka panel riwayat"
+              title="Buka panel riwayat"
+              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)] hover:bg-[var(--ws-bg)]"
+            >
+              <PanelLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         {/* Mobile top-left history drawer trigger */}
         <div className="absolute left-3 top-3 z-20 lg:hidden">
           <button
@@ -1298,7 +1281,17 @@ export function AssistantWorkspace({
           ) : null}
         </div> : null}
 
-        {isNewChat ? (
+        {activeTool === "compare" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--ws-bg)] px-4 pb-10 pt-16 sm:px-8 lg:px-10 lg:py-8">
+            <div className="mx-auto w-full max-w-[1040px]">
+              <CompareWorkspace
+                user={user}
+                autoSaveOnMount={compareAutoSave}
+                initialMode={compareInitialMode}
+              />
+            </div>
+          </div>
+        ) : isNewChat ? (
           <div className="flex min-h-0 flex-1 flex-col justify-between lg:items-center lg:justify-center lg:overflow-y-auto lg:px-8 lg:py-8">
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-3 pt-16 lg:flex-none lg:items-center lg:overflow-visible lg:px-0 lg:py-0">
               <div className="my-auto flex flex-col items-center">
@@ -1541,27 +1534,14 @@ export function AssistantWorkspace({
             {historyPanelBody}
 
             <div className="border-t border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-3">
-              <nav aria-label="Menu ruang kerja" className="grid grid-cols-2 gap-1.5">
-                {RAIL_NAV_ITEMS.filter((i) => i.key !== "assistant").map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.key}
-                      href={item.href}
-                      onClick={() => setMobileHistoryOpen(false)}
-                      className="ws-interactive flex min-h-[34px] items-center gap-2 rounded-[8px] px-2 text-[12px] font-medium text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface)] hover:text-[var(--ws-ink)]"
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-
-              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-2.5">
+              <div className="flex items-center justify-between gap-2">
                 {user ? (
                   <>
-                    <div className="flex min-w-0 items-center gap-2">
+                    <Link
+                      href="/profil"
+                      onClick={() => setMobileHistoryOpen(false)}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-0.5 hover:opacity-85"
+                    >
                       <span
                         aria-hidden="true"
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[12px] font-bold text-white"
@@ -1576,10 +1556,10 @@ export function AssistantWorkspace({
                           {user.name}
                         </p>
                         <p className="truncate text-[11px] text-[var(--ws-ink-muted)]">
-                          {user.accountLabel}
+                          Lihat profil
                         </p>
                       </div>
-                    </div>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
@@ -1619,18 +1599,27 @@ export function AssistantSessionListView({
   data,
   initialContext,
   initialSimulation,
+  initialTool = "chat",
+  compareAutoSave = false,
+  compareInitialMode = "pdf",
 }: {
   data: AssistantListPageData;
   initialContext?: AssistantMockContext | null;
   initialSimulation?: AssistantSimulationMode;
+  initialTool?: "chat" | "compare";
+  compareAutoSave?: boolean;
+  compareInitialMode?: "pdf" | "paste";
 }) {
   return (
     <AssistantWorkspace
       user={data.user}
-      loginCallbackURL="/asisten"
+      loginCallbackURL={initialTool === "compare" ? "/asisten?alat=bandingkan" : "/asisten"}
       sessionsState={data.sessions}
       initialContext={initialContext}
       initialSimulation={initialSimulation}
+      initialTool={initialTool}
+      compareAutoSave={compareAutoSave}
+      compareInitialMode={compareInitialMode}
     />
   );
 }
