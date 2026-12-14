@@ -43,6 +43,12 @@ const DEFAULT_PREWARM_FRBRS = [
   "akn/id/act/uu/2023/6",
   "akn/id/act/uu/2023/4",
   "akn/id/act/uu/2021/7",
+  "akn/id/act/pp/2025/28",
+  "akn/id/act/pp/2021/5",
+  "akn/id/act/uu/2020/11",
+  "akn/id/act/pp/2021/35",
+  "akn/id/act/pp/2021/36",
+  "akn/id/act/uu/2003/20",
 ];
 
 const DEFAULT_DIFF_PAIRS = [

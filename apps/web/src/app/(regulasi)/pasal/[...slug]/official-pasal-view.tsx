@@ -215,9 +215,7 @@ export interface InitialDiffHydration {
 }
 
 // Failures that can clear on their own: the page re-checks instead of leaving a dead end.
-// needs-ingestion clears once an offline ingest writes the cache (read first on every load).
 const RECHECK_SECONDS: Partial<Record<FailedReason, number>> = {
-  "needs-ingestion": 60,
   "scanned-needs-ocr": 60,
   "rate-limited": 15,
   timeout: 30,

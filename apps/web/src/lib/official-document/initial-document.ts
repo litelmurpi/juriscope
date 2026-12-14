@@ -10,9 +10,9 @@ export const FAILED_REASON_COPY: Record<FailedReason, { heading: string; message
     message: "Naskah resmi berupa hasil pindaian; teks sedang disiapkan.",
   },
   "needs-ingestion": {
-    heading: "Naskah sangat panjang sedang disiapkan",
+    heading: "Naskah sangat panjang",
     message:
-      "Naskah ini sangat besar sehingga perlu diproses terlebih dahulu agar tampil lengkap tanpa terpotong. Sementara itu, buka naskah resmi lewat tautan sumber.",
+      "Ukuran atau jumlah halaman naskah ini melampaui batas ekstraksi langsung. Kamu tetap bisa membuka naskah lengkapnya melalui tautan resmi di bawah.",
   },
   "no-source": {
     heading: "Naskah resmi belum tersedia",
