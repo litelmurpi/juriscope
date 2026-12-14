@@ -41,7 +41,13 @@ const STANCE_LABELS = {
   oppose: "Tolak",
 } as const;
 
-export function ActivityView({ data }: { data: ActivityPageData }) {
+export function ActivityView({
+  data,
+  embedded = false,
+}: {
+  data: Pick<ActivityPageData, "initialKind" | "items">;
+  embedded?: boolean;
+}) {
   const [activeFilter, setActiveFilter] = useState<FilterKind>(data.initialKind);
 
   const filteredItems = useMemo(() => {
@@ -52,9 +58,11 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
 
   return (
     <div className="space-y-6">
-      <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
-        Aktivitas saya
-      </h1>
+      {!embedded ? (
+        <h1 className="ws-serif text-[34px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] lg:text-[45px] lg:leading-[1.15]">
+          Aktivitas saya
+        </h1>
+      ) : null}
 
       <div
         role="group"
@@ -72,7 +80,7 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
               onClick={() => setActiveFilter(filter.key)}
               className={`ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold sm:min-h-[36px] ${
                 active
-                  ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
+                  ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                   : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)] hover:border-[var(--ws-ink-muted)]"
               }`}
             >
@@ -108,7 +116,7 @@ export function ActivityView({ data }: { data: ActivityPageData }) {
 
           <Link
             href="/jelajah"
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Jelajahi regulasi</span>

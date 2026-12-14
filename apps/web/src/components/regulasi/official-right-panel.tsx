@@ -126,7 +126,7 @@ export function OfficialRightPanel({
             <h3>Perlu Diwaspadai · Pasal {instantTarget.number}</h3>
           </div>
           {displayRisks.length > 0 ? (
-            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)] ws-tabular">
+            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--diff-warn-ink)] ws-tabular">
               {displayRisks.length} temuan
             </span>
           ) : null}
@@ -142,7 +142,7 @@ export function OfficialRightPanel({
                 key={`${flag.code}-${idx}`}
                 className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-2.5"
               >
-                <span className="inline-flex rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
+                <span className="inline-flex rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--diff-warn-ink)]">
                   {flag.severity === "high" ? "Kritis" : flag.severity === "medium" ? "Sedang" : "Rendah"}
                 </span>
                 <p className="mt-1 text-[12.5px] leading-[1.45] text-[var(--ws-ink)]">

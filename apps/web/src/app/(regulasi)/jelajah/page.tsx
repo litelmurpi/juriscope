@@ -31,11 +31,65 @@ const STATUS_PRIORITY: Record<RegulationChangeStatus, number> = {
   Berlaku: 0,
 };
 
-async function fetchLiveLatestRegulations(): Promise<{
+type LatestFeed = {
   items: RegulationChangeItem[];
   isLive: boolean;
   updatedLabel: string | null;
-}> {
+};
+
+const FEED_FRESH_MS = 600_000;
+const FEED_SSR_BUDGET_MS = 2_500;
+
+// ponytail: per-process L1 cache on globalThis (survives dev HMR); move to shared cache if multi-instance freshness matters.
+type FeedCache = { feed: LatestFeed | null; fetchedAt: number; inFlight: Promise<LatestFeed> | null };
+const feedCache: FeedCache = ((globalThis as { __jelajahFeedCache?: FeedCache }).__jelajahFeedCache ??= {
+  feed: null,
+  fetchedAt: 0,
+  inFlight: null,
+});
+
+function fallbackFeed(): LatestFeed {
+  return {
+    items: [...REGULATION_CHANGES].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    isLive: false,
+    updatedLabel: null,
+  };
+}
+
+function refreshFeed(): Promise<LatestFeed> {
+  feedCache.inFlight ??= loadLiveLatestRegulations()
+    .then((feed) => {
+      if (feed.isLive) {
+        feedCache.feed = feed;
+        feedCache.fetchedAt = Date.now();
+      }
+      return feed;
+    })
+    .catch(() => fallbackFeed())
+    .finally(() => {
+      feedCache.inFlight = null;
+    });
+  return feedCache.inFlight;
+}
+
+async function fetchLiveLatestRegulations(): Promise<LatestFeed> {
+  if (feedCache.feed) {
+    if (Date.now() - feedCache.fetchedAt >= FEED_FRESH_MS) void refreshFeed();
+    return feedCache.feed;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<LatestFeed>((resolve) => {
+    timer = setTimeout(() => resolve(fallbackFeed()), FEED_SSR_BUDGET_MS);
+  });
+  try {
+    return await Promise.race([refreshFeed(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadLiveLatestRegulations(): Promise<LatestFeed> {
   const currentYear = new Date().getFullYear();
   const queries = [String(currentYear), String(currentYear - 1), "Perubahan"];
 
@@ -61,13 +115,7 @@ async function fetchLiveLatestRegulations(): Promise<{
     }
   }
 
-  if (liveItems.length === 0) {
-    return {
-      items: [...REGULATION_CHANGES].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-      isLive: false,
-      updatedLabel: null,
-    };
-  }
+  if (liveItems.length === 0) return fallbackFeed();
 
   liveItems.sort((a, b) => {
     const dateDiff = b.updatedAt.localeCompare(a.updatedAt);

@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeftRight,
+  AlertTriangle,
   ArrowRight,
   Bell,
   BellRing,
@@ -14,12 +15,12 @@ import {
   ExternalLink,
   FileText,
   GitCompare,
-  LogIn,
+  Loader2,
   Minus,
   Plus,
   User,
-  X,
 } from "lucide-react";
+import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
 import {
   clearPendingIntent,
   readPendingIntent,
@@ -27,6 +28,11 @@ import {
 } from "@/components/workspace/pending-intent";
 import { useSession } from "@/lib/auth-client";
 import type { RegulationChangeStatus } from "@/lib/regulation-catalog";
+import {
+  buildArticleLinesBySide,
+  parseArticleIdFromText,
+  previewArticleNumber,
+} from "@/lib/regulation-preview-data";
 import type {
   OriginalSheetVersion,
   PreviewDiffHunk,
@@ -37,10 +43,26 @@ import type {
 import { ActionToast, useActionToast } from "./official-pasal-view";
 import styles from "./pasal.module.css";
 
+const ArticleDiscussionPanel = dynamic(
+  () =>
+    import("@/components/regulasi/article-discussion-panel").then(
+      (mod) => mod.ArticleDiscussionPanel,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className={styles.personaStatusBox} role="status">
+        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span>Memuat panel diskusi publik...</span>
+      </div>
+    ),
+  },
+);
+
 const SAVED_DOCS_KEY_PREFIX = "juriscope:saved-previews:";
 const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
 
-type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "pdf";
+type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi" | "pdf";
 type ViewMode = "unified" | "split";
 type PageMode = "baca" | "perubahan";
 type PersonaKey = keyof RegulationPreviewDoc["perspectives"];
@@ -95,46 +117,6 @@ function writeStoredList(prefix: string, userId: string, values: string[]): void
   }
 }
 
-const PASAL_LINE_RE = /^Pasal\s+(\d+[A-Za-z]*)\b/i;
-
-function parseArticleIdFromText(text: string): string | null {
-  const match = PASAL_LINE_RE.exec(text.trim());
-  if (!match?.[1]) return null;
-  return `pasal-${match[1].toLowerCase()}`;
-}
-
-function buildArticleLinesBySide(
-  hunks: PreviewDiffHunk[],
-  side: "old" | "new",
-): Map<string, { lines: string[]; chapterHeading?: string }> {
-  const map = new Map<string, { lines: string[]; chapterHeading?: string }>();
-
-  for (const hunk of hunks) {
-    let currentArticleId = hunk.articleId;
-    for (const line of hunk.lines) {
-      const plainText = line.segments.map((seg) => seg.text).join("");
-      const detectedId = parseArticleIdFromText(plainText);
-      if (detectedId) {
-        currentArticleId = detectedId;
-      }
-      if (side === "old" ? line.type === "add" : line.type === "del") {
-        continue;
-      }
-      const existing = map.get(currentArticleId);
-      if (existing) {
-        existing.lines.push(plainText);
-      } else {
-        map.set(currentArticleId, {
-          lines: [plainText],
-          chapterHeading: hunk.chapterHeading,
-        });
-      }
-    }
-  }
-
-  return map;
-}
-
 function hunkContainsArticle(hunk: PreviewDiffHunk, targetArticleId: string): boolean {
   if (hunk.articleId === targetArticleId) return true;
   let currentArticleId = hunk.articleId;
@@ -147,6 +129,12 @@ function hunkContainsArticle(hunk: PreviewDiffHunk, targetArticleId: string): bo
     if (currentArticleId === targetArticleId) return true;
   }
   return false;
+}
+
+function resolveInitialTab(initialTab?: string): TopTab {
+  if (initialTab === "diskusi") return "diskusi";
+  if (initialTab === "rujukan") return "terkait";
+  return "isi";
 }
 
 function splitArticleLabel(label: string): { title: string; topic: string } {
@@ -353,12 +341,14 @@ export function RegulationPreviewView({
   initialArticleId,
   initialUserId = null,
   initialMode = "perubahan",
+  initialTab,
 }: {
   doc: RegulationPreviewDoc;
   slug: string;
   initialArticleId: string;
   initialUserId?: string | null;
   initialMode?: PageMode;
+  initialTab?: string;
 }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -367,7 +357,7 @@ export function RegulationPreviewView({
 
   const [pageMode, setPageMode] = React.useState<PageMode>(initialMode);
   const [selectedPersona, setSelectedPersona] = React.useState<PersonaKey>("warga");
-  const [activeTab, setActiveTab] = React.useState<TopTab>("isi");
+  const [activeTab, setActiveTab] = React.useState<TopTab>(() => resolveInitialTab(initialTab));
   const [viewMode, setViewMode] = React.useState<ViewMode>("unified");
   const [zoomIndex, setZoomIndex] = React.useState<number>(2); // 100%
   const [activeArticleId, setActiveArticleId] = React.useState<string>(initialArticleId);
@@ -376,6 +366,27 @@ export function RegulationPreviewView({
   const [isWatched, setIsWatched] = React.useState(false);
   const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
   const { toast, showToast } = useActionToast();
+  const allArticles = React.useMemo(
+    () => doc.workingTree.chapters.flatMap((chapter) => chapter.articles),
+    [doc.workingTree.chapters],
+  );
+  const [discussionArticleId, setDiscussionArticleId] = React.useState<string>(initialArticleId);
+  const [discussionMounted, setDiscussionMounted] = React.useState(
+    () => resolveInitialTab(initialTab) === "diskusi",
+  );
+  const [hasActiveDiscussionDraft, setHasActiveDiscussionDraft] = React.useState(false);
+  const [pendingDiscussionSwitchId, setPendingDiscussionSwitchId] = React.useState<string | null>(
+    null,
+  );
+
+  // Login return URLs carry the discussed pasal in the hash (?tab=diskusi#pasal-4).
+  React.useEffect(() => {
+    if (resolveInitialTab(initialTab) !== "diskusi") return;
+    const hashId = decodeURIComponent(window.location.hash.slice(1)).toLowerCase();
+    if (hashId && allArticles.some((article) => article.id === hashId)) {
+      setDiscussionArticleId(hashId);
+    }
+  }, [allArticles, initialTab]);
 
   React.useEffect(() => {
     setPageMode(initialMode);
@@ -406,7 +417,6 @@ export function RegulationPreviewView({
     [activeArticleId, router, scrollToArticle, slug],
   );
 
-  const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const resumedRef = React.useRef(false);
 
   const zoomPercent = ZOOM_STEPS[zoomIndex] ?? 100;
@@ -451,19 +461,6 @@ export function RegulationPreviewView({
     }
   }, [activeUserId, doc.catalogId, doc.docKey, showToast]);
 
-  React.useEffect(() => {
-    if (!loginPrompt) return;
-    const raf = window.requestAnimationFrame(() => loginBtnRef.current?.focus());
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setLoginPrompt(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [loginPrompt]);
-
   const handleToggleSave = () => {
     if (!activeUserId) {
       setLoginPrompt("save");
@@ -494,8 +491,10 @@ export function RegulationPreviewView({
     showToast(exists ? "Notifikasi peraturan dinonaktifkan" : "Notifikasi peraturan diaktifkan");
   };
 
+  const loginReturnUrl = `/pasal/${slug}`;
+  // Saves the pending intent; LoginPromptModal's link then navigates to /masuk.
   const handleConfirmLogin = () => {
-    const returnUrl = `/pasal/${slug}`;
+    const returnUrl = loginReturnUrl;
     if (loginPrompt === "save") {
       savePendingIntent({
         kind: "save_preview_doc",
@@ -511,7 +510,22 @@ export function RegulationPreviewView({
       });
     }
     setLoginPrompt(null);
-    router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+  };
+
+  const openDiscussionTab = () => {
+    if (!hasActiveDiscussionDraft) {
+      setDiscussionArticleId(activeArticleId);
+      setPendingDiscussionSwitchId(null);
+    }
+    setDiscussionMounted(true);
+    setActiveTab("diskusi");
+  };
+
+  const applyDiscussionArticleChange = (nextId: string) => {
+    setPendingDiscussionSwitchId(null);
+    setHasActiveDiscussionDraft(false);
+    setDiscussionArticleId(nextId);
+    setActiveArticleId(nextId);
   };
 
   const handleSelectArticle = (articleId: string) => {
@@ -700,6 +714,15 @@ export function RegulationPreviewView({
             onClick={() => setActiveTab("terkait")}
           >
             Peraturan Terkait ({doc.relations.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "diskusi"}
+            className={`${styles.tabBtn} ${activeTab === "diskusi" ? styles.tabBtnActive : ""}`}
+            onClick={openDiscussionTab}
+          >
+            Diskusi
           </button>
           <button
             type="button"
@@ -1249,6 +1272,104 @@ export function RegulationPreviewView({
           </section>
         )}
 
+        {/* Tab Panel: Diskusi (tetap mounted setelah dibuka agar ketikan draf tidak hilang saat pindah tab) */}
+        {(discussionMounted || activeTab === "diskusi") && (() => {
+          const discussionNumber = previewArticleNumber(discussionArticleId);
+          const pendingNumber = pendingDiscussionSwitchId
+            ? previewArticleNumber(pendingDiscussionSwitchId)
+            : null;
+          const discussionRef = `preview/${doc.docKey}#${discussionArticleId}`;
+          return (
+            <section
+              className={styles.altPanel}
+              aria-label="Diskusi publik pasal"
+              hidden={activeTab !== "diskusi"}
+            >
+              <div className={`ws-embedded ${styles.summaryCard}`}>
+                <div className={styles.discussionArticleBar}>
+                  <div>
+                    <span className={styles.cardHeading}>PASAL YANG DIDISKUSIKAN</span>
+                    <p className={styles.discussionArticleSubtitle}>
+                      {doc.shortCode} · Pasal {discussionNumber}
+                    </p>
+                  </div>
+                  {allArticles.length > 1 ? (
+                    <div className={styles.discussionPickerWrap}>
+                      <label
+                        htmlFor="preview-discussion-article-select"
+                        className={styles.discussionPickerLabel}
+                      >
+                        Pilih pasal:
+                      </label>
+                      <select
+                        id="preview-discussion-article-select"
+                        value={discussionArticleId}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          if (nextId === discussionArticleId) {
+                            setPendingDiscussionSwitchId(null);
+                            return;
+                          }
+                          if (hasActiveDiscussionDraft) {
+                            setPendingDiscussionSwitchId(nextId);
+                            return;
+                          }
+                          applyDiscussionArticleChange(nextId);
+                        }}
+                        className={styles.discussionSelect}
+                      >
+                        {allArticles.map((article) => (
+                          <option key={article.id} value={article.id}>
+                            {article.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+
+                {pendingDiscussionSwitchId && pendingNumber ? (
+                  <div role="alert" className={styles.discussionSwitchConfirm}>
+                    <div className={styles.discussionSwitchConfirmText}>
+                      <AlertTriangle size={15} aria-hidden="true" />
+                      <span>
+                        Ada draf komentar yang belum disimpan pada Pasal {discussionNumber}. Pindah
+                        ke Pasal {pendingNumber} dan buang ketikan sementara?
+                      </span>
+                    </div>
+                    <div className={styles.discussionSwitchConfirmActions}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        onClick={() => setPendingDiscussionSwitchId(null)}
+                      >
+                        Tetap di Pasal {discussionNumber}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.actionBtnPrimary}
+                        onClick={() => applyDiscussionArticleChange(pendingDiscussionSwitchId)}
+                      >
+                        Buang &amp; Pindah
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                <ArticleDiscussionPanel
+                  key={discussionRef}
+                  articleRef={discussionRef}
+                  articleNumber={discussionNumber}
+                  regulationPath={slug}
+                  isLoggedIn={isLoggedIn}
+                  returnPathPrefix="/pasal"
+                  onDraftStateChange={setHasActiveDiscussionDraft}
+                />
+              </div>
+            </section>
+          );
+        })()}
+
         {/* Tab Panel: Dokumen Resmi PDF */}
         {activeTab === "pdf" && (
           <section className={styles.altPanel} aria-label="Dokumen resmi PDF">
@@ -1257,9 +1378,8 @@ export function RegulationPreviewView({
               <div>
                 <h2 className={styles.pdfInfoTitle}>{doc.documentSheet.fileName}</h2>
                 <p className={styles.pdfInfoDesc}>
-                  Sumber rujukan resmi: {doc.identity.sumberResmi} ({doc.identity.instansi}). Kamu
-                  dapat membuka dokumen asli di portal JDIH atau membandingkan draf PDF milikmu
-                  sendiri di ruang kerja perbandingan.
+                  Sumber rujukan resmi: {doc.identity.sumberResmi} ({doc.identity.instansi}). Buka
+                  dokumen asli di portal JDIH untuk melihat berkas PDF sumber.
                 </p>
                 <div className={styles.pdfInfoActions}>
                   <a
@@ -1271,10 +1391,6 @@ export function RegulationPreviewView({
                     <ExternalLink size={14} aria-hidden="true" />
                     <span>Buka di Portal JDIH</span>
                   </a>
-                  <Link href="/bandingkan" className={styles.actionBtn}>
-                    <ArrowLeftRight size={14} aria-hidden="true" />
-                    <span>Uji Draf PDF Sendiri</span>
-                  </Link>
                 </div>
               </div>
             </div>
@@ -1282,76 +1398,31 @@ export function RegulationPreviewView({
         )}
       </div>
 
-      {/* Login Gate Modal (Masuk Sekarang & Nanti saja) */}
-      {loginPrompt && (
-        <div
-          className={styles.modalBackdrop}
-          onClick={() => setLoginPrompt(null)}
-          role="presentation"
-        >
-          <div
-            className={styles.modalCard}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="preview-auth-dialog-title"
-            aria-describedby="preview-auth-dialog-desc"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className={styles.modalTop}>
-              <span className={styles.modalIconWrap} aria-hidden="true">
-                {loginPrompt === "notify" ? <Bell size={18} /> : <Bookmark size={18} />}
-              </span>
-              <button
-                type="button"
-                className={styles.modalClose}
-                aria-label="Tutup dialog"
-                onClick={() => setLoginPrompt(null)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <h2 id="preview-auth-dialog-title" className={styles.modalTitle}>
-              {loginPrompt === "notify"
-                ? "Masuk untuk mengaktifkan notifikasi"
-                : "Masuk untuk menyimpan peraturan"}
-            </h2>
-
-            <p id="preview-auth-dialog-desc" className={styles.modalDesc}>
-              {loginPrompt === "notify" ? (
-                <>
-                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
-                  notifikasi perubahan tentang <strong>“{doc.title}”</strong>.
-                </>
-              ) : (
-                <>
-                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk menyimpan{" "}
-                  <strong>“{doc.title}”</strong> ke daftar simpananmu.
-                </>
-              )}
-            </p>
-
-            <div className={styles.modalActions}>
-              <button
-                ref={loginBtnRef}
-                type="button"
-                className={styles.modalPrimaryBtn}
-                onClick={handleConfirmLogin}
-              >
-                <LogIn size={15} aria-hidden="true" />
-                <span>Masuk Sekarang</span>
-              </button>
-              <button
-                type="button"
-                className={styles.modalCancelBtn}
-                onClick={() => setLoginPrompt(null)}
-              >
-                Nanti saja
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LoginPromptModal
+        open={loginPrompt !== null}
+        icon={loginPrompt === "notify" ? <Bell size={18} /> : <Bookmark size={18} />}
+        title={
+          loginPrompt === "notify"
+            ? "Masuk untuk mengaktifkan notifikasi"
+            : "Masuk untuk menyimpan peraturan"
+        }
+        description={
+          loginPrompt === "notify" ? (
+            <>
+              Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan notifikasi
+              perubahan tentang <strong>“{doc.title}”</strong>.
+            </>
+          ) : (
+            <>
+              Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk menyimpan{" "}
+              <strong>“{doc.title}”</strong> ke daftar simpananmu.
+            </>
+          )
+        }
+        loginHref={`/masuk?callbackURL=${encodeURIComponent(loginReturnUrl)}`}
+        onLogin={handleConfirmLogin}
+        onClose={() => setLoginPrompt(null)}
+      />
     </div>
   );
 }

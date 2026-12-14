@@ -45,7 +45,9 @@
   --cnl-accent: #d9480f;
   --cnl-agent: #0f7c6e;
   --diff-add-bg: #e6f4ea;
+  --diff-add-ink: #1e5836;
   --diff-warn-bg: #fff3d6;
+  --diff-warn-ink: #141414;
   --diff-del-bg: #fdeaea;
   --diff-del-ink: #b42318;
   --cnl-r: 14px;
@@ -822,6 +824,28 @@
   font-family: var(--font-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.cnl-root[data-scheme="dark"] .ws-embedded,
+:where(.dark) .cnl-root[data-scheme="auto"] .ws-embedded,
+:where(.dark) .ws-root {
+  --ws-bg: #111111;
+  --ws-sidebar: #161616;
+  --ws-surface: #181818;
+  --ws-surface-muted: #242424;
+  --ws-border: rgba(255, 255, 255, 0.12);
+  --ws-border-subtle: rgba(255, 255, 255, 0.08);
+  --ws-ink: #f2f2f2;
+  --ws-ink-muted: #a6a6a6;
+  --ws-ink-subtle: #8c8c8c;
+  --ws-hero-bg: #262626;
+  --diff-add-bg: var(--ws-diff-add-dark-bg);
+  --diff-add-ink: var(--ws-diff-add-dark-ink);
+  --diff-del-bg: var(--ws-diff-del-dark-bg);
+  --diff-del-ink: var(--ws-diff-del-dark-ink);
+  --diff-warn-bg: #3b2d12;
+  --diff-warn-ink: #fde6b0;
+  color-scheme: dark;
 }
 
 :is(.ws-root, .ws-embedded) :where(a, button, input, textarea, select, [tabindex]):focus-visible {

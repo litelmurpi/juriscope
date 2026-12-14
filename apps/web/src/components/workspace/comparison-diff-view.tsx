@@ -65,7 +65,7 @@ function DelToken({ value }: { value: string }) {
 
 function InsToken({ value }: { value: string }) {
   return (
-    <ins className="rounded-[4px] bg-[var(--diff-add-bg)] px-1 py-0.5 text-[#1e5836] no-underline">
+    <ins className="rounded-[4px] bg-[var(--diff-add-bg)] px-1 py-0.5 text-[var(--diff-add-ink)] no-underline">
       <span className="sr-only">Ditambah: </span>
       <span aria-hidden="true" className="select-none font-semibold">{"+\u00A0"}</span>
       {value}
@@ -80,7 +80,7 @@ function DiffLegend() {
         <span aria-hidden="true">−</span>
         <span className="line-through">Dihapus</span>
       </span>
-      <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--diff-add-bg)] px-2 py-0.5 font-semibold text-[#1e5836]">
+      <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--diff-add-bg)] px-2 py-0.5 font-semibold text-[var(--diff-add-ink)]">
         <span aria-hidden="true">+</span>
         <span>Ditambah</span>
       </span>
@@ -184,7 +184,7 @@ function RiskCards({
               <span
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
                   flag.severity === "high"
-                    ? "bg-[var(--diff-warn-bg)] text-[var(--cnl-ink)]"
+                    ? "bg-[var(--diff-warn-bg)] text-[var(--diff-warn-ink)]"
                     : "bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
                 }`}
               >
@@ -411,7 +411,7 @@ export function ComparisonDiffView({
             </button>
           ) : mode === "saved" ? (
             <Link
-              href="/bandingkan"
+              href="/asisten?alat=bandingkan"
               className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
               <FileDiff className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -424,7 +424,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
             >
               <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{saving ? "Menyimpan..." : "Simpan hasil"}</span>
@@ -438,7 +438,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={handleAskAssistant}
               disabled={startingChat}
-              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
+              className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
             >
               {startingChat ? (
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -461,7 +461,7 @@ export function ComparisonDiffView({
             type="button"
             onClick={handleAskAssistant}
             disabled={startingChat}
-            className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
+            className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -480,7 +480,7 @@ export function ComparisonDiffView({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
+              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)]"
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Coba lagi</span>
@@ -502,7 +502,7 @@ export function ComparisonDiffView({
                 <span>{stats.changedUnits} bagian berubah</span>
               </span>
               {stats.riskCount > 0 ? (
-                <span className="ws-tabular inline-flex items-center gap-1.5 rounded-full bg-[var(--diff-warn-bg)] px-3 py-1 font-semibold text-[var(--cnl-ink)]">
+                <span className="ws-tabular inline-flex items-center gap-1.5 rounded-full bg-[var(--diff-warn-bg)] px-3 py-1 font-semibold text-[var(--diff-warn-ink)]">
                   <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{stats.riskCount} Perlu Diwaspadai</span>
                 </span>
@@ -606,7 +606,7 @@ export function ComparisonDiffView({
                     onClick={() => setMobileTab(tab.key)}
                     className={`ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-semibold ${
                       selected
-                        ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
+                        ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                         : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
                     }`}
                   >
@@ -633,7 +633,7 @@ export function ComparisonDiffView({
                     onClick={() => setOnlyChanged((prev) => !prev)}
                     className={`ws-interactive min-h-[34px] rounded-full px-2.5 text-[12px] font-semibold ${
                       onlyChanged
-                        ? "bg-[var(--ws-ink)] text-white"
+                        ? "bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                         : "bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
                     }`}
                   >
@@ -665,7 +665,7 @@ export function ComparisonDiffView({
                             </p>
                           </div>
                           {unit.risks.length > 0 ? (
-                            <span className="shrink-0 rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
+                            <span className="shrink-0 rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--diff-warn-ink)]">
                               {unit.risks.length} risiko
                             </span>
                           ) : null}
@@ -775,7 +775,7 @@ export function ComparisonDiffView({
                     onClick={() => setOnlyChanged((prev) => !prev)}
                     className={`ws-interactive min-h-[30px] rounded-full px-2.5 text-[12px] font-semibold ${
                       onlyChanged
-                        ? "bg-[var(--ws-ink)] text-white"
+                        ? "bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                         : "bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
                     }`}
                   >

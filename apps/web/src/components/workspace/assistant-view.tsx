@@ -3,28 +3,32 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowDown,
-  Bookmark,
   Check,
+  ChevronRight,
   Copy,
   CornerDownRight,
   Download,
   FileDiff,
   FileText,
-  Globe,
-  History,
-  Home,
   Link2,
   LogIn,
   LogOut,
-  MessageSquare,
   Minus,
+  MoreHorizontal,
   PanelLeft,
+  Pencil,
+  Pin,
+  PinOff,
   Plus,
   RotateCw,
   Send,
+  Share2,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -35,10 +39,12 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import JuriscopeMark from "@/components/juriscope-mark";
 import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar";
 import { signOut, useSession } from "@/lib/auth-client";
+import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
 import { toUnifiedPasalHref } from "@/lib/regulation-search";
 import {
   hasFallbackSourceSummary,
@@ -59,34 +65,311 @@ import {
   type AssistantMockContext,
 } from "./assistant-mock";
 import { clearPendingIntent, readPendingIntent } from "./pending-intent";
+import { CompareWorkspace } from "./compare-workspace";
 import type {
   AssistantDetailPageData,
   AssistantListPageData,
-  WorkspaceNavKey,
   WorkspaceUser,
 } from "./types";
 import { WorkspaceErrorCard } from "./workspace-error-card";
 
 export type AssistantSimulationMode = "loading" | "gagal" | "rujukan" | null;
 type FeedbackVote = "up" | "down" | null;
+type AuthModalMode = "chat" | "compare" | "account";
+
+const AUTH_MODAL_COPY: Record<
+  AuthModalMode,
+  {
+    title: string;
+    description: string;
+  }
+> = {
+  chat: {
+    title: "Masuk untuk bertanya ke Tanya Juris",
+    description:
+      "Masuk terlebih dahulu agar percakapan dan rujukan pasalmu dapat diproses dan tersimpan.",
+  },
+  compare: {
+    title: "Masuk untuk membandingkan draf peraturan",
+    description:
+      "Masuk terlebih dahulu untuk mengunggah draf PDF dan membandingkan perubahan pasal.",
+  },
+  account: {
+    title: "Masuk untuk melanjutkan tindakan ini",
+    description:
+      "Masuk terlebih dahulu ke akun Juriscope untuk mengakses fitur akun dan simpanan.",
+  },
+};
 
 const HISTORY_COLLAPSED_KEY = "juriscope:assistant-history-collapsed";
 
-type RailNavItem = {
-  key: WorkspaceNavKey | "explore";
-  label: string;
-  href: string;
-  icon: typeof Home;
-};
+type ChatPrefs = { pinned: string[]; archived: string[] };
+const EMPTY_CHAT_PREFS: ChatPrefs = { pinned: [], archived: [] };
+type SessionMenuAnchor = { id: string; top: number; left: number };
+const SESSION_MENU_WIDTH = 208;
+const SESSION_MENU_HEIGHT = 216;
 
-const RAIL_NAV_ITEMS: RailNavItem[] = [
-  { key: "overview", label: "Ringkasan", href: "/ruang-kerja", icon: Home },
-  { key: "collection", label: "Koleksi saya", href: "/koleksi", icon: Bookmark },
-  { key: "compare", label: "Bandingkan versi", href: "/bandingkan", icon: FileDiff },
-  { key: "assistant", label: "Tanya Juris", href: "/asisten", icon: MessageSquare },
-  { key: "activity", label: "Aktivitas saya", href: "/aktivitas", icon: History },
-  { key: "explore", label: "Jelajahi regulasi", href: "/jelajah", icon: Globe },
-];
+function chatPrefsKey(userId: string): string {
+  return `juriscope:chat-prefs:${userId}`;
+}
+
+function readChatPrefs(userId: string): ChatPrefs {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(chatPrefsKey(userId)) ?? "null");
+    if (!parsed || typeof parsed !== "object") return EMPTY_CHAT_PREFS;
+    const ids = (value: unknown) =>
+      Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+    const record = parsed as Record<string, unknown>;
+    return { pinned: ids(record.pinned), archived: ids(record.archived) };
+  } catch {
+    return EMPTY_CHAT_PREFS;
+  }
+}
+
+function toggleId(list: string[], id: string, on: boolean): string[] {
+  const rest = list.filter((value) => value !== id);
+  return on ? [id, ...rest] : rest;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+}
+
+const SESSION_MENU_ITEM_CLASS =
+  "ws-interactive flex min-h-[36px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] font-medium hover:bg-[var(--ws-surface-muted)] focus-visible:bg-[var(--ws-surface-muted)]";
+
+interface SessionHistoryItemProps {
+  item: ChatSession;
+  isActive: boolean;
+  isPinned: boolean;
+  isArchived: boolean;
+  menuAnchor: SessionMenuAnchor | null;
+  renaming: boolean;
+  onNavigate: () => void;
+  onToggleMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  onCloseMenu: () => void;
+  onPin: () => void;
+  onStartRename: () => void;
+  onSubmitRename: (title: string) => void;
+  onCancelRename: () => void;
+  onShare: () => void;
+  onArchive: () => void;
+  onDelete: () => void;
+}
+
+function SessionHistoryItem({
+  item,
+  isActive,
+  isPinned,
+  isArchived,
+  menuAnchor,
+  renaming,
+  onNavigate,
+  onToggleMenu,
+  onCloseMenu,
+  onPin,
+  onStartRename,
+  onSubmitRename,
+  onCancelRename,
+  onShare,
+  onArchive,
+  onDelete,
+}: SessionHistoryItemProps) {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuOpen = Boolean(menuAnchor);
+  const menuId = `session-menu-${item.id}`;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [menuOpen]);
+
+  function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : event.key === "ArrowDown"
+            ? (current + 1) % items.length
+            : (current - 1 + items.length) % items.length;
+    items[next]?.focus();
+  }
+
+  function runAction(action: () => void) {
+    onCloseMenu();
+    action();
+  }
+
+  if (renaming) {
+    return (
+      <li>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = new FormData(event.currentTarget).get("title");
+            onSubmitRename(typeof value === "string" ? value : "");
+          }}
+        >
+          <label htmlFor={`rename-${item.id}`} className="sr-only">
+            Nama percakapan
+          </label>
+          <input
+            id={`rename-${item.id}`}
+            name="title"
+            defaultValue={item.title}
+            maxLength={120}
+            autoFocus
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={(event) => onSubmitRename(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                onCancelRename();
+              }
+            }}
+            className="w-full rounded-[10px] border border-[var(--ws-ink)] bg-[var(--ws-surface)] px-2.5 py-[7px] text-[13px] text-[var(--ws-ink)] focus-visible:outline-none"
+          />
+        </form>
+      </li>
+    );
+  }
+
+  return (
+    <li data-session-menu-root={item.id} className="group relative">
+      <Link
+        href={`/asisten/${item.id}`}
+        onClick={onNavigate}
+        aria-current={isActive ? "page" : undefined}
+        title={item.title}
+        className={`ws-interactive flex items-center gap-1.5 rounded-[10px] py-2 pl-2.5 pr-9 text-[13px] ${
+          isActive || menuOpen
+            ? "bg-[var(--ws-surface-muted)]"
+            : "hover:bg-[var(--ws-bg)]"
+        } ${isActive ? "font-semibold" : "font-normal"} ${
+          isArchived && !isActive ? "text-[var(--ws-ink-muted)]" : "text-[var(--ws-ink)]"
+        }`}
+      >
+        {isPinned ? (
+          <Pin
+            className="h-3 w-3 shrink-0 text-[var(--ws-ink-subtle)]"
+            aria-hidden="true"
+          />
+        ) : null}
+        <span className="truncate">{item.title}</span>
+      </Link>
+      <button
+        type="button"
+        onClick={onToggleMenu}
+        aria-label={`Opsi percakapan ${item.title}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
+        className={`ws-interactive absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface)] hover:text-[var(--ws-ink)] focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${
+          menuOpen || isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+        }`}
+      >
+        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+      </button>
+
+      {menuAnchor ? (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={`Opsi percakapan ${item.title}`}
+          onKeyDown={handleMenuKeyDown}
+          style={{ top: menuAnchor.top, left: menuAnchor.left, width: SESSION_MENU_WIDTH }}
+          className="fixed z-[60] rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-1.5 text-[var(--ws-ink)] shadow-[0_14px_32px_-12px_rgba(0,0,0,0.35)]"
+        >
+          {!isArchived ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => runAction(onPin)}
+              className={SESSION_MENU_ITEM_CLASS}
+            >
+              {isPinned ? (
+                <PinOff className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+              ) : (
+                <Pin className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+              )}
+              <span>{isPinned ? "Lepas sematan" : "Sematkan"}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(onStartRename)}
+            className={SESSION_MENU_ITEM_CLASS}
+          >
+            <Pencil className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+            <span>Ganti nama</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(onShare)}
+            className={SESSION_MENU_ITEM_CLASS}
+          >
+            <Share2 className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+            <span>Bagikan</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(onArchive)}
+            className={SESSION_MENU_ITEM_CLASS}
+          >
+            {isArchived ? (
+              <ArchiveRestore className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+            ) : (
+              <Archive className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
+            )}
+            <span>{isArchived ? "Keluarkan dari arsip" : "Arsipkan"}</span>
+          </button>
+          <div role="separator" className="my-1 h-px bg-[var(--ws-border)]" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(onDelete)}
+            className={`${SESSION_MENU_ITEM_CLASS} text-[#b42318] [.dark_&]:text-[#f87171]`}
+          >
+            <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Hapus</span>
+          </button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
 
 function userInitial(name: string): string {
   const trimmed = name.trim();
@@ -430,6 +713,9 @@ interface AssistantWorkspaceProps {
   initialMessages?: ChatMessage[];
   initialContext?: AssistantMockContext | null;
   initialSimulation?: AssistantSimulationMode;
+  initialTool?: "chat" | "compare";
+  compareAutoSave?: boolean;
+  compareInitialMode?: "pdf" | "paste";
 }
 
 export function AssistantWorkspace({
@@ -440,9 +726,47 @@ export function AssistantWorkspace({
   initialMessages = [],
   initialContext = null,
   initialSimulation = null,
+  initialTool = "chat",
+  compareAutoSave = false,
+  compareInitialMode = "pdf",
 }: AssistantWorkspaceProps) {
   const router = useRouter();
-  useSession();
+  const { data: session } = useSession();
+  const resolvedUser = useMemo<WorkspaceUser | null>(() => {
+    if (user) return user;
+    if (!session?.user) return null;
+    return {
+      id: session.user.id,
+      name: session.user.name || session.user.email || "Pengguna Juriscope",
+      email: session.user.email ?? undefined,
+      accountLabel: session.user.email || "Akun Juriscope",
+      isDemo: false,
+    };
+  }, [user, session]);
+  const isAuthenticated = Boolean(resolvedUser);
+  const [activeTool, setActiveTool] = useState<"chat" | "compare">(
+    activeSession || !resolvedUser ? "chat" : initialTool,
+  );
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("juriscope:theme");
+      if (saved === "dark" || saved === "light") {
+        document.documentElement.classList.toggle("dark", saved === "dark");
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const isDark =
+      document.documentElement.classList.contains("dark") ||
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", isDark);
+  }, []);
+
+  useEffect(() => {
+    if (activeSession || !resolvedUser) return;
+    setActiveTool(initialTool);
+  }, [activeSession, initialTool, resolvedUser]);
   const initialThreadFromSim =
     initialSimulation === "rujukan" ? ASSISTANT_MOCK_THREADS[0] : null;
 
@@ -516,7 +840,19 @@ export function AssistantWorkspace({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [authModal, setAuthModal] = useState<AuthModalMode | null>(null);
+  const [chatPrefs, setChatPrefs] = useState<ChatPrefs>(EMPTY_CHAT_PREFS);
+  const [sessionMenu, setSessionMenu] = useState<SessionMenuAnchor | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const renamingIdRef = useRef<string | null>(null);
+  const [titleOverrides, setTitleOverrides] = useState<Record<string, string>>({});
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<ChatSession | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [toast, setToast] = useState<{ id: number; message: string; error: boolean } | null>(null);
+  const sessionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [simulateNextError, setSimulateNextError] = useState(false);
   const [devPopoverOpen, setDevPopoverOpen] = useState(false);
@@ -606,6 +942,187 @@ export function AssistantWorkspace({
     }
   }, [mobileHistoryOpen]);
 
+  const prefsUserId = resolvedUser?.id ?? null;
+  useEffect(() => {
+    setChatPrefs(prefsUserId ? readChatPrefs(prefsUserId) : EMPTY_CHAT_PREFS);
+  }, [prefsUserId]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Close the session menu on outside pointer or Escape (capture so drawer Escape stays open).
+  useEffect(() => {
+    if (!sessionMenu) return;
+    const close = (restoreFocus: boolean) => {
+      setSessionMenu(null);
+      if (restoreFocus) sessionMenuTriggerRef.current?.focus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest(`[data-session-menu-root="${sessionMenu.id}"]`)) return;
+      close(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close(true);
+      } else if (event.key === "Tab") {
+        close(false);
+      }
+    };
+    const onResize = () => close(false);
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [sessionMenu]);
+
+  useEffect(() => {
+    if (!deleteTarget) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    deleteCancelRef.current?.focus();
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setDeleteTarget(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (previous?.isConnected) previous.focus();
+      else sessionMenuTriggerRef.current?.focus();
+    };
+  }, [deleteTarget]);
+
+  function showToast(message: string, error = false) {
+    setToast({ id: Date.now(), message, error });
+  }
+
+  function updateChatPrefs(update: (prev: ChatPrefs) => ChatPrefs) {
+    if (!prefsUserId) return;
+    setChatPrefs((prev) => {
+      const next = update(prev);
+      try {
+        window.localStorage.setItem(chatPrefsKey(prefsUserId), JSON.stringify(next));
+      } catch {
+        // Ignore storage failures; prefs stay in memory for this visit.
+      }
+      return next;
+    });
+  }
+
+  function toggleSessionMenu(id: string, event: ReactMouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    if (sessionMenu?.id === id) {
+      setSessionMenu(null);
+      return;
+    }
+    sessionMenuTriggerRef.current = event.currentTarget;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fitsBelow = rect.bottom + 4 + SESSION_MENU_HEIGHT <= window.innerHeight - 8;
+    setSessionMenu({
+      id,
+      top: fitsBelow ? rect.bottom + 4 : Math.max(8, rect.top - 4 - SESSION_MENU_HEIGHT),
+      left: Math.max(8, Math.min(rect.right - SESSION_MENU_WIDTH, window.innerWidth - SESSION_MENU_WIDTH - 8)),
+    });
+  }
+
+  function handleTogglePin(item: ChatSession) {
+    const pinned = !chatPrefs.pinned.includes(item.id);
+    updateChatPrefs((prev) => ({ ...prev, pinned: toggleId(prev.pinned, item.id, pinned) }));
+    showToast(pinned ? "Percakapan disematkan" : "Sematan dilepas");
+  }
+
+  function handleToggleArchive(item: ChatSession) {
+    const archived = !chatPrefs.archived.includes(item.id);
+    updateChatPrefs((prev) => ({
+      pinned: archived ? toggleId(prev.pinned, item.id, false) : prev.pinned,
+      archived: toggleId(prev.archived, item.id, archived),
+    }));
+    if (archived) setArchiveOpen(true);
+    showToast(archived ? "Percakapan diarsipkan" : "Dipulihkan dari arsip");
+  }
+
+  async function handleShareSession(item: ChatSession) {
+    const ok = await copyText(`${window.location.origin}/asisten/${item.id}`);
+    showToast(ok ? "Tautan percakapan disalin" : "Tautan gagal disalin", !ok);
+  }
+
+  function startRename(item: ChatSession) {
+    renamingIdRef.current = item.id;
+    setRenamingId(item.id);
+  }
+
+  function cancelRename() {
+    renamingIdRef.current = null;
+    setRenamingId(null);
+  }
+
+  async function submitRename(item: ChatSession, rawTitle: string) {
+    // Enter submit + unmount blur can both fire; only the first one counts.
+    if (renamingIdRef.current !== item.id) return;
+    renamingIdRef.current = null;
+    setRenamingId(null);
+    const title = rawTitle.trim().slice(0, 120);
+    if (!title || title === item.title) return;
+
+    const previous = titleOverrides[item.id];
+    setTitleOverrides((prev) => ({ ...prev, [item.id]: title }));
+    try {
+      const response = await fetch(`/api/chat/sessions/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      if (!response.ok) throw new Error(`rename_failed_${response.status}`);
+      const updated: ChatSession = await response.json();
+      setTitleOverrides((prev) => ({ ...prev, [item.id]: updated.title }));
+      showToast("Nama percakapan diperbarui");
+      router.refresh();
+    } catch {
+      setTitleOverrides((prev) => {
+        const next = { ...prev };
+        if (previous === undefined) delete next[item.id];
+        else next[item.id] = previous;
+        return next;
+      });
+      showToast("Nama gagal diperbarui. Coba lagi.", true);
+    }
+  }
+
+  async function confirmDeleteSession() {
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    setDeleting(true);
+    try {
+      const response = await fetch(`/api/chat/sessions/${target.id}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`delete_failed_${response.status}`);
+      }
+      setDeletedIds((prev) => [...prev, target.id]);
+      updateChatPrefs((prev) => ({
+        pinned: toggleId(prev.pinned, target.id, false),
+        archived: toggleId(prev.archived, target.id, false),
+      }));
+      setDeleteTarget(null);
+      showToast("Percakapan dihapus");
+      if (activeSession?.id === target.id) router.push("/asisten");
+      else router.refresh();
+    } catch {
+      showToast("Percakapan gagal dihapus. Coba lagi.", true);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const isNewChat = messages.length === 0 && !sending && !sendError;
 
   useEffect(() => {
@@ -674,6 +1191,11 @@ export function AssistantWorkspace({
       return;
     }
 
+    if (!isAuthenticated && !initialSimulation && !activeMockThreadId) {
+      setAuthModal("chat");
+      return;
+    }
+
     if (appendUserMessage) {
       const userMessage: AssistantMessageWithBlocks = {
         id: `local-user-${Date.now()}`,
@@ -706,6 +1228,12 @@ export function AssistantWorkspace({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ title: contextChip?.label ?? trimmed.slice(0, 100), context: contextRef.current ?? { kind: "general" } }),
           });
+          if (response.status === 401) {
+            setSendError("Masuk terlebih dahulu untuk memulai percakapan dengan Juris.");
+            setFailedRetryState({ question: trimmed, attempt });
+            setAuthModal("chat");
+            return;
+          }
           if (!response.ok) throw new Error("Sesi belum bisa dibuat.");
           const session: ChatSession = await response.json();
           sessionIdRef.current = session.id;
@@ -716,6 +1244,12 @@ export function AssistantWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ content: trimmed }),
         });
+        if (response.status === 401) {
+          setSendError("Sesi masuk berakhir. Silakan masuk kembali.");
+          setFailedRetryState({ question: trimmed, attempt });
+          setAuthModal("chat");
+          return;
+        }
         if (!response.ok) throw new Error("Jawaban belum bisa dimuat.");
         const data = (await response.json()) as {
           mode?: ChatMessage["mode"];
@@ -804,11 +1338,24 @@ export function AssistantWorkspace({
   }
 
   function handleStartFresh() {
+    if (!isAuthenticated && !initialSimulation && !activeMockThreadId) {
+      setMobileHistoryOpen(false);
+      setAuthModal("chat");
+      return;
+    }
     if (activeSession) {
       router.push("/asisten");
       return;
     }
     if (sending) return;
+    setActiveTool("chat");
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("alat")) {
+        url.searchParams.delete("alat");
+        window.history.replaceState(null, "", url.pathname + url.search);
+      }
+    }
     sessionIdRef.current = undefined;
     contextRef.current = null;
     setContextChip(null);
@@ -822,9 +1369,28 @@ export function AssistantWorkspace({
     textareaRef.current?.focus();
   }
 
+  function handleOpenCompareTool() {
+    setMobileHistoryOpen(false);
+    if (!isAuthenticated) {
+      setAuthModal("compare");
+      return;
+    }
+    if (activeSession) {
+      router.push("/asisten?alat=bandingkan");
+      return;
+    }
+    setActiveTool("compare");
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("alat", "bandingkan");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+  }
+
   function handleOpenMockThread(threadId: string) {
     const found = ASSISTANT_MOCK_THREADS.find((item) => item.id === threadId);
     if (!found) return;
+    setActiveTool("chat");
     setActiveMockThreadId(found.id);
     setContextChip(found.context);
     setMessages(found.messages);
@@ -841,36 +1407,85 @@ export function AssistantWorkspace({
     }));
   }
 
-  const realSessions =
-    sessionsState.status === "ready" ? sessionsState.data : [];
+  const realSessions = useMemo(() => {
+    if (sessionsState.status !== "ready") return [];
+    return sessionsState.data
+      .filter((s) => !deletedIds.includes(s.id))
+      .map((s) => (titleOverrides[s.id] ? { ...s, title: titleOverrides[s.id] } : s));
+  }, [sessionsState, deletedIds, titleOverrides]);
 
   const groupedRealSessions = useMemo(() => {
     const now = new Date();
+    const pinned: ChatSession[] = [];
     const today: ChatSession[] = [];
     const last7Days: ChatSession[] = [];
+    const archived: ChatSession[] = [];
     for (const s of realSessions) {
-      if (isSameCalendarDay(s.updatedAt, now)) {
+      if (chatPrefs.archived.includes(s.id)) {
+        archived.push(s);
+      } else if (chatPrefs.pinned.includes(s.id)) {
+        pinned.push(s);
+      } else if (isSameCalendarDay(s.updatedAt, now)) {
         today.push(s);
       } else {
         last7Days.push(s);
       }
     }
-    return { today, last7Days };
-  }, [realSessions]);
+    return { pinned, today, last7Days, archived };
+  }, [realSessions, chatPrefs]);
+
+  function renderSessionItem(item: ChatSession) {
+    return (
+      <SessionHistoryItem
+        key={item.id}
+        item={item}
+        isActive={activeSession?.id === item.id}
+        isPinned={chatPrefs.pinned.includes(item.id)}
+        isArchived={chatPrefs.archived.includes(item.id)}
+        menuAnchor={sessionMenu?.id === item.id ? sessionMenu : null}
+        renaming={renamingId === item.id}
+        onNavigate={() => setMobileHistoryOpen(false)}
+        onToggleMenu={(event) => toggleSessionMenu(item.id, event)}
+        onCloseMenu={() => setSessionMenu(null)}
+        onPin={() => handleTogglePin(item)}
+        onStartRename={() => startRename(item)}
+        onSubmitRename={(title) => void submitRename(item, title)}
+        onCancelRename={cancelRename}
+        onShare={() => void handleShareSession(item)}
+        onArchive={() => handleToggleArchive(item)}
+        onDelete={() => setDeleteTarget(item)}
+      />
+    );
+  }
+
+  const sessionGroups = [
+    { label: "Disematkan", items: groupedRealSessions.pinned },
+    { label: "Hari ini", items: groupedRealSessions.today },
+    { label: "7 hari terakhir", items: groupedRealSessions.last7Days },
+  ].filter((group) => group.items.length > 0);
 
   const mockToday = ASSISTANT_MOCK_THREADS.filter((t) => t.group === "Hari ini");
   const mockLast7 = ASSISTANT_MOCK_THREADS.filter(
     (t) => t.group === "7 hari terakhir",
   );
+  const activeAuthModal = authModal ? AUTH_MODAL_COPY[authModal] : null;
+  const authModalCallbackURL =
+    authModal === "compare"
+      ? "/asisten?alat=bandingkan"
+      : authModal === "chat"
+        ? activeSession
+          ? loginCallbackURL
+          : "/asisten"
+        : loginCallbackURL;
 
   const historyPanelBody = (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="p-2.5">
+      <div className="space-y-1 p-2.5">
         {activeSession ? (
           <Link
             href="/asisten"
             onClick={() => setMobileHistoryOpen(false)}
-            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-3 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+            className="ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[10px] border border-transparent px-3 text-[13px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Percakapan baru</span>
@@ -880,7 +1495,7 @@ export function AssistantWorkspace({
             type="button"
             onClick={handleStartFresh}
             className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[13px] ${
-              isNewChat && !activeMockThreadId
+              activeTool === "chat" && isNewChat && !activeMockThreadId
                 ? "border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
                 : "border border-transparent font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
             }`}
@@ -889,11 +1504,28 @@ export function AssistantWorkspace({
             <span>Percakapan baru</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleOpenCompareTool}
+          aria-pressed={activeTool === "compare"}
+          className={`ws-interactive flex min-h-[38px] w-full items-center gap-2.5 rounded-[10px] px-3 text-[13px] ${
+            activeTool === "compare"
+              ? "border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
+              : "border border-transparent font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
+          }`}
+        >
+          <FileDiff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Bandingkan versi</span>
+        </button>
       </div>
 
       <div className="h-px w-full bg-[var(--ws-border)]" />
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3">
+      <div
+        onScroll={() => setSessionMenu(null)}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3"
+      >
         {sessionsState.status === "error" ? (
           <WorkspaceErrorCard
             title="Riwayat gagal dimuat"
@@ -901,63 +1533,38 @@ export function AssistantWorkspace({
           />
         ) : realSessions.length > 0 ? (
           <div className="space-y-4">
-            {groupedRealSessions.today.length > 0 ? (
-              <div className="space-y-1">
-                <p className="px-2 text-[11px] font-semibold text-[var(--ws-ink-subtle)]">
-                  Hari ini
+            {sessionGroups.map((group) => (
+              <div key={group.label} className="space-y-1">
+                <p className="flex items-center gap-1.5 px-2 text-[11px] font-semibold text-[var(--ws-ink-subtle)]">
+                  {group.label === "Disematkan" ? (
+                    <Pin className="h-3 w-3" aria-hidden="true" />
+                  ) : null}
+                  {group.label}
                 </p>
-                <ul className="space-y-0.5">
-                  {groupedRealSessions.today.map((item) => {
-                    const isActive = activeSession?.id === item.id;
-                    return (
-                      <li key={item.id}>
-                        <Link
-                          href={`/asisten/${item.id}`}
-                          onClick={() => setMobileHistoryOpen(false)}
-                          aria-current={isActive ? "page" : undefined}
-                          title={item.title}
-                          className={`ws-interactive block truncate rounded-[10px] px-2.5 py-2 text-[13px] ${
-                            isActive
-                              ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
-                              : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
-                          }`}
-                        >
-                          {item.title}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <ul className="space-y-0.5">{group.items.map(renderSessionItem)}</ul>
               </div>
-            ) : null}
+            ))}
 
-            {groupedRealSessions.last7Days.length > 0 ? (
-              <div className="space-y-1">
-                <p className="px-2 text-[11px] font-semibold text-[var(--ws-ink-subtle)]">
-                  7 hari terakhir
-                </p>
-                <ul className="space-y-0.5">
-                  {groupedRealSessions.last7Days.map((item) => {
-                    const isActive = activeSession?.id === item.id;
-                    return (
-                      <li key={item.id}>
-                        <Link
-                          href={`/asisten/${item.id}`}
-                          onClick={() => setMobileHistoryOpen(false)}
-                          aria-current={isActive ? "page" : undefined}
-                          title={item.title}
-                          className={`ws-interactive block truncate rounded-[10px] px-2.5 py-2 text-[13px] ${
-                            isActive
-                              ? "bg-[var(--ws-surface-muted)] font-semibold text-[var(--ws-ink)]"
-                              : "font-normal text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
-                          }`}
-                        >
-                          {item.title}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
+            {groupedRealSessions.archived.length > 0 ? (
+              <div className="space-y-1 border-t border-[var(--ws-border)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setArchiveOpen((prev) => !prev)}
+                  aria-expanded={archiveOpen}
+                  className="ws-interactive flex w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-left text-[11px] font-semibold text-[var(--ws-ink-subtle)] hover:text-[var(--ws-ink)]"
+                >
+                  <ChevronRight
+                    className={`h-3 w-3 transition-transform motion-reduce:transition-none ${archiveOpen ? "rotate-90" : ""}`}
+                    aria-hidden="true"
+                  />
+                  <Archive className="h-3 w-3" aria-hidden="true" />
+                  <span>Diarsipkan ({groupedRealSessions.archived.length})</span>
+                </button>
+                {archiveOpen ? (
+                  <ul className="space-y-0.5">
+                    {groupedRealSessions.archived.map(renderSessionItem)}
+                  </ul>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1039,7 +1646,7 @@ export function AssistantWorkspace({
                 setContextChip(null);
               }}
               aria-label={`Lepas konteks ${contextChip.label}`}
-              className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-black/[0.08] hover:text-[var(--ws-ink)]"
+              className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1068,7 +1675,7 @@ export function AssistantWorkspace({
           type="submit"
           disabled={sending || !question.trim()}
           aria-label="Kirim pertanyaan"
-          className="ws-interactive flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-ink)] text-white hover:bg-[var(--ws-ink)]/85 disabled:cursor-not-allowed disabled:opacity-35"
+          className="ws-interactive flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[10px] bg-[var(--ws-ink)] text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:cursor-not-allowed disabled:opacity-35"
         >
           <Send className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -1109,125 +1716,6 @@ export function AssistantWorkspace({
         mobileViewportHeight ? { height: `${mobileViewportHeight}px` } : undefined
       }
     >
-      {/* Desktop narrow icon rail (Lexpand / Muse style) */}
-      <aside
-        aria-label="Navigasi ruang kerja"
-        className="hidden w-[58px] shrink-0 flex-col items-center justify-between border-r border-[var(--ws-border)] bg-[var(--ws-sidebar)] py-3 lg:flex"
-      >
-        <div className="flex flex-col items-center gap-2">
-          <Link
-            href="/ruang-kerja"
-            aria-label="Juriscope — Ringkasan ruang kerja"
-            title="Juriscope"
-            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--ws-ink)] hover:bg-black/[0.05]"
-          >
-            <JuriscopeMark size={22} />
-          </Link>
-
-          <button
-            type="button"
-            onClick={toggleHistoryCollapsed}
-            aria-label={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
-            aria-expanded={!historyCollapsed}
-            title={historyCollapsed ? "Buka panel riwayat" : "Lipat panel riwayat"}
-            className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
-          >
-            <PanelLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <div
-            role="separator"
-            className="my-1 h-px w-6 bg-[var(--ws-border-subtle)]"
-          />
-
-          <nav aria-label="Menu utama" className="flex flex-col items-center gap-1.5">
-            {RAIL_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.key === "assistant";
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-label={item.label}
-                  title={item.label}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] ${
-                    isActive
-                      ? "border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_1px_3px_rgba(17,18,17,0.06)]"
-                      : "border border-transparent text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Account trigger at bottom of rail */}
-        <div className="relative">
-          {user ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setAccountMenuOpen((prev) => !prev)}
-                aria-label={`Akun ${user.name}`}
-                aria-expanded={accountMenuOpen}
-                title={user.name}
-                className="ws-interactive flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[13px] font-bold text-white hover:opacity-90"
-              >
-                {userInitial(user.name)}
-              </button>
-
-              {accountMenuOpen ? (
-                <div
-                  role="dialog"
-                  aria-label="Menu akun"
-                  className="absolute bottom-0 left-[calc(100%+8px)] z-40 w-56 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-3 shadow-[0_10px_28px_rgba(17,18,17,0.14)]"
-                >
-                  <p
-                    className="truncate text-[13px] font-semibold text-[var(--ws-ink)]"
-                    title={user.name}
-                  >
-                    {user.name}
-                  </p>
-                  <p className="truncate text-[11.5px] text-[var(--ws-ink-muted)]">
-                    {user.accountLabel}
-                  </p>
-                  <div className="my-2.5 h-px w-full bg-[var(--ws-border)]" />
-                  <div className="space-y-1">
-                    <Link
-                      href="/"
-                      className="ws-interactive flex min-h-[34px] items-center rounded-[10px] px-2 text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)]"
-                    >
-                      Beranda publik
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => void handleSignOut()}
-                      disabled={signingOut}
-                      className="ws-interactive flex min-h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12.5px] font-medium text-[var(--ws-ink)] hover:bg-[var(--ws-bg)] disabled:opacity-50"
-                    >
-                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{signingOut ? "Keluar..." : "Keluar"}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <Link
-              href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
-              aria-label="Masuk"
-              title="Masuk"
-              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:bg-black/[0.04]"
-            >
-              <LogIn className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          )}
-        </div>
-      </aside>
-
       {/* Desktop collapsible history panel */}
       <aside
         aria-label="Riwayat percakapan"
@@ -1239,18 +1727,96 @@ export function AssistantWorkspace({
         }`}
       >
         <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--ws-border)] px-3.5">
-          <span className="ws-serif text-[20px] leading-none tracking-[-0.02em] text-[var(--ws-ink)]">
-            Juriscope
-          </span>
+          <Link
+            href="/"
+            aria-label="Juriscope — Beranda"
+            className="inline-flex items-center gap-2 text-[var(--ws-ink)] hover:opacity-85"
+          >
+            <JuriscopeMark size={20} />
+            <span className="ws-serif text-[20px] leading-none tracking-[-0.02em]">
+              Juriscope
+            </span>
+          </Link>
+          <button
+            type="button"
+            onClick={toggleHistoryCollapsed}
+            aria-label="Lipat panel riwayat"
+            title="Lipat panel riwayat"
+            className="ws-interactive flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
+          >
+            <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
+
         {historyPanelBody}
+
+        <div className="border-t border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-2.5">
+          {resolvedUser ? (
+            <div className="flex items-center justify-between gap-2">
+              <Link
+                href="/profil"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] py-0.5 hover:opacity-85"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[12px] font-bold text-white"
+                >
+                  {userInitial(resolvedUser.name)}
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className="truncate text-[12.5px] font-semibold text-[var(--ws-ink)]"
+                    title={resolvedUser.name}
+                  >
+                    {resolvedUser.name}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--ws-ink-muted)]">
+                    Lihat profil
+                  </p>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                disabled={signingOut}
+                aria-label="Keluar dari akun"
+                title="Keluar"
+                className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
+              className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)]"
+            >
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Masuk</span>
+            </Link>
+          )}
+        </div>
       </aside>
 
       {/* Full-screen borderless main chat area */}
       <main
-        aria-label="Percakapan Juris"
+        aria-label={activeTool === "compare" ? "Bandingkan versi" : "Percakapan Juris"}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--ws-surface)]"
       >
+        {/* Desktop top-left expand history trigger when collapsed */}
+        {historyCollapsed ? (
+          <div className="absolute left-3.5 top-3 z-20 hidden items-center gap-1.5 lg:flex">
+            <button
+              type="button"
+              onClick={toggleHistoryCollapsed}
+              aria-label="Buka panel riwayat"
+              title="Buka panel riwayat"
+              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)] hover:bg-[var(--ws-bg)]"
+            >
+              <PanelLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         {/* Mobile top-left history drawer trigger */}
         <div className="absolute left-3 top-3 z-20 lg:hidden">
           <button
@@ -1298,7 +1864,17 @@ export function AssistantWorkspace({
           ) : null}
         </div> : null}
 
-        {isNewChat ? (
+        {activeTool === "compare" && resolvedUser ? (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--ws-bg)] px-4 pb-10 pt-16 sm:px-8 lg:px-14 lg:py-8">
+            <div className="mx-auto w-full max-w-[1040px]">
+              <CompareWorkspace
+                user={resolvedUser}
+                autoSaveOnMount={compareAutoSave}
+                initialMode={compareInitialMode}
+              />
+            </div>
+          </div>
+        ) : isNewChat ? (
           <div className="flex min-h-0 flex-1 flex-col justify-between lg:items-center lg:justify-center lg:overflow-y-auto lg:px-8 lg:py-8">
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-3 pt-16 lg:flex-none lg:items-center lg:overflow-visible lg:px-0 lg:py-0">
               <div className="my-auto flex flex-col items-center">
@@ -1331,7 +1907,7 @@ export function AssistantWorkspace({
               <div className="sticky top-0 z-10 flex justify-center border-b border-[var(--ws-border)] bg-[var(--ws-surface)] py-2.5">
                 <div className="flex flex-col items-center">
                   <JuriscopeAvatar size="sm" />
-                  <span className="-mt-1.5 rounded-full bg-[var(--ws-ink)] px-3 py-0.5 text-[11px] font-semibold leading-[1.3] text-white shadow-[0_2px_8px_rgba(17,18,17,0.18)]">
+                  <span className="-mt-1.5 rounded-full bg-[var(--ws-ink)] px-3 py-0.5 text-[11px] font-semibold leading-[1.3] text-[var(--ws-surface)] shadow-[0_2px_8px_rgba(17,18,17,0.18)]">
                     Juris
                   </span>
                 </div>
@@ -1368,7 +1944,7 @@ export function AssistantWorkspace({
                       <div className="min-w-0 flex-1 space-y-3">
                         {hasFallbackSourceSummary(msg) ? (
                           <div>
-                            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
+                            <span className="rounded-full bg-[var(--diff-warn-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--diff-warn-ink)]">
                               Ringkasan sumber
                             </span>
                           </div>
@@ -1471,7 +2047,7 @@ export function AssistantWorkspace({
                         <button
                           type="button"
                           onClick={handleRetry}
-                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
+                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
                         >
                           <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Coba lagi</span>
@@ -1541,51 +2117,38 @@ export function AssistantWorkspace({
             {historyPanelBody}
 
             <div className="border-t border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-3">
-              <nav aria-label="Menu ruang kerja" className="grid grid-cols-2 gap-1.5">
-                {RAIL_NAV_ITEMS.filter((i) => i.key !== "assistant").map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.key}
-                      href={item.href}
-                      onClick={() => setMobileHistoryOpen(false)}
-                      className="ws-interactive flex min-h-[34px] items-center gap-2 rounded-[10px] px-2 text-[12px] font-medium text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface)] hover:text-[var(--ws-ink)]"
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-
-              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-2.5">
-                {user ? (
+              <div className="flex items-center justify-between gap-2">
+                {resolvedUser ? (
                   <>
-                    <div className="flex min-w-0 items-center gap-2">
+                    <Link
+                      href="/profil"
+                      onClick={() => setMobileHistoryOpen(false)}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] py-0.5 hover:opacity-85"
+                    >
                       <span
                         aria-hidden="true"
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ws-hero-bg)] text-[12px] font-bold text-white"
                       >
-                        {userInitial(user.name)}
+                        {userInitial(resolvedUser.name)}
                       </span>
                       <div className="min-w-0">
                         <p
                           className="truncate text-[12.5px] font-semibold text-[var(--ws-ink)]"
-                          title={user.name}
+                          title={resolvedUser.name}
                         >
-                          {user.name}
+                          {resolvedUser.name}
                         </p>
                         <p className="truncate text-[11px] text-[var(--ws-ink-muted)]">
-                          {user.accountLabel}
+                          Lihat profil
                         </p>
                       </div>
-                    </div>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
                       disabled={signingOut}
                       aria-label="Keluar dari akun"
-                      className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.05] hover:text-[var(--ws-ink)]"
+                      className="ws-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
                     >
                       <LogOut className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1594,7 +2157,7 @@ export function AssistantWorkspace({
                   <Link
                     href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
                     onClick={() => setMobileHistoryOpen(false)}
-                    className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-white"
+                    className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)]"
                   >
                     <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Masuk</span>
@@ -1611,6 +2174,89 @@ export function AssistantWorkspace({
           />
         </div>
       ) : null}
+
+      {/* Login Gate Modal */}
+      <LoginPromptModal
+        open={Boolean(activeAuthModal)}
+        title={activeAuthModal?.title ?? ""}
+        description={activeAuthModal?.description ?? ""}
+        loginHref={`/masuk?callbackURL=${encodeURIComponent(authModalCallbackURL)}`}
+        onClose={() => setAuthModal(null)}
+      />
+
+      {/* Delete chat confirmation */}
+      {deleteTarget ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(12,12,12,0.48)] p-5 backdrop-blur-[4px]"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+          role="presentation"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="assistant-delete-dialog-title"
+            aria-describedby="assistant-delete-dialog-desc"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-[400px] rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-6 shadow-[0_24px_50px_-24px_rgba(0,0,0,0.55)]"
+          >
+            <h2
+              id="assistant-delete-dialog-title"
+              className="ws-serif text-[22px] font-normal leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)]"
+            >
+              Hapus percakapan?
+            </h2>
+            <p
+              id="assistant-delete-dialog-desc"
+              className="mt-2.5 break-words text-[14px] leading-[1.6] text-[var(--ws-ink-muted)]"
+            >
+              &ldquo;{deleteTarget.title}&rdquo; beserta seluruh pesannya akan dihapus permanen.
+            </p>
+            <div className="mt-[22px] flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                ref={deleteCancelRef}
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="ws-interactive inline-flex h-10 items-center justify-center rounded-[999px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-medium text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDeleteSession()}
+                disabled={deleting}
+                className="ws-interactive inline-flex h-10 items-center justify-center gap-2 rounded-[999px] bg-[#b42318] px-[18px] text-[13.5px] font-semibold text-white hover:bg-[#912018] disabled:opacity-60"
+              >
+                <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
+                <span>{deleting ? "Menghapus…" : "Hapus"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Action feedback toast */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-0 bottom-[max(20px,env(safe-area-inset-bottom))] z-[80] flex justify-center px-4"
+      >
+        {toast ? (
+          <span
+            key={toast.id}
+            className="inline-flex max-w-full items-center gap-2 rounded-[999px] bg-[var(--ws-ink)] px-4 py-2 text-[13px] font-medium text-[var(--ws-surface)] shadow-[0_10px_24px_-10px_rgba(0,0,0,0.45)]"
+          >
+            {toast.error ? (
+              <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{toast.message}</span>
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -1619,18 +2265,36 @@ export function AssistantSessionListView({
   data,
   initialContext,
   initialSimulation,
+  initialTool = "chat",
+  compareAutoSave = false,
+  compareInitialMode = "pdf",
 }: {
-  data: AssistantListPageData;
+  data: {
+    user: WorkspaceUser | null;
+    sessions: AssistantListPageData["sessions"];
+  };
   initialContext?: AssistantMockContext | null;
   initialSimulation?: AssistantSimulationMode;
+  initialTool?: "chat" | "compare";
+  compareAutoSave?: boolean;
+  compareInitialMode?: "pdf" | "paste";
 }) {
+  const compareCallback = new URLSearchParams({ alat: "bandingkan" });
+  if (compareAutoSave) compareCallback.set("simpan", "1");
+  if (compareInitialMode === "paste") compareCallback.set("mode", "tempel");
+
   return (
     <AssistantWorkspace
       user={data.user}
-      loginCallbackURL="/asisten"
+      loginCallbackURL={
+        initialTool === "compare" ? `/asisten?${compareCallback}` : "/asisten"
+      }
       sessionsState={data.sessions}
       initialContext={initialContext}
       initialSimulation={initialSimulation}
+      initialTool={initialTool}
+      compareAutoSave={compareAutoSave}
+      compareInitialMode={compareInitialMode}
     />
   );
 }

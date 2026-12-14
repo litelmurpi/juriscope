@@ -310,6 +310,7 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
             initialArticleId={match.initialArticleId}
             initialUserId={user?.id ?? null}
             initialMode={initialMode}
+            initialTab={tab}
           />
         </JuriscopePageFrame>
       );

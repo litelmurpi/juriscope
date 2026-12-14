@@ -46,7 +46,7 @@ export function WorkspaceErrorCard({
             type="button"
             onClick={handleRetry}
             disabled={isPending}
-            className="ws-interactive mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
+            className="ws-interactive mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
           >
             <RotateCw
               className={`h-3.5 w-3.5 ${isPending ? "animate-spin motion-reduce:animate-none" : ""}`}

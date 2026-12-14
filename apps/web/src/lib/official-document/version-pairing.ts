@@ -644,7 +644,7 @@ async function discoverVersionPairInternal(
       metadataStatus,
       pairingReason:
         metadataStatus === "busy"
-          ? "Layanan metadata Pasal.id sedang sibuk (rate limit). Silakan coba lagi sebentar."
+          ? "Layanan metadata peraturan resmi sedang sibuk (rate limit). Silakan coba lagi sebentar."
           : "Metadata peraturan tidak tersedia saat ini. Pilih peraturan pembanding secara manual.",
       currentWork: null,
     };

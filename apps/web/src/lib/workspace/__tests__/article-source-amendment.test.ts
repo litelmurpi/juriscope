@@ -45,6 +45,10 @@ vi.mock("@/lib/official-document/diff-route-helpers", async () => {
   );
 });
 
+vi.mock("@/lib/regulation-preview-data", () =>
+  vi.importActual<typeof import("../../regulation-preview-data")>("../../regulation-preview-data"),
+);
+
 vi.mock("@/lib/official-document/version-diff", async () => {
   return vi.importActual<typeof import("../../official-document/version-diff")>(
     "../../official-document/version-diff",

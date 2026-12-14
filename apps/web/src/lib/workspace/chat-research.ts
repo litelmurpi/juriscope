@@ -66,7 +66,7 @@ class McpFailure extends Error {
     readonly status?: number,
     readonly kind: McpFailureKind = status === 429 ? "limited" : "unavailable",
   ) {
-    super("Pasal.id MCP tidak tersedia");
+    super("Layanan indeks peraturan tidak tersedia");
   }
 }
 
@@ -864,11 +864,11 @@ export async function researchChat(
             extracted.push({
               unitId: path ? `${path}#${anchor}` : `pasal-${lawId}-${number.toLowerCase()}`,
               href: safeReadLawHref(choice.context.law, path, anchor),
-              label: `Pasal ${number} ${citationLabel} (Teks Pasal.id)`,
+              label: `Pasal ${number} ${citationLabel} (Teks Katalog Resmi)`,
               side: "after",
               text: content.slice(0, 4800),
               context: [date ? "Tanggal mulai berlaku: " + date : "", status ? "Status tercatat: " + status : "",
-                "Teks pasal dari indeks Pasal.id (naskah PDF resmi tidak tersedia untuk ekstraksi langsung; rujuk halaman resmi peraturan untuk naskah lengkap)."].filter(Boolean).join("\n"),
+                "Teks pasal dari indeks peraturan resmi (naskah PDF resmi tidak tersedia untuk ekstraksi langsung; rujuk halaman resmi peraturan untuk naskah lengkap)."].filter(Boolean).join("\n"),
             });
           }
         }
@@ -911,7 +911,7 @@ export function researchStateMessage(state: ResearchChatState): string {
     case "ai-unavailable":
       return "Tanya Juris sedang tidak bisa menyiapkan pencarian. Kamu masih bisa mencari dan membaca regulasi lewat Jelajahi regulasi.";
     case "limited":
-      return "Kuota pembacaan Pasal.id sedang tercapai. Coba lagi nanti atau buka pasal yang ingin ditanyakan.";
+      return "Kuota pembacaan katalog peraturan sedang tercapai. Coba lagi nanti atau buka pasal yang ingin ditanyakan.";
     case "no-source":
       return "Saya belum menemukan teks resmi yang cukup untuk menjawab. Sebutkan topik atau nomor aturan jika kamu mengetahuinya.";
     case "unavailable":

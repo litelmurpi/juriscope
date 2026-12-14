@@ -3,13 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bell, BellRing, Check, Loader2, LogIn, Search, X } from "lucide-react";
+import { ArrowRight, Bell, BellRing, Check, Loader2, Search, X } from "lucide-react";
 import {
   clearPendingIntent,
   readPendingIntent,
   savePendingIntent,
 } from "@/components/workspace/pending-intent";
 import { useSession } from "@/lib/auth-client";
+import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
 import {
   mapSearchResultToChangeItem,
   matchesRegulationTopic,
@@ -155,7 +156,6 @@ export function JelajahView({
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const searchWrapRef = React.useRef<HTMLDivElement>(null);
   const feedSectionRef = React.useRef<HTMLElement>(null);
-  const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const resumedIntentRef = React.useRef(false);
   const searchAbortRef = React.useRef<AbortController | null>(null);
   const filterAbortRef = React.useRef<AbortController | null>(null);
@@ -347,24 +347,6 @@ export function JelajahView({
     };
   }, [query]);
 
-  // Manage Escape key and focus for login prompt dialog
-  React.useEffect(() => {
-    if (!authPrompt) return;
-    const raf = window.requestAnimationFrame(() => {
-      loginBtnRef.current?.focus();
-    });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setAuthPrompt(null);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [authPrompt]);
-
   const scrollToFeed = () => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     feedSectionRef.current?.scrollIntoView({
@@ -487,25 +469,26 @@ export function JelajahView({
     );
   };
 
-  const navigateToAuth = (targetPage: "/masuk" | "/daftar") => {
-    const returnUrl = submittedQuery
-      ? `/jelajah?q=${encodeURIComponent(submittedQuery)}`
-      : "/jelajah";
+  const authReturnUrl = submittedQuery
+    ? `/jelajah?q=${encodeURIComponent(submittedQuery)}`
+    : "/jelajah";
+
+  // Saves the pending intent; LoginPromptModal's link then navigates to /masuk.
+  const handleAuthLogin = () => {
     if (authPrompt?.mode === "item") {
       savePendingIntent({
         kind: "enable_notification",
         regulationId: authPrompt.item.id,
         regulationTitle: authPrompt.item.title,
-        returnUrl,
+        returnUrl: authReturnUrl,
       });
     } else if (authPrompt?.mode === "filter") {
       savePendingIntent({
         kind: "open_notifications_filter",
-        returnUrl,
+        returnUrl: authReturnUrl,
       });
     }
     setAuthPrompt(null);
-    router.push(`${targetPage}?callbackURL=${encodeURIComponent(returnUrl)}`);
   };
 
   const resetFilters = (notify = false) => {
@@ -733,7 +716,7 @@ export function JelajahView({
                       Mencari peraturan yang relevan…
                     </span>
                   ) : searchResponse?.state === "busy" ? (
-                    "Pencarian Pasal.id sedang sibuk, jadi kami tampilkan hasil yang cocok dari data Juriscope."
+                    "Pencarian katalog resmi sedang sibuk, jadi kami tampilkan hasil yang cocok dari data Juriscope."
                   ) : displayedSearchResults.length > 0 ? (
                     `Ditemukan ${displayedSearchResults.length} peraturan yang cocok.`
                   ) : (
@@ -1039,70 +1022,28 @@ export function JelajahView({
       </section>
 
       {/* Login Gate Dialog for Regulation Notifications */}
-      {authPrompt && (
-        <div
-          className={styles.modalBackdrop}
-          onClick={() => setAuthPrompt(null)}
-          role="presentation"
-        >
-          <div
-            className={styles.modalCard}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="jelajah-auth-dialog-title"
-            aria-describedby="jelajah-auth-dialog-desc"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className={styles.modalTop}>
-              <button
-                type="button"
-                className={styles.modalClose}
-                aria-label="Tutup dialog"
-                onClick={() => setAuthPrompt(null)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <h2 id="jelajah-auth-dialog-title" className={styles.modalTitle}>
-              {authPrompt.mode === "item"
-                ? "Masuk untuk mengaktifkan notifikasi"
-                : "Masuk untuk melihat notifikasi aktif"}
-            </h2>
-
-            <p id="jelajah-auth-dialog-desc" className={styles.modalDesc}>
-              {authPrompt.mode === "item" ? (
-                <>
-                  Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
-                  notifikasi perubahan tentang{" "}
-                  <strong>“{authPrompt.item.title}”</strong>.
-                </>
-              ) : (
-                "Kamu perlu masuk terlebih dahulu untuk melihat dan mengelola daftar peraturan yang notifikasinya diaktifkan."
-              )}
-            </p>
-
-            <div className={styles.modalActions}>
-              <button
-                ref={loginBtnRef}
-                type="button"
-                className={styles.modalPrimaryBtn}
-                onClick={() => navigateToAuth("/masuk")}
-              >
-                <LogIn size={15} aria-hidden="true" />
-                <span>Masuk</span>
-              </button>
-              <button
-                type="button"
-                className={styles.modalCancelBtn}
-                onClick={() => setAuthPrompt(null)}
-              >
-                Nanti saja
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LoginPromptModal
+        open={Boolean(authPrompt)}
+        title={
+          authPrompt?.mode === "item"
+            ? "Masuk untuk mengaktifkan notifikasi"
+            : "Masuk untuk melihat notifikasi aktif"
+        }
+        description={
+          authPrompt?.mode === "item" ? (
+            <>
+              Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
+              notifikasi perubahan tentang{" "}
+              <strong>“{authPrompt.item.title}”</strong>.
+            </>
+          ) : (
+            "Kamu perlu masuk terlebih dahulu untuk melihat dan mengelola daftar peraturan yang notifikasinya diaktifkan."
+          )
+        }
+        loginHref={`/masuk?callbackURL=${encodeURIComponent(authReturnUrl)}`}
+        onLogin={handleAuthLogin}
+        onClose={() => setAuthPrompt(null)}
+      />
 
       {/* Floating Accessible Toast Notification */}
       {toast && (

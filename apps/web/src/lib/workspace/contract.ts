@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { articleRefPattern } from "./article-reference";
+import { articleRefPattern, previewArticleRefPattern } from "./article-reference";
 
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;
 export const MAX_TEXT_LENGTH = 50_000;
@@ -153,6 +153,11 @@ export const activityResponseSchema = z.object({ items: z.array(commentSchema) }
 export const articleRefSchema = z.string().trim().max(240)
   .regex(articleRefPattern)
   .transform((ref) => ref.replace(/^\//, "").toLowerCase());
+// Discussion targets: official refs plus local preview refs (preview/<docKey>#pasal-N).
+export const discussionArticleRefSchema = z.union([
+  articleRefSchema,
+  z.string().trim().max(240).regex(previewArticleRefPattern).transform((ref) => ref.toLowerCase()),
+]);
 const submittedStanceSchema = z.union([commentStanceSchema, z.enum(["Dukung", "Usul Revisi", "Tolak"])])
   .transform((stance) => {
     if (stance === "Dukung") return "support";
@@ -165,10 +170,10 @@ const commentFields = z.object({
   body: commentSchema.shape.body.trim(),
   proposed_text: z.string().trim().max(1500).nullable().optional(),
 }).strict();
-export const commentCreateRequestSchema = commentFields.extend({ target: articleRefSchema });
+export const commentCreateRequestSchema = commentFields.extend({ target: discussionArticleRefSchema });
 export const commentUpdateRequestSchema = commentFields.partial().refine((input) => Object.keys(input).length > 0);
 export const commentPublishRequestSchema = z.object({ confirm: z.literal(true) }).strict();
-export const commentQuerySchema = z.object({ target: articleRefSchema });
+export const commentQuerySchema = z.object({ target: discussionArticleRefSchema });
 export const commentClusterSchema = z.object({
   keywords: z.array(z.string()),
   commentIds: z.array(idSchema),
@@ -294,7 +299,7 @@ export const aiExplainResponseSchema = aiExplanationSchema.extend({
   notice: z.string(),
 });
 export const aiPolishRequestSchema = z.object({
-  articleRef: articleRefSchema,
+  articleRef: discussionArticleRefSchema,
   draft: commentSchema.shape.body.trim(),
 }).strict();
 export const aiPolishResponseSchema = z.object({

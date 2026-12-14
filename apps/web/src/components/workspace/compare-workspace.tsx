@@ -4,8 +4,10 @@ import {
   AlertCircle,
   BookOpen,
   Check,
+  Clipboard,
   Edit3,
   FileDiff,
+  FilePlus2,
   FileText,
   Loader2,
   RotateCw,
@@ -103,6 +105,7 @@ export function CompareWorkspace({
   const [globalError, setGlobalError] = useState<{ title: string; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [dragOverSide, setDragOverSide] = useState<"old" | "new" | null>(null);
 
   const retryIdRef = useRef<string>(newRetryId());
   const abortRef = useRef<AbortController | null>(null);
@@ -157,7 +160,7 @@ export function CompareWorkspace({
             autoSave: true,
           });
           setSaving(false);
-          router.push(`/masuk?callbackURL=${encodeURIComponent("/bandingkan?simpan=1")}`);
+          router.push(`/masuk?callbackURL=${encodeURIComponent("/asisten?alat=bandingkan&simpan=1")}`);
           return;
         }
 
@@ -575,7 +578,7 @@ export function CompareWorkspace({
         analysis,
         autoSave: true,
       });
-      router.push(`/masuk?callbackURL=${encodeURIComponent("/bandingkan?simpan=1")}`);
+      router.push(`/masuk?callbackURL=${encodeURIComponent("/asisten?alat=bandingkan&simpan=1")}`);
       return;
     }
 
@@ -649,7 +652,7 @@ export function CompareWorkspace({
               type="button"
               onClick={() => void handleAnalyzeReviewed()}
               disabled={analyzingReview}
-              className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white"
+              className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Coba lagi</span>
@@ -674,7 +677,7 @@ export function CompareWorkspace({
                   <FileText className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
                   <h2>{heading}</h2>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--diff-add-bg)] px-2.5 py-1 text-[12px] font-semibold text-[#1e5836]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--diff-add-bg)] px-2.5 py-1 text-[12px] font-semibold text-[var(--diff-add-ink)]">
                   <Check className="h-3 w-3" aria-hidden="true" />
                   <span>Siap</span>
                 </span>
@@ -749,7 +752,7 @@ export function CompareWorkspace({
             type="button"
             onClick={() => void handleAnalyzeReviewed()}
             disabled={analyzingReview}
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
           >
             {analyzingReview ? (
               <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -810,7 +813,7 @@ export function CompareWorkspace({
           <button
             type="button"
             onClick={() => void handleProceedToReview()}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -841,48 +844,40 @@ export function CompareWorkspace({
             <section
               key={key}
               aria-label={heading}
-              className="flex flex-col rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5"
+              className="flex flex-col rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-[18px] font-semibold text-[var(--ws-ink)]">{heading}</h2>
-                <div
-                  role="group"
-                  aria-label={`Metode input ${heading}`}
-                  className="inline-flex rounded-[9px] bg-[var(--ws-surface-muted)] p-1"
-                >
+                {state.mode === "paste" ? (
                   <button
                     type="button"
-                    aria-pressed={state.mode === "pdf"}
                     onClick={() => handleSwitchMode(key, "pdf")}
-                    className={`ws-interactive min-h-[32px] rounded-[7px] px-3 text-[12px] font-semibold ${
-                      state.mode === "pdf"
-                        ? "bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-xs"
-                        : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
-                    }`}
+                    className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                   >
-                    Unggah PDF
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Unggah PDF</span>
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={state.mode === "paste"}
-                    onClick={() => handleSwitchMode(key, "paste")}
-                    className={`ws-interactive min-h-[32px] rounded-[7px] px-3 text-[12px] font-semibold ${
-                      state.mode === "paste"
-                        ? "bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-xs"
-                        : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
-                    }`}
-                  >
-                    Tempel teks
-                  </button>
-                </div>
+                ) : null}
               </div>
 
               {state.mode === "pdf" ? (
-                <div className="mt-4 flex flex-1 flex-col justify-between gap-3">
+                <div className="mt-4 flex flex-1 flex-col">
+                  <input
+                    id={inputId}
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] ?? null;
+                      event.target.value = "";
+                      handleFilePicked(key, file);
+                    }}
+                  />
+
                   {state.error ? (
                     <div
                       role="alert"
-                      className="space-y-3 rounded-[10px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)]/40 p-4"
+                      className="flex flex-1 flex-col justify-between space-y-4 rounded-[14px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)]/40 p-5"
                     >
                       <div className="flex items-start gap-2.5">
                         <AlertCircle
@@ -899,111 +894,135 @@ export function CompareWorkspace({
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {state.error.suggestPaste ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSwitchMode(key, "paste")}
-                            className="ws-interactive inline-flex min-h-[40px] items-center rounded-full bg-[var(--ws-ink)] px-4 text-[13px] font-semibold text-white"
-                          >
-                            Tempel teks
-                          </button>
-                        ) : null}
                         <label
                           htmlFor={inputId}
-                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                         >
-                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Upload className="h-4 w-4" aria-hidden="true" />
                           <span>Pilih file</span>
                         </label>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchMode(key, "paste")}
+                          className={`ws-interactive inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold ${
+                            state.error.suggestPaste
+                              ? "bg-[var(--ws-ink)] text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+                              : "border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                          }`}
+                        >
+                          <Clipboard className="h-4 w-4" aria-hidden="true" />
+                          <span>Tempel teks</span>
+                        </button>
                       </div>
                     </div>
                   ) : state.fileName ? (
-                    <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <FileText
-                          className="h-5 w-5 shrink-0 text-[var(--ws-ink-muted)]"
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p
-                            className="truncate text-[15px] font-semibold text-[var(--ws-ink)]"
-                            title={state.fileName}
-                          >
-                            {state.fileName}
-                          </p>
-                          <p className="ws-tabular text-[13px] text-[var(--ws-ink-muted)]">
-                            PDF{state.fileSize ? ` · ${formatBytes(state.fileSize)}` : ""}
-                          </p>
+                    <div className="flex min-h-[250px] flex-1 flex-col items-center justify-center gap-4 rounded-[14px] border-[1.5px] border-dashed border-[var(--ws-border)] bg-[var(--ws-surface)] px-5 py-8">
+                      <div className="flex w-full max-w-[380px] items-center justify-between gap-3 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
+                            <FileText className="h-5 w-5" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p
+                              className="truncate text-[14.5px] font-semibold text-[var(--ws-ink)]"
+                              title={state.fileName}
+                            >
+                              {state.fileName}
+                            </p>
+                            <p className="ws-tabular text-[12.5px] text-[var(--ws-ink-muted)]">
+                              PDF{state.fileSize ? ` · ${formatBytes(state.fileSize)}` : ""}
+                            </p>
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          aria-label={`Hapus berkas ${heading}`}
+                          onClick={() =>
+                            updateSide(key, (prev) => ({
+                              ...prev,
+                              label: heading,
+                              file: null,
+                              fileName: null,
+                              fileSize: null,
+                              extractedFromFile: null,
+                              error: null,
+                            }))
+                          }
+                          className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        aria-label={`Hapus berkas ${heading}`}
-                        onClick={() =>
-                          updateSide(key, (prev) => ({
-                            ...prev,
-                            label: heading,
-                            file: null,
-                            fileName: null,
-                            fileSize: null,
-                            extractedFromFile: null,
-                            error: null,
-                          }))
-                        }
-                        className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-black/[0.06] hover:text-[var(--ws-ink)]"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
+
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <label
+                          htmlFor={inputId}
+                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                        >
+                          <Upload className="h-4 w-4" aria-hidden="true" />
+                          <span>Ganti file</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchMode(key, "paste")}
+                          className="ws-interactive inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                        >
+                          <Clipboard className="h-4 w-4" aria-hidden="true" />
+                          <span>Tempel teks</span>
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div
-                      onDragOver={(event) => event.preventDefault()}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        if (dragOverSide !== key) setDragOverSide(key);
+                      }}
+                      onDragLeave={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                          setDragOverSide(null);
+                        }
+                      }}
                       onDrop={(event) => {
                         event.preventDefault();
+                        setDragOverSide(null);
                         const dropped = event.dataTransfer.files[0] ?? null;
                         handleFilePicked(key, dropped);
                       }}
-                      className="rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4"
+                      className={`flex min-h-[250px] flex-1 flex-col items-center justify-center rounded-[14px] border-[1.5px] border-dashed px-5 py-10 text-center transition-colors ${
+                        dragOverSide === key
+                          ? "border-[var(--ws-ink)] bg-[var(--ws-bg)]"
+                          : "border-[var(--ws-border)] bg-[var(--ws-surface)]"
+                      }`}
                     >
-                      <div className="flex items-start gap-2.5">
-                        <Upload
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]"
-                          aria-hidden="true"
-                        />
-                        <div>
-                          <p className="text-[15px] font-semibold text-[var(--ws-ink)]">
-                            Pilih PDF
-                          </p>
-                          <p className="mt-0.5 text-[14px] text-[var(--ws-ink-muted)]">
-                            PDF dengan teks yang bisa disalin, maksimal 4 MB.
-                          </p>
-                        </div>
+                      <span
+                        aria-hidden="true"
+                        className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]"
+                      >
+                        <FilePlus2 className="h-6 w-6" strokeWidth={1.6} />
+                      </span>
+                      <p className="mt-4 text-[16px] font-semibold text-[var(--ws-ink)]">
+                        Seret berkas PDF ke sini
+                      </p>
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                        <label
+                          htmlFor={inputId}
+                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                        >
+                          <Upload className="h-4 w-4" aria-hidden="true" />
+                          <span>Pilih file</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchMode(key, "paste")}
+                          className="ws-interactive inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                        >
+                          <Clipboard className="h-4 w-4" aria-hidden="true" />
+                          <span>Tempel teks</span>
+                        </button>
                       </div>
                     </div>
                   )}
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      id={inputId}
-                      type="file"
-                      accept=".pdf,application/pdf"
-                      className="sr-only"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0] ?? null;
-                        event.target.value = "";
-                        handleFilePicked(key, file);
-                      }}
-                    />
-                    {!state.error ? (
-                      <label
-                        htmlFor={inputId}
-                        className="ws-interactive inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                      >
-                        <Upload className="h-4 w-4" aria-hidden="true" />
-                        <span>{state.fileName ? "Ganti file" : "Pilih file"}</span>
-                      </label>
-                    ) : null}
-                  </div>
                 </div>
               ) : (
                 <div className="mt-4 flex flex-1 flex-col gap-2">
@@ -1066,7 +1085,7 @@ export function CompareWorkspace({
         <button
           type="button"
           onClick={() => void handleProceedToReview()}
-          className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
+          className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
         >
           <FileText className="h-4 w-4" aria-hidden="true" />
           <span>Tinjau teks</span>

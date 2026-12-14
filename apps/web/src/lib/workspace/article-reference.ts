@@ -1,5 +1,9 @@
 export const articleRefPattern = /^(\/?akn\/id\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+)#((?:lampiran-[a-z0-9]+(?:-\d+)?-)?pasal-(?:\d{1,4}[a-z]?|[ivxlcdm]{1,12})(?:-\d+)?(?:(?:-angka-\d+)?-pasal-(?:\d{1,4}[a-z]?|[ivxlcdm]{1,12})(?:-\d+)?)?)(?:-ayat-(\d{1,4}[a-z]?))?(?:-huruf-([a-z]))?$/i;
 
+// Local preview catalog article (demo regulations, /pasal/<slug>), e.g. preview/umkm#pasal-7.
+// Accepted only by discussion endpoints; resolved strictly against REGULATION_PREVIEW_DOCS.
+export const previewArticleRefPattern = /^preview\/([a-z0-9-]{1,40})#(pasal-\d{1,4}[a-z]?)$/i;
+
 export function extractPasalKeyFromAnchor(anchor: string): string | null {
   const clean = anchor
     .trim()

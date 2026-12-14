@@ -365,7 +365,8 @@ describe("official-pasal-view UI upgrades on top of perf layer", () => {
 
     expect(viewSource).toContain('type LoginPromptReason = "save" | "notify" | "compare" | null;');
     expect(viewSource).toContain("Masuk untuk mengunggah & membandingkan draf PDF");
-    expect(viewSource).toContain('router.push(`/masuk?callbackURL=${encodeURIComponent("/bandingkan")}`)');
+    expect(viewSource).toContain('loginPrompt === "compare" ? "/bandingkan" : currentReturnUrl()');
+    expect(viewSource).toContain("<LoginPromptModal");
 
     const compareLinks = [...viewSource.matchAll(/<Link[\s\S]*?href="\/bandingkan"[\s\S]*?>/g)];
     expect(compareLinks.length).toBe(5);

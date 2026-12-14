@@ -6,7 +6,11 @@ import {
 } from "@/components/workspace/assistant-view";
 import type { AssistantMockContext } from "@/components/workspace/assistant-mock";
 import { idSchema, localHrefSchema } from "@/lib/workspace/contract";
-import { getAssistantListPageData } from "../_data";
+import {
+  getAssistantListPageData,
+  getOptionalWorkspaceUser,
+  requireWorkspaceUser,
+} from "../_data";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +38,9 @@ export default async function AssistantListPage({
     context?: string | string[];
     sumber?: string | string[];
     simulasi?: string | string[];
+    alat?: string | string[];
+    simpan?: string | string[];
+    mode?: string | string[];
   }>;
 }) {
   const params = await searchParams;
@@ -42,7 +49,29 @@ export default async function AssistantListPage({
     redirect(`/asisten/${sessionParam}`);
   }
 
-  const data = await getAssistantListPageData();
+  const initialTool = firstString(params.alat) === "bandingkan" ? "compare" : "chat";
+  const rawSimpan = firstString(params.simpan);
+  const rawMode = firstString(params.mode);
+  const compareAutoSave = rawSimpan === "1";
+  const compareInitialMode = rawMode === "tempel" ? "paste" : "pdf";
+
+  let data:
+    | Awaited<ReturnType<typeof getAssistantListPageData>>
+    | { user: null; sessions: { status: "ready"; data: [] } };
+
+  if (initialTool === "compare") {
+    const callbackQuery = new URLSearchParams({ alat: "bandingkan" });
+    if (rawSimpan) callbackQuery.set("simpan", rawSimpan);
+    if (rawMode) callbackQuery.set("mode", rawMode);
+    await requireWorkspaceUser(`/asisten?${callbackQuery}`);
+    data = await getAssistantListPageData();
+  } else {
+    const optionalUser = await getOptionalWorkspaceUser();
+    data = optionalUser
+      ? await getAssistantListPageData()
+      : { user: null, sessions: { status: "ready" as const, data: [] } };
+  }
+
   const contextLabel =
     firstString(params.konteks)?.trim() || firstString(params.context)?.trim();
   const rawHref = firstString(params.sumber)?.trim();
@@ -59,6 +88,9 @@ export default async function AssistantListPage({
       data={data}
       initialContext={initialContext}
       initialSimulation={initialSimulation}
+      initialTool={initialTool}
+      compareAutoSave={compareAutoSave}
+      compareInitialMode={compareInitialMode}
     />
   );
 }

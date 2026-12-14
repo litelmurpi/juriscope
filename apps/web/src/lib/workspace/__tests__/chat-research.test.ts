@@ -712,7 +712,7 @@ describe("researchChat & researchStateMessage", () => {
     expect(result.sources[0]).toMatchObject({
       unitId: "akn/id/act/uud/1945/original#pasal-4",
       href: "https://peraturan.go.id/id/uud-1945",
-      label: "Pasal 4 UUD 1945 (Teks Pasal.id)",
+      label: "Pasal 4 UUD 1945 (Teks Katalog Resmi)",
       side: "after",
     });
   });
@@ -727,7 +727,7 @@ describe("researchChat & researchStateMessage", () => {
       "Tanya Juris sedang tidak bisa menyiapkan pencarian. Kamu masih bisa mencari dan membaca regulasi lewat Jelajahi regulasi.",
     );
     expect(researchStateMessage("limited")).toBe(
-      "Kuota pembacaan Pasal.id sedang tercapai. Coba lagi nanti atau buka pasal yang ingin ditanyakan.",
+      "Kuota pembacaan katalog peraturan sedang tercapai. Coba lagi nanti atau buka pasal yang ingin ditanyakan.",
     );
     expect(researchStateMessage("no-source")).toBe(
       "Saya belum menemukan teks resmi yang cukup untuk menjawab. Sebutkan topik atau nomor aturan jika kamu mengetahuinya.",

@@ -6,11 +6,13 @@ import type { OfficialDocument } from "@/lib/official-document/types";
 import { buildConsolidatedSnapshot } from "@/lib/official-document/version-diff";
 import { discoverVersionPair } from "@/lib/official-document/version-pairing";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
+import { findPreviewArticle } from "@/lib/regulation-preview-data";
 import type { GroundingSource } from "@/lib/ai";
 import { workspaceError } from "./http";
 import {
   articleRefPattern,
   extractPasalKeyFromAnchor,
+  previewArticleRefPattern,
   findReferencedArticle,
 } from "./article-reference";
 
@@ -19,7 +21,21 @@ export function articleRefParts(ref: string) {
   return { regulationRef, href: "/regulasi/" + regulationRef + "#" + anchor.replace(/-(?:ayat|huruf)-.+$/, "") };
 }
 
+function resolvePreviewArticle(ref: string) {
+  const unit = previewArticleRefPattern.exec(ref);
+  const found = unit ? findPreviewArticle(unit[1].toLowerCase(), unit[2].toLowerCase()) : null;
+  if (!unit || !found) return workspaceError("not_found", 404);
+  const regulationRef = "preview/" + found.doc.docKey;
+  return {
+    ref: regulationRef + "#" + found.articleId,
+    href: "/pasal/" + found.slug + "?tab=diskusi#" + found.articleId,
+    text: found.text, label: found.label, regulationRef,
+    title: found.doc.title, status: null, sourceUrl: null, page: 1,
+  };
+}
+
 export async function resolveOfficialArticle(ref: string) {
+  if (ref.startsWith("preview/")) return resolvePreviewArticle(ref);
   const { regulationRef } = articleRefParts(ref);
   const path = regulationPath(regulationRef);
   const unit = articleRefPattern.exec(ref);

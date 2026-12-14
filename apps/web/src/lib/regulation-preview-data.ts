@@ -1202,3 +1202,73 @@ export function findPreviewBySlug(slug: string): {
   }
   return null;
 }
+
+const PASAL_LINE_RE = /^Pasal\s+(\d+[A-Za-z]*)\b/i;
+
+export function parseArticleIdFromText(text: string): string | null {
+  const match = PASAL_LINE_RE.exec(text.trim());
+  if (!match?.[1]) return null;
+  return `pasal-${match[1].toLowerCase()}`;
+}
+
+/** Groups diff lines per article for one side ("old" drops additions, "new" drops deletions). */
+export function buildArticleLinesBySide(
+  hunks: PreviewDiffHunk[],
+  side: "old" | "new",
+): Map<string, { lines: string[]; chapterHeading?: string }> {
+  const map = new Map<string, { lines: string[]; chapterHeading?: string }>();
+
+  for (const hunk of hunks) {
+    let currentArticleId = hunk.articleId;
+    for (const line of hunk.lines) {
+      const plainText = line.segments.map((seg) => seg.text).join("");
+      const detectedId = parseArticleIdFromText(plainText);
+      if (detectedId) {
+        currentArticleId = detectedId;
+      }
+      if (side === "old" ? line.type === "add" : line.type === "del") {
+        continue;
+      }
+      const existing = map.get(currentArticleId);
+      if (existing) {
+        existing.lines.push(plainText);
+      } else {
+        map.set(currentArticleId, {
+          lines: [plainText],
+          chapterHeading: hunk.chapterHeading,
+        });
+      }
+    }
+  }
+
+  return map;
+}
+
+/** "pasal-7a" -> "7A". */
+export function previewArticleNumber(articleId: string): string {
+  return articleId.replace(/^pasal-/i, "").toUpperCase();
+}
+
+/**
+ * Resolves a preview article for discussion refs (preview/<docKey>#pasal-N).
+ * Only articles listed in the working tree or present in the diff text are accepted.
+ */
+export function findPreviewArticle(docKey: string, articleId: string) {
+  const doc = REGULATION_PREVIEW_DOCS.find((item) => item.docKey === docKey);
+  if (!doc) return null;
+  const treeArticle = doc.workingTree.chapters
+    .flatMap((chapter) => chapter.articles)
+    .find((article) => article.id === articleId);
+  const lines = buildArticleLinesBySide(doc.documentSheet.hunks, "new").get(articleId)?.lines ?? [];
+  if (!treeArticle && lines.length === 0) return null;
+  const slugs = Object.entries(doc.slugs);
+  const slug = slugs.find(([, id]) => id === articleId)?.[0] ?? slugs[0]?.[0];
+  if (!slug) return null;
+  return {
+    doc,
+    articleId,
+    slug,
+    label: `Pasal ${previewArticleNumber(articleId)}`,
+    text: lines.join("\n").trim() || treeArticle?.label || `Pasal ${previewArticleNumber(articleId)}`,
+  };
+}

@@ -24,7 +24,6 @@ import {
   Link2,
   List,
   Loader2,
-  LogIn,
   MessageSquare,
   Minus,
   Pencil,
@@ -87,6 +86,7 @@ import {
   savePendingIntent,
 } from "@/components/workspace/pending-intent";
 import { useSession } from "@/lib/auth-client";
+import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
 import {
   createOfficialConnectionsIndex,
   getOfficialArticleConnections,
@@ -146,9 +146,10 @@ type DiffViewMode = "unified" | "split" | "original";
 type PersonaKey = z.infer<typeof personaSchema>;
 type ExplainResponse = z.infer<typeof aiExplainResponseSchema>;
 type LoginPromptReason = "save" | "notify" | "compare" | null;
+type AuthPromptReason = LoginPromptReason | "juris";
 
 function getLoginPromptContent(
-  reason: Exclude<LoginPromptReason, null>,
+  reason: Exclude<AuthPromptReason, null>,
   title: string,
 ): { icon: React.ReactNode; title: string; description: React.ReactNode } {
   switch (reason) {
@@ -182,6 +183,17 @@ function getLoginPromptContent(
           <>
             Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk menyimpan{" "}
             <strong>“{title}”</strong> ke koleksi pribadimu.
+          </>
+        ),
+      };
+    case "juris":
+      return {
+        icon: <MessageSquare size={18} />,
+        title: "Masuk untuk bertanya ke Tanya Juris",
+        description: (
+          <>
+            Masuk terlebih dahulu agar kamu bisa mendiskusikan pasal ini bersama
+            Tanya Juris.
           </>
         ),
       };
@@ -1519,7 +1531,7 @@ export function OfficialPasalView({
   const [collectionError, setCollectionError] = React.useState<string | null>(null);
   const [savedItemId, setSavedItemId] = React.useState<string | null>(null);
   const [isWatched, setIsWatched] = React.useState(false);
-  const [loginPrompt, setLoginPrompt] = React.useState<LoginPromptReason>(null);
+  const [loginPrompt, setLoginPrompt] = React.useState<AuthPromptReason>(null);
   const [startingChatNodeId, setStartingChatNodeId] = React.useState<string | null>(null);
   const [chatError, setChatError] = React.useState<string | null>(null);
   const [clipboardError, setClipboardError] = React.useState<string | null>(null);
@@ -1542,8 +1554,6 @@ export function OfficialPasalView({
   const [mobileTocOpen, setMobileTocOpen] = React.useState(false);
   const [mobileAnalysisOpen, setMobileAnalysisOpen] = React.useState(false);
 
-  const loginDialogRef = React.useRef<HTMLDivElement | null>(null);
-  const loginBtnRef = React.useRef<HTMLButtonElement>(null);
   const backgroundContentRef = React.useRef<HTMLDivElement | null>(null);
   const tocDialogRef = React.useRef<HTMLDivElement | null>(null);
   const tocCloseBtnRef = React.useRef<HTMLButtonElement | null>(null);
@@ -1899,11 +1909,15 @@ export function OfficialPasalView({
       : (documentResult.sourceUrl ?? sourceFallback ?? null);
   const officialStatus = formatOfficialStatus(work?.status, work?.status_uncertain);
   const sourceHostLabel = React.useMemo(() => {
-    if (!officialSourceHref) return "Portal JDIH / Pasal.id";
+    if (!officialSourceHref) return "Portal JDIH Nasional";
     try {
-      return new URL(officialSourceHref).hostname;
+      const hostname = new URL(officialSourceHref).hostname.toLowerCase();
+      if (hostname === "pasal.id" || hostname.endsWith(".pasal.id")) {
+        return "Portal JDIH Nasional";
+      }
+      return hostname;
     } catch {
-      return "Portal JDIH / Pasal.id";
+      return "Portal JDIH Nasional";
     }
   }, [officialSourceHref]);
 
@@ -3219,7 +3233,7 @@ export function OfficialPasalView({
       const returnUrl = currentReturnUrl();
       if (!activeUserId) {
         savePendingIntent({ kind: "start_chat", title: chatTitle, context, returnUrl });
-        router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+        setLoginPrompt("juris");
         return;
       }
 
@@ -3234,7 +3248,7 @@ export function OfficialPasalView({
         if (response.status === 401) {
           savePendingIntent({ kind: "start_chat", title: chatTitle, context, returnUrl });
           setStartingChatNodeId(null);
-          router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+          setLoginPrompt("juris");
           return;
         }
         if (!response.ok) {
@@ -3462,14 +3476,12 @@ export function OfficialPasalView({
     }
   }, [activeUserId, frbrPath, normalizedFrbr, shortCode, showToast, startAssistantChat, title]);
 
-  // Accessible login prompt modal (focus trap, inert background, focus restore, Escape, scroll lock)
-  useAccessibleDialog(
-    Boolean(loginPrompt),
-    loginDialogRef,
-    loginBtnRef,
-    backgroundContentRef,
-    () => setLoginPrompt(null),
-  );
+  const dismissLoginPrompt = React.useCallback(() => {
+    if (loginPrompt === "juris") {
+      clearPendingIntent();
+    }
+    setLoginPrompt(null);
+  }, [loginPrompt]);
 
   // Accessible mobile drawers (focus trap, inert background, focus restore, Escape, scroll lock)
   useAccessibleDialog(
@@ -3514,12 +3526,9 @@ export function OfficialPasalView({
     [isLoggedIn],
   );
 
+  // Saves the pending intent; LoginPromptModal's link then navigates to /masuk.
+  // "juris" intent was saved before the prompt opened, so it must not be cleared here.
   const handleConfirmLogin = () => {
-    if (loginPrompt === "compare") {
-      setLoginPrompt(null);
-      router.push(`/masuk?callbackURL=${encodeURIComponent("/bandingkan")}`);
-      return;
-    }
     const returnUrl = currentReturnUrl();
     if (loginPrompt === "save") {
       savePendingIntent({
@@ -3538,10 +3547,14 @@ export function OfficialPasalView({
       });
     }
     setLoginPrompt(null);
-    router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
   };
 
   const loginPromptContent = loginPrompt ? getLoginPromptContent(loginPrompt, title) : null;
+  const loginPromptHref = loginPrompt
+    ? `/masuk?callbackURL=${encodeURIComponent(
+        loginPrompt === "compare" ? "/bandingkan" : currentReturnUrl(),
+      )}`
+    : "/masuk";
 
   // Build Konteks 1 outline tree (grouping consecutive considering/observing as Pembukaan)
   const outlineTree = React.useMemo(() => {
@@ -5745,7 +5758,7 @@ export function OfficialPasalView({
                 <p>
                   {amendmentOutlineItems.length > 0
                     ? `Terdeteksi ${amendmentOutlineItems.length} butir ketentuan perubahan di dalam naskah resmi.`
-                    : "Status keberlakuan resmi mengikuti metadata katalog Pasal.id. Untuk melihat perbedaan antarversi secara langsung, bandingkan dua naskah pada ruang kerja perbandingan."}
+                    : "Status keberlakuan resmi mengikuti metadata katalog peraturan resmi. Untuk melihat perbedaan antarversi secara langsung, bandingkan dua naskah pada ruang kerja perbandingan."}
                 </p>
                 <div className={styles.pdfInfoActions}>
                   <button
@@ -6356,64 +6369,15 @@ export function OfficialPasalView({
       )}
 
       {/* Login Gate Modal — Konteks 1 */}
-      {loginPromptContent && (
-        <div
-          className={styles.modalBackdrop}
-          onClick={() => setLoginPrompt(null)}
-          role="presentation"
-        >
-          <div
-            ref={loginDialogRef}
-            className={styles.modalCard}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="official-auth-dialog-title"
-            aria-describedby="official-auth-dialog-desc"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className={styles.modalTop}>
-              <span className={styles.modalIconWrap} aria-hidden="true">
-                {loginPromptContent.icon}
-              </span>
-              <button
-                type="button"
-                className={styles.modalClose}
-                aria-label="Tutup dialog"
-                onClick={() => setLoginPrompt(null)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <h2 id="official-auth-dialog-title" className={styles.modalTitle}>
-              {loginPromptContent.title}
-            </h2>
-
-            <p id="official-auth-dialog-desc" className={styles.modalDesc}>
-              {loginPromptContent.description}
-            </p>
-
-            <div className={styles.modalActions}>
-              <button
-                ref={loginBtnRef}
-                type="button"
-                className={styles.modalPrimaryBtn}
-                onClick={handleConfirmLogin}
-              >
-                <LogIn size={15} aria-hidden="true" />
-                <span>Masuk Sekarang</span>
-              </button>
-              <button
-                type="button"
-                className={styles.modalCancelBtn}
-                onClick={() => setLoginPrompt(null)}
-              >
-                Nanti saja
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LoginPromptModal
+        open={Boolean(loginPromptContent)}
+        icon={loginPromptContent?.icon}
+        title={loginPromptContent?.title ?? ""}
+        description={loginPromptContent?.description}
+        loginHref={loginPromptHref}
+        onLogin={handleConfirmLogin}
+        onClose={dismissLoginPrompt}
+      />
     </div>
   );
 }

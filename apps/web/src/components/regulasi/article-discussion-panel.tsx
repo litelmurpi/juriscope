@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { z } from "zod";
+import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
 import {
   clearPendingIntent,
   readPendingIntent,
@@ -121,6 +122,7 @@ export function ArticleDiscussionPanel({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [draftActionError, setDraftActionError] = useState<string | null>(null);
   const [publishedNotice, setPublishedNotice] = useState<string | null>(null);
+  const [loginPrompt, setLoginPrompt] = useState<"vote" | "compose" | null>(null);
 
   const resumedRef = useRef(false);
   const articleAnchor = articleRef.includes("#")
@@ -195,7 +197,7 @@ export function ArticleDiscussionPanel({
       if (votingId) return;
       if (!isLoggedIn) {
         savePendingIntent({ kind: "vote_comment", commentId, articleRef, returnUrl });
-        router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+        setLoginPrompt("vote");
         return;
       }
 
@@ -357,7 +359,7 @@ export function ArticleDiscussionPanel({
     setPublishedNotice(null);
     if (!isLoggedIn) {
       savePendingIntent({ kind: "open_composer", articleRef, returnUrl });
-      router.push(`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`);
+      setLoginPrompt("compose");
       return;
     }
     setEditingDraftId(null);
@@ -493,7 +495,7 @@ export function ArticleDiscussionPanel({
           <button
             type="button"
             onClick={handleOpenComposer}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
           >
             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Tulis masukan</span>
@@ -505,7 +507,7 @@ export function ArticleDiscussionPanel({
       {publishedNotice ? (
         <div
           role="status"
-          className="space-y-2.5 rounded-[12px] border border-[#1e5836]/25 bg-[var(--diff-add-bg)] p-3.5 text-[#1e5836]"
+          className="space-y-2.5 rounded-[12px] border border-[var(--diff-add-ink)]/25 bg-[var(--diff-add-bg)] p-3.5 text-[var(--diff-add-ink)]"
         >
           <div className="flex items-start gap-2">
             <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -515,11 +517,11 @@ export function ArticleDiscussionPanel({
             </div>
           </div>
           <Link
-            href="/aktivitas"
-            className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-white"
+            href="/profil?tab=aktivitas"
+            className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <History className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Buka Aktivitas saya</span>
+            <span>Buka Aktivitas di Profil</span>
           </Link>
         </div>
       ) : null}
@@ -563,7 +565,7 @@ export function ArticleDiscussionPanel({
                   onClick={() => setStance(opt.key)}
                   className={`ws-interactive min-h-[34px] rounded-full border px-3 text-[12px] font-semibold ${
                     selected
-                      ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
+                      ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                       : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
                   }`}
                 >
@@ -638,7 +640,7 @@ export function ArticleDiscussionPanel({
                     setBody(polishText);
                     setPolishPreview(null);
                   }}
-                  className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white"
+                  className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)]"
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Pakai versi ini</span>
@@ -678,7 +680,7 @@ export function ArticleDiscussionPanel({
             <button
               type="submit"
               disabled={savingDraft || polishing}
-              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
+              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
             >
               {savingDraft ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -717,7 +719,7 @@ export function ArticleDiscussionPanel({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-[var(--diff-warn-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--cnl-ink)]">
+                    <span className="rounded-full bg-[var(--diff-warn-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--diff-warn-ink)]">
                       Draf pribadi
                     </span>
                     <span className="rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ws-ink)]">
@@ -751,7 +753,7 @@ export function ArticleDiscussionPanel({
                         type="button"
                         disabled={publishingId === draft.id}
                         onClick={() => void handleConfirmPublish(draft.id)}
-                        className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
+                        className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{publishingId === draft.id ? "Menerbitkan..." : "Terbitkan"}</span>
@@ -771,7 +773,7 @@ export function ArticleDiscussionPanel({
                     <button
                       type="button"
                       onClick={() => setConfirmingDraftId(draft.id)}
-                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-white hover:bg-[var(--ws-ink)]/85"
+                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
                     >
                       <Send className="h-3 w-3" aria-hidden="true" />
                       <span>Tinjau & terbitkan</span>
@@ -826,7 +828,7 @@ export function ArticleDiscussionPanel({
               onClick={() => setStanceFilter(opt.key)}
               className={`ws-interactive min-h-[34px] rounded-full border px-3 text-[12px] font-semibold ${
                 active
-                  ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
+                  ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                   : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)] hover:border-[var(--ws-ink-muted)]"
               }`}
             >
@@ -860,7 +862,7 @@ export function ArticleDiscussionPanel({
           <button
             type="button"
             onClick={() => void loadThread()}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-white"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -931,7 +933,7 @@ export function ArticleDiscussionPanel({
                         onClick={() => void performVote(comment.id)}
                         className={`ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold ${
                           voted
-                            ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-white"
+                            ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                             : "border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                         }`}
                       >
@@ -951,6 +953,35 @@ export function ArticleDiscussionPanel({
           )}
         </div>
       ) : null}
+      <LoginPromptModal
+        open={loginPrompt !== null}
+        icon={loginPrompt === "vote" ? <ThumbsUp size={18} /> : <Edit3 size={18} />}
+        title={
+          loginPrompt === "vote"
+            ? "Masuk untuk mendukung masukan"
+            : "Masuk untuk menulis masukan"
+        }
+        description={
+          loginPrompt === "vote" ? (
+            <>
+              Masuk ke akun Juriscope terlebih dahulu untuk memberi dukungan pada masukan warga di{" "}
+              <strong>Pasal {articleNumber}</strong>. Dukunganmu akan dicatat setelah kamu masuk.
+            </>
+          ) : (
+            <>
+              Masuk ke akun Juriscope terlebih dahulu untuk menulis masukan atau usulan redaksi
+              pada <strong>Pasal {articleNumber}</strong>. Form masukan akan terbuka setelah kamu
+              masuk.
+            </>
+          )
+        }
+        loginHref={`/masuk?callbackURL=${encodeURIComponent(returnUrl)}`}
+        onClose={() => {
+          clearPendingIntent();
+          setLoginPrompt(null);
+        }}
+        onLogin={() => setLoginPrompt(null)}
+      />
     </section>
   );
 }

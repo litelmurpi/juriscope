@@ -1,31 +1,20 @@
-import type { ChatDetailResponse, ChatSession, WorkspaceSummaryResponse } from "@/lib/workspace/contract";
+import type { ChatDetailResponse, ChatSession } from "@/lib/workspace/contract";
 
 export type WorkspaceNavKey =
-  | "overview"
-  | "collection"
+  | "home"
   | "compare"
   | "assistant"
-  | "activity";
+  | "profile";
 
 export type WorkspaceUser = {
   id: string;
   name: string;
+  email?: string;
   accountLabel: string;
   isDemo: boolean;
 };
 
-export type ComparisonSummary = {
-  id: string;
-  title: string;
-  subtitle: string;
-  preview: NonNullable<WorkspaceSummaryResponse["lastComparison"]>["preview"];
-  href: string;
-};
-
-export type AssistantSessionSummary = {
-  id: string;
-  contextLabel: string;
-};
+export type ProfileTab = "koleksi" | "aktivitas" | "pengaturan";
 
 export type CollectionKind =
   | "regulation"
@@ -59,16 +48,6 @@ export type WorkspaceSectionState<T> =
   | { status: "ready"; data: T }
   | { status: "error"; message: string };
 
-export type WorkspaceOverviewData = {
-  user: WorkspaceUser;
-  overview: WorkspaceSectionState<{
-    lastComparison: ComparisonSummary | null;
-    lastAssistantSession: AssistantSessionSummary | null;
-  }>;
-  collection: WorkspaceSectionState<CollectionItem[]>;
-  activity: WorkspaceSectionState<ActivityItem[]>;
-};
-
 export type CollectionPageData = {
   user: WorkspaceUser;
   initialQuery: string;
@@ -91,4 +70,20 @@ export type AssistantDetailPageData = {
   user: WorkspaceUser;
   detail: ChatDetailResponse;
   sessions: ChatSession[];
+};
+
+export type ProfilePageData = {
+  user: WorkspaceUser;
+  initialTab: ProfileTab;
+  collection: {
+    initialQuery: string;
+    initialKind: CollectionKind | "all";
+    items: WorkspaceSectionState<CollectionItem[]>;
+    totalCount: number;
+  };
+  activity: {
+    initialKind: ActivityKind | "all";
+    items: WorkspaceSectionState<ActivityItem[]>;
+    totalCount: number;
+  };
 };

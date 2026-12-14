@@ -5,12 +5,11 @@ import { notFound, redirect } from "next/navigation";
 import { safeCallbackURL } from "@/components/auth/callback-url";
 import type {
   ActivityItem,
-  ActivityPageData,
   AssistantDetailPageData,
   AssistantListPageData,
   CollectionItem,
-  CollectionPageData,
-  WorkspaceOverviewData,
+  ProfilePageData,
+  ProfileTab,
   WorkspaceSectionState,
   WorkspaceUser,
 } from "@/components/workspace/types";
@@ -30,7 +29,6 @@ import {
   getWorkspaceChatSessions,
   getWorkspaceCollection,
   getWorkspaceComparison,
-  getWorkspaceSummary,
 } from "@/lib/workspace/storage";
 
 const storageError = {
@@ -54,6 +52,7 @@ async function readWorkspaceUser(): Promise<WorkspaceUser | null> {
   return {
     id: session.user.id,
     name: isDemo ? session.user.email : session.user.name || "Pengguna Juriscope",
+    email: session.user.email,
     accountLabel: isDemo ? "Sesi penguji" : "Akun pribadi",
     isDemo,
   };
@@ -125,71 +124,6 @@ function activityItem({ id, body, articleId, status, stance, upvotes, href }: Co
   };
 }
 
-export async function getWorkspaceOverviewData(): Promise<WorkspaceOverviewData> {
-  const user = await requireWorkspaceUser("/ruang-kerja");
-  const summary = await loadSection(() => getWorkspaceSummary(storage(), user.id));
-  if (summary.status === "error") {
-    return { user, overview: summary, collection: summary, activity: summary };
-  }
-
-  const { lastComparison, lastChat, recentCollection, recentActivity } = summary.data;
-  return {
-    user,
-    overview: {
-      status: "ready",
-      data: {
-        lastComparison: lastComparison && {
-          id: lastComparison.id,
-          title: lastComparison.title,
-          subtitle: `${lastComparison.oldLabel} / ${lastComparison.newLabel}`,
-          preview: lastComparison.preview,
-          href: comparisonHref(lastComparison.id),
-        },
-        lastAssistantSession: lastChat && { id: lastChat.id, contextLabel: lastChat.title },
-      },
-    },
-    collection: { status: "ready", data: recentCollection.map(collectionItem) },
-    activity: { status: "ready", data: recentActivity.map(activityItem) },
-  };
-}
-
-export async function getCollectionPageData(input: { q?: string; kind?: string }): Promise<CollectionPageData> {
-  const params = new URLSearchParams();
-  if (input.q) params.set("q", input.q);
-  if (input.kind) params.set("jenis", input.kind);
-  const user = await requireWorkspaceUser(params.size ? `/koleksi?${params}` : "/koleksi");
-  const kind = collectionKindSchema.safeParse(input.kind).data;
-  const query = collectionQuerySchema.safeParse({ q: input.q, kind });
-  if (!query.success) {
-    return {
-      user,
-      initialQuery: input.q ?? "",
-      initialKind: kind ?? "all",
-      items: { status: "error", message: "Gunakan maksimal 200 karakter untuk mencari di koleksi." },
-    };
-  }
-
-  return {
-    user,
-    initialQuery: query.data.q ?? "",
-    initialKind: kind ?? "all",
-    items: await loadSection(async () => (await getWorkspaceCollection(storage(), user.id, query.data)).map(collectionItem)),
-  };
-}
-
-export async function getActivityPageData(input: { kind?: string }): Promise<ActivityPageData> {
-  const user = await requireWorkspaceUser(input.kind
-    ? `/aktivitas?${new URLSearchParams({ jenis: input.kind })}`
-    : "/aktivitas");
-  const { kind } = input;
-  const initialKind = kind === "draft" || kind === "published" || kind === "support" ? kind : "all";
-  return {
-    user,
-    initialKind,
-    items: await loadSection(async () => (await getWorkspaceActivity(storage(), user.id)).map(activityItem)),
-  };
-}
-
 export async function getSavedComparisonPageData(id: string) {
   if (!idSchema.safeParse(id).success) notFound();
   const user = await requireWorkspaceUser(comparisonHref(id));
@@ -216,4 +150,73 @@ export async function getAssistantDetailPageData(id: string): Promise<AssistantD
   ]);
   if (!detail) notFound();
   return { user, detail, sessions };
+}
+
+export async function getProfilePageData(input: {
+  tab?: string;
+  q?: string;
+  kind?: string;
+  activityKind?: string;
+}): Promise<ProfilePageData> {
+  const initialTab: ProfileTab =
+    input.tab === "aktivitas"
+      ? "aktivitas"
+      : input.tab === "pengaturan"
+        ? "pengaturan"
+        : "koleksi";
+  const params = new URLSearchParams();
+  if (input.tab) params.set("tab", initialTab);
+  if (input.q) params.set("q", input.q);
+  if (input.kind) params.set("jenis", input.kind);
+  if (input.activityKind) params.set("aktivitas", input.activityKind);
+
+  const user = await requireWorkspaceUser(params.size ? `/profil?${params}` : "/profil");
+  const kind = collectionKindSchema.safeParse(input.kind).data;
+  const query = collectionQuerySchema.safeParse({ q: input.q, kind });
+  const rawActKind = input.activityKind ?? (initialTab === "aktivitas" ? input.kind : undefined);
+  const initialActivityKind =
+    rawActKind === "draft" || rawActKind === "published" || rawActKind === "support"
+      ? rawActKind
+      : "all";
+
+  const [collectionItems, allCollectionItems, activityItems] = await Promise.all([
+    query.success
+      ? loadSection(async () =>
+          (await getWorkspaceCollection(storage(), user.id, query.data)).map(collectionItem),
+        )
+      : Promise.resolve({
+          status: "error" as const,
+          message: "Gunakan maksimal 200 karakter untuk mencari di koleksi.",
+        }),
+    query.success && (query.data.q || query.data.kind)
+      ? loadSection(async () =>
+          (await getWorkspaceCollection(storage(), user.id, {})).map(collectionItem),
+        )
+      : Promise.resolve(null),
+    loadSection(async () => (await getWorkspaceActivity(storage(), user.id)).map(activityItem)),
+  ]);
+
+  const totalCollectionCount =
+    allCollectionItems?.status === "ready"
+      ? allCollectionItems.data.length
+      : collectionItems.status === "ready"
+        ? collectionItems.data.length
+        : 0;
+  const totalActivityCount = activityItems.status === "ready" ? activityItems.data.length : 0;
+
+  return {
+    user,
+    initialTab,
+    collection: {
+      initialQuery: query.success ? (query.data.q ?? "") : (input.q ?? ""),
+      initialKind: kind ?? "all",
+      items: collectionItems,
+      totalCount: totalCollectionCount,
+    },
+    activity: {
+      initialKind: initialActivityKind,
+      items: activityItems,
+      totalCount: totalActivityCount,
+    },
+  };
 }

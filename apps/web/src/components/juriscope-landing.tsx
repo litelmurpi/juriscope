@@ -1,12 +1,13 @@
 "use client"
 
 import * as React from "react"
-import { Moon, Search, Sun } from "lucide-react"
+import { Activity, History, LogOut, MessageSquare, Search, Settings } from "lucide-react"
 import JuriscopeMark from "./juriscope-mark"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
 import { buildReadHref, findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
 import { POPULAR_TOPICS } from "@/lib/regulation-catalog"
-import { useSession } from "@/lib/auth-client"
+import { signOut, useSession } from "@/lib/auth-client"
+import { LoginPromptModal } from "@/components/auth/login-prompt-modal"
 import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 
@@ -86,8 +87,6 @@ const MONOCHROME = {
 const DEFAULT_NAV = [
   { label: "Beranda", href: "/" },
   { label: "Jelajah", href: "/jelajah" },
-  { label: "Cara kerja", href: "#product" },
-  { label: "Demo", href: "#demo" },
   { label: "Istilah", href: "/istilah" },
   { label: "Tentang", href: "/about" },
 ]
@@ -136,7 +135,7 @@ const DEFAULT_CTA = { title: "Pasal mana yang\ningin kamu telusuri?", action: "C
 const DEFAULT_FOOTER = {
   columns: [
     { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "#talk" }, { label: "Topik", href: "#customers" }] },
-    { title: "Alat", links: [{ label: "Bandingkan pasal", href: "#demo" }] },
+    { title: "Alat", links: [{ label: "Bandingkan versi", href: "/asisten?alat=bandingkan" }, { label: "Tanya Juris", href: "/asisten" }] },
     { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Istilah & singkatan", href: "/istilah" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
   ],
 }
@@ -197,9 +196,6 @@ const CNL_CSS = `
 .cnl-nav-end{display:flex;align-items:center;gap:8px;justify-self:end}
 .cnl-nav-end .cnl-pill,.cnl-sheet-end .cnl-pill{border-radius:999px}
 .cnl-nav-end .cnl-pill:not(.cnl-signin),.cnl-sheet-end .cnl-pill:not(.cnl-signin){box-shadow:none}
-.cnl-theme-btn{width:34px;padding:0}
-.cnl-theme-btn.is-lg{width:44px;padding:0}
-.cnl-theme-btn svg{width:16px;height:16px}
 .cnl-burger{display:none;width:40px;height:40px;border-radius:999px;align-items:center;justify-content:center;background:var(--cnl-soft)}
 .cnl-sheet{position:fixed;inset:0;z-index:60;overflow-y:auto;background:var(--cnl-bg);display:flex;flex-direction:column;padding:16px 20px 28px;animation:cnl-fade .35s var(--cnl-ease)}
 .cnl-sheet-top{display:flex;align-items:center;justify-content:space-between;height:44px}
@@ -218,6 +214,22 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-signin-label{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cnl-signin-avatar{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:11px;font-weight:700;line-height:1;flex:none}
 .cnl-pill.is-lg .cnl-signin-avatar{width:26px;height:26px;font-size:12px}
+.cnl-profile-wrap{position:relative;display:inline-flex;align-items:center}
+.cnl-avatar-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:13px;font-weight:700;line-height:1;overflow:hidden;border:1.5px solid transparent;transition:transform .2s var(--cnl-ease),box-shadow .2s,border-color .2s}
+.cnl-avatar-btn.is-lg{width:44px;height:44px;font-size:15px}
+.cnl-avatar-btn:hover,.cnl-avatar-btn[aria-expanded=true]{box-shadow:0 0 0 3px var(--cnl-soft)}
+.cnl-avatar-btn img{width:100%;height:100%;object-fit:cover;display:block}
+.cnl-profile-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:70;width:220px;border-radius:14px;border:1px solid var(--cnl-line);background:var(--cnl-card);color:var(--cnl-card-ink);padding:6px;box-shadow:0 14px 36px -8px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.06);animation:cnl-fade .18s var(--cnl-ease)}
+.cnl-profile-menu.is-up{top:auto;bottom:calc(100% + 10px);left:0;right:auto}
+.cnl-profile-head{display:block;padding:8px 10px;border-radius:10px;transition:background-color .15s}
+.cnl-profile-head:hover{background:var(--cnl-card-soft)}
+.cnl-profile-name{font-size:13.5px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cnl-profile-email{margin-top:2px;font-size:11.5px;color:var(--cnl-card-mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cnl-profile-sep{height:1px;background:var(--cnl-card-line);margin:5px 4px}
+.cnl-profile-item{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;border-radius:10px;font-size:13.5px;font-weight:500;color:var(--cnl-card-ink);transition:background-color .15s}
+.cnl-profile-item:hover{background:var(--cnl-card-soft)}
+.cnl-profile-item:disabled{opacity:.5;cursor:not-allowed}
+.cnl-profile-item svg{flex:none;color:var(--cnl-card-mute)}
 .cnl-pill.cnl-signin:disabled{opacity:.65}
 .cnl-roll{position:relative;display:inline-block;overflow:hidden;height:1.3em;line-height:1.3em}
 .cnl-roll>span{display:block;transition:transform .5s var(--cnl-ease)}
@@ -304,26 +316,28 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-wm-mono{font:600 14px/1 var(--cnl-mono);letter-spacing:.16em}
 .cnl-wm-serif{font-family:var(--cnl-serif);font-size:24px;letter-spacing:-.01em;font-variant:small-caps}
 
-.cnl-way{padding:130px 24px 70px;text-align:center}
 .cnl-h2{font-family:var(--cnl-serif);font-weight:400;font-size:clamp(38px,5.2vw,56px);line-height:1.08;letter-spacing:-.028em;margin-top:22px}
 .cnl-h2 span{display:block}
 .cnl-h2 [data-word]{display:inline}
 
-.cnl-canvas{position:relative}
-.cnl-canvas-pin{display:grid;grid-template-columns:minmax(0,4.6fr) minmax(0,7.4fr);gap:56px;align-items:center;padding:28px 48px;max-width:1440px;margin:0 auto}
+.cnl-canvas{position:relative;margin-top:clamp(64px,7vw,112px)}
+.cnl-canvas-pin{display:flex;flex-direction:column;gap:clamp(20px,3svh,36px);padding:clamp(16px,2.2svh,28px) 48px clamp(20px,3svh,36px);max-width:1440px;margin:0 auto}
+.cnl-canvas-head{text-align:center}
+.cnl-canvas-head .cnl-h2{margin-top:0;font-size:clamp(32px,3.8vw,50px)}
+.cnl-canvas-grid{display:grid;grid-template-columns:minmax(0,4.6fr) minmax(0,7.4fr);gap:56px;align-items:center}
 .cnl-canvas-name{display:flex;align-items:center;gap:16px}
 .cnl-canvas-name h3{font-size:30px;font-weight:400;letter-spacing:-.03em}
 .cnl-orb{position:relative;width:36px;height:36px;border-radius:10px;background:var(--cnl-card);box-shadow:0 0 0 1px var(--cnl-line),0 6px 16px -8px rgba(0,0,0,.3);flex:none}
 .cnl-orb::before{content:"";position:absolute;inset:7px;border-radius:50%;background:radial-gradient(circle at 32% 30%,#fff 0 8%,transparent 30%),conic-gradient(from 210deg,#adadad,#d1d1d1,#b0b0b0,#dddddd,#d7d7d7,#adadad);filter:saturate(1.1);animation:cnl-spin 9s linear infinite}
 .cnl-orb.is-sm{width:22px;height:22px;border-radius:50%;box-shadow:none;background:transparent}
 .cnl-orb.is-sm::before{inset:0}
-.cnl-steps{margin-top:44px}
+.cnl-steps{margin-top:clamp(20px,3.2svh,40px)}
 .cnl-steps li{position:relative;border-top:1px solid var(--cnl-line)}
 .cnl-steps li:last-child{border-bottom:1px solid var(--cnl-line)}
 .cnl-step-bar{position:absolute;left:0;right:0;top:-1px;height:1px;overflow:hidden}
 .cnl-step-bar i{display:block;height:100%;background:var(--cnl-ink);transform-origin:0 50%;transform:scaleX(0);transition:transform .2s linear}
 .cnl-steps li.is-on .cnl-step-bar i{transform:scaleX(var(--cnl-sp,1))}
-.cnl-step-btn{display:flex;align-items:baseline;gap:12px;width:100%;padding:18px 0;font-size:15px;color:var(--cnl-mute);transition:color .3s}
+.cnl-step-btn{display:flex;align-items:baseline;gap:12px;width:100%;padding:clamp(13px,1.8svh,18px) 0;font-size:15px;color:var(--cnl-mute);transition:color .3s}
 .cnl-step-btn:hover,.cnl-steps li.is-on .cnl-step-btn{color:var(--cnl-ink)}
 .cnl-step-num{font:400 13px/1 var(--cnl-mono);color:var(--cnl-faint);transition:color .3s}
 .cnl-steps li.is-on .cnl-step-num{color:var(--cnl-accent)}
@@ -332,7 +346,7 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-step-body p{padding:0 0 20px 0;font-size:13.5px;line-height:1.85;color:var(--cnl-mute);max-width:42ch;opacity:0;transform:translateY(-6px);transition:opacity .4s,transform .5s var(--cnl-ease)}
 .cnl-steps li.is-on .cnl-step-body{grid-template-rows:1fr}
 .cnl-steps li.is-on .cnl-step-body p{opacity:1;transform:none;transition-delay:.12s}
-.cnl-canvas-vista{height:620px}
+.cnl-canvas-vista{height:clamp(380px,calc(100svh - 260px),560px);max-height:calc(100svh - 240px)}
 
 .cnl-app{position:absolute;left:50%;top:50%;width:min(390px,calc(100% - 28px));transform:translate(-50%,-50%);background:var(--cnl-card);color:var(--cnl-card-ink);border-radius:var(--cnl-r);box-shadow:0 40px 90px -30px rgba(0,0,0,.65),0 0 0 1px rgba(0,0,0,.05)}
 .cnl-app-head{position:relative;display:flex;align-items:center;justify-content:center;height:50px;padding:0 14px;border-bottom:1px solid var(--cnl-card-line)}
@@ -402,8 +416,9 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 @media (max-width:1023px){
 .cnl-link{padding:0 11px}
 .cnl-nav-end{gap:12px}
-.cnl-canvas-pin{grid-template-columns:1fr;gap:40px;padding:20px 24px}
-.cnl-canvas-vista{height:600px}
+.cnl-canvas-pin{gap:32px;padding:24px 24px 20px}
+.cnl-canvas-grid{grid-template-columns:1fr;gap:36px}
+.cnl-canvas-vista{height:520px;max-height:none}
 .cnl-quotes{grid-template-columns:1fr;gap:40px}
 .cnl-call-vista{height:auto}
 .cnl-call-in{position:relative;flex-direction:column;padding:48px 20px}
@@ -430,9 +445,10 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-live{top:12px;right:12px}
 .cnl-scene{padding:0 10px;font-size:11.5px}
 .cnl-logo{padding:0 28px}
-.cnl-way{padding:96px 20px 48px}
-.cnl-canvas-pin{padding:12px 16px}
-.cnl-canvas-vista{height:590px}
+.cnl-canvas{margin-top:56px}
+.cnl-canvas-pin{gap:28px;padding:16px 16px 12px}
+.cnl-canvas-grid{gap:28px}
+.cnl-canvas-vista{height:480px}
 .cnl-call{padding:110px 16px 24px}
 .cnl-call-in{padding:28px 12px}
 .cnl-player{padding:16px}
@@ -680,7 +696,7 @@ function Words({ text }: { text: string }) {
 
 function resolveAccountDisplay(name?: string | null): { label: string; initial: string | null } {
   const trimmed = name?.trim() ?? ""
-  if (!trimmed) return { label: "Dashboard", initial: null }
+  if (!trimmed) return { label: "Profil", initial: null }
   return { label: trimmed, initial: trimmed[0].toUpperCase() }
 }
 
@@ -691,8 +707,6 @@ function Nav({
   logo,
   nav,
   login,
-  theme = "light",
-  onToggleTheme,
   onNav,
 }: {
   brand: string
@@ -700,9 +714,7 @@ function Nav({
   currentPage?: string
   logo?: React.ReactNode
   nav: CnlLink[]
-  login: CnlLink | null
-  theme?: "light" | "dark"
-  onToggleTheme?: () => void
+  login?: CnlLink | null
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
 }) {
   const { data: session } = useSession()
@@ -710,7 +722,12 @@ function Nav({
   const [scrolled, setScrolled] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
   const [open, setOpen] = React.useState(false)
-  const links = React.useRef(null as HTMLDivElement | null)
+  const [profileOpen, setProfileOpen] = React.useState(false)
+  const [signingOut, setSigningOut] = React.useState(false)
+  const loginGate = useLoginGate()
+  const links =React.useRef(null as HTMLDivElement | null)
+  const profileWrapRef = React.useRef(null as HTMLDivElement | null)
+  const mobileProfileWrapRef = React.useRef(null as HTMLDivElement | null)
 
   React.useEffect(() => {
     let last = window.scrollY
@@ -727,11 +744,41 @@ function Nav({
   }, [])
 
   React.useEffect(() => {
-    if (!open) return
-    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    if (!open && !profileOpen) return
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false)
+        setProfileOpen(false)
+      }
+    }
     window.addEventListener("keydown", k)
     return () => window.removeEventListener("keydown", k)
-  }, [open])
+  }, [open, profileOpen])
+
+  React.useEffect(() => {
+    if (!profileOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (profileWrapRef.current?.contains(target) || mobileProfileWrapRef.current?.contains(target)) return
+      setProfileOpen(false)
+    }
+    window.addEventListener("pointerdown", onPointerDown)
+    return () => window.removeEventListener("pointerdown", onPointerDown)
+  }, [profileOpen])
+
+  async function handleLogout() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await signOut()
+      setProfileOpen(false)
+      setOpen(false)
+      window.location.assign("/")
+    } catch {
+      setSigningOut(false)
+    }
+  }
 
   const hover = (e: React.PointerEvent | React.FocusEvent) => {
     const box = links.current
@@ -742,44 +789,127 @@ function Nav({
     box.style.setProperty("--cnl-lo", "1")
   }
   const out = () => links.current && links.current.style.setProperty("--cnl-lo", "0")
-  const isDark = theme === "dark"
-  const themeLabel = isDark ? "Ubah ke tema terang" : "Ubah ke tema gelap"
 
   const renderAuthButton = (isMobile: boolean) => {
     if (!login) return null
     const sizeClass = isMobile ? " is-lg" : ""
+    const closeMenu = () => {
+      setProfileOpen(false)
+      if (isMobile) setOpen(false)
+    }
     if (activeUser) {
       const { label, initial } = resolveAccountDisplay(activeUser.name)
+      const avatarUrl = typeof activeUser.image === "string" && activeUser.image.trim() ? activeUser.image.trim() : null
       return (
-        <a
-          className={`cnl-pill cnl-signin is-account${sizeClass}`}
-          href="/ruang-kerja"
-          title={label}
-          aria-label={label}
-          onClick={isMobile ? () => setOpen(false) : undefined}
+        <div
+          className="cnl-profile-wrap"
+          ref={isMobile ? mobileProfileWrapRef : profileWrapRef}
         >
-          <span className="cnl-signin-avatar" aria-hidden="true">
-            {initial ?? <Icon name="user" size={12} stroke={2} />}
-          </span>
-          <span className="cnl-signin-label">{label}</span>
-        </a>
+          <button
+            type="button"
+            className={`cnl-avatar-btn${sizeClass}`}
+            aria-label={`Menu profil ${label}`}
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+            title={label}
+            onClick={() => setProfileOpen((prev) => !prev)}
+          >
+            {avatarUrl ? (
+              <img src={avatarUrl} alt={label} referrerPolicy="no-referrer" />
+            ) : (
+              initial ?? <Icon name="user" size={16} stroke={2} />
+            )}
+          </button>
+
+          {profileOpen ? (
+            <div
+              role="menu"
+              aria-label="Menu profil"
+              className={`cnl-profile-menu${isMobile ? " is-up" : ""}`}
+            >
+              <a
+                href="/profil"
+                role="menuitem"
+                className="cnl-profile-head"
+                onClick={closeMenu}
+              >
+                <div className="cnl-profile-name">{label}</div>
+                {activeUser.email ? (
+                  <div className="cnl-profile-email">{activeUser.email}</div>
+                ) : null}
+              </a>
+              <div className="cnl-profile-sep" role="separator" />
+              <a
+                href="/profil?tab=koleksi"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={closeMenu}
+              >
+                <History size={15} aria-hidden="true" />
+                <span>Koleksi</span>
+              </a>
+              <a
+                href="/profil?tab=aktivitas"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={closeMenu}
+              >
+                <Activity size={15} aria-hidden="true" />
+                <span>Aktivitas</span>
+              </a>
+              <a
+                href="/profil?tab=pengaturan"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={closeMenu}
+              >
+                <Settings size={15} aria-hidden="true" />
+                <span>Pengaturan</span>
+              </a>
+              <div className="cnl-profile-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                disabled={signingOut}
+                className="cnl-profile-item"
+                onClick={() => void handleLogout()}
+              >
+                <LogOut size={15} aria-hidden="true" />
+                <span>{signingOut ? "Keluar..." : "Keluar"}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
       )
     }
-    return login.href
-      ? (
-        <a
-          className={`cnl-pill cnl-signin${sizeClass}`}
-          href={login.href}
-          onClick={isMobile ? () => setOpen(false) : undefined}
-        >
-          {login.label}
-        </a>
-      )
-      : (
-        <button className={`cnl-pill cnl-signin${sizeClass}`} type="button" disabled>
-          {login.label}
-        </button>
-      )
+    return login.href ? (
+      <a className={`cnl-pill cnl-signin${sizeClass}`} href={login.href} onClick={closeMenu}>
+        {login.label}
+      </a>
+    ) : (
+      <button className={`cnl-pill cnl-signin${sizeClass}`} type="button" disabled>
+        {login.label}
+      </button>
+    )
+  }
+
+  const renderAssistantButton = (isMobile: boolean) => {
+    const sizeClass = isMobile ? " is-lg" : ""
+    const iconSize = isMobile ? 16 : 15
+    return (
+      <a
+        className={`cnl-pill${sizeClass}`}
+        href="/asisten"
+        aria-current={currentPage === "/asisten" ? "page" : undefined}
+        onClick={(e) => {
+          if (isMobile) setOpen(false)
+          loginGate.gate("/asisten", e)
+        }}
+      >
+        <MessageSquare size={iconSize} aria-hidden="true" />
+        <span>Tanya Juris</span>
+      </a>
+    )
   }
 
   return (
@@ -797,16 +927,7 @@ function Nav({
       </nav>
       <div className="cnl-nav-end">
         {renderAuthButton(false)}
-        <button
-          className="cnl-pill cnl-signin cnl-theme-btn"
-          type="button"
-          aria-label={themeLabel}
-          aria-pressed={isDark}
-          title={themeLabel}
-          onClick={onToggleTheme}
-        >
-          {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
-        </button>
+        {renderAssistantButton(false)}
         <button className="cnl-burger" aria-label="Buka menu" aria-expanded={open} onClick={() => setOpen(true)}>
           <Icon name="menu" size={18} />
         </button>
@@ -839,20 +960,12 @@ function Nav({
             ))}
           </div>
           <div className="cnl-sheet-end">
-            <button
-              className="cnl-pill cnl-signin cnl-theme-btn is-lg"
-              type="button"
-              aria-label={themeLabel}
-              aria-pressed={isDark}
-              title={themeLabel}
-              onClick={onToggleTheme}
-            >
-              {isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-            </button>
             {renderAuthButton(true)}
+            {renderAssistantButton(true)}
           </div>
         </div>
       ) : null}
+      {loginGate.modal}
     </header>
   )
 }
@@ -1208,25 +1321,24 @@ function Canvas({ data, image, reduced }: { data: CnlCanvas; image?: string; red
   const lines = splitTitle(data.heading)
 
   return (
-    <>
-      {data.heading ? (
-        <section className="cnl-way">
-
-          <h2 className="cnl-h2" data-scrub="">
-            {lines.map((l, k) => (
-              <span key={k}>
-                {splitWords(l).map((w, j) => (
-                  <React.Fragment key={j}>
-                    <span data-word="">{w}</span>{" "}
-                  </React.Fragment>
-                ))}
-              </span>
-            ))}
-          </h2>
-        </section>
-      ) : null}
-      <section ref={sec} className={"cnl-canvas" + (pinned ? " is-pinned" : "")} id="product" data-sec="product">
-        <div ref={pin} className="cnl-canvas-pin">
+    <section ref={sec} className={"cnl-canvas" + (pinned ? " is-pinned" : "")} id="product" data-sec="product">
+      <div ref={pin} className="cnl-canvas-pin">
+        {data.heading ? (
+          <div className="cnl-canvas-head">
+            <h2 className="cnl-h2" data-scrub="">
+              {lines.map((l, k) => (
+                <span key={k}>
+                  {splitWords(l).map((w, j) => (
+                    <React.Fragment key={j}>
+                      <span data-word="">{w}</span>{" "}
+                    </React.Fragment>
+                  ))}
+                </span>
+              ))}
+            </h2>
+          </div>
+        ) : null}
+        <div className="cnl-canvas-grid">
           <div className="cnl-canvas-copy">
             <div className="cnl-canvas-name" data-reveal="">
               <Mark size={36} />
@@ -1272,8 +1384,8 @@ function Canvas({ data, image, reduced }: { data: CnlCanvas; image?: string; red
             </div>
           </Vista>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   )
 }
 
@@ -1697,9 +1809,52 @@ function Cta({ data, image, reduced, onNav }: { data: NonNullable<JuriscopeLandi
   )
 }
 
+/* ------------------------------------------------------------------ login gate */
+
+const LOGIN_GATE_COPY: Record<string, { title: string; body: string }> = {
+  "/asisten": {
+    title: "Masuk untuk bertanya ke Tanya Juris",
+    body: "Masuk terlebih dahulu agar percakapan dan rujukan pasalmu dapat diproses dan tersimpan.",
+  },
+  "/asisten?alat=bandingkan": {
+    title: "Masuk untuk membandingkan draf peraturan",
+    body: "Masuk terlebih dahulu untuk mengunggah draf PDF dan membandingkan perubahan pasal.",
+  },
+}
+
+// Logged-out clicks on gated links open the shared login popup instead of navigating.
+function useLoginGate() {
+  const { data: session, isPending } = useSession()
+  // ponytail: while the session is still loading, let navigation through rather than flash the popup at signed-in users.
+  const loggedIn = isPending || Boolean(session?.user)
+  const [target, setTarget] = React.useState<string | null>(null)
+  const close = React.useCallback(() => setTarget(null), [])
+
+  const gate = (href: string | undefined, e: React.MouseEvent) => {
+    if (loggedIn || !href || !LOGIN_GATE_COPY[href]) return false
+    e.preventDefault()
+    setTarget(href)
+    return true
+  }
+
+  const copy = target ? LOGIN_GATE_COPY[target] : null
+  const modal = (
+    <LoginPromptModal
+      open={Boolean(copy && target)}
+      title={copy?.title ?? ""}
+      description={copy?.body ?? ""}
+      loginHref={`/masuk?callbackURL=${encodeURIComponent(target ?? "/")}`}
+      onClose={close}
+    />
+  )
+
+  return { gate, modal }
+}
+
 /* ------------------------------------------------------------------ footer */
 
 function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.ReactNode; data: NonNullable<JuriscopeLandingProps["footer"]>; onNav: (href: string | undefined, e?: React.MouseEvent) => void }) {
+  const loginGate = useLoginGate()
   return (
     <footer className="cnl-foot" id="company" data-sec="company">
       <div className="cnl-foot-top">
@@ -1717,7 +1872,7 @@ function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.Reac
             <ul>
               {c.links.map((l) => (
                 <li key={l.label}>
-                  <a href={l.href || "#"} onClick={(e) => onNav(l.href, e)}>
+                  <a href={l.href || "#"} onClick={(e) => loginGate.gate(l.href, e) || onNav(l.href, e)}>
                     {l.label}
                   </a>
                 </li>
@@ -1735,6 +1890,7 @@ function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.Reac
           {data.note ? ", " + data.note : ""}
         </span>
       </div>
+      {loginGate.modal}
     </footer>
   )
 }
@@ -1763,20 +1919,18 @@ function useThemeScheme(initialScheme: "auto" | "light" | "dark" = "auto") {
     document.documentElement.classList.toggle("dark", isDark)
   }, [initialScheme])
 
-  const toggleTheme = React.useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === "dark" ? "light" : "dark"
-      document.documentElement.classList.toggle("dark", next === "dark")
-      try {
-        window.localStorage.setItem(THEME_STORAGE_KEY, next)
-      } catch {
-        // Ignore storage errors
+  React.useEffect(() => {
+    const onThemeChange = (event: Event) => {
+      const next = (event as CustomEvent<"light" | "dark">).detail
+      if (next === "light" || next === "dark") {
+        setTheme(next)
       }
-      return next
-    })
+    }
+    window.addEventListener("juriscope:theme-change", onThemeChange)
+    return () => window.removeEventListener("juriscope:theme-change", onThemeChange)
   }, [])
 
-  return { theme, toggleTheme }
+  return theme
 }
 
 export function JuriscopePageFrame({
@@ -1788,12 +1942,12 @@ export function JuriscopePageFrame({
   currentPage?: string
   isLoggedIn?: boolean
 }) {
-  const { theme, toggleTheme } = useThemeScheme("auto")
+  const theme = useThemeScheme("auto")
   const { data: session, isPending } = useSession()
   const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
   const loginHref = currentPage ? `/masuk?callbackURL=${encodeURIComponent(currentPage)}` : "/masuk"
   const loginLink: CnlLink = loggedIn
-    ? { label: "Ruang kerja", href: "/ruang-kerja" }
+    ? { label: "Profil", href: "/profil" }
     : { label: "Masuk", href: loginHref }
   const homeLink = (link: CnlLink) => link.href?.startsWith("#") ? { ...link, href: "/" + link.href } : link
   const footer = {
@@ -1810,8 +1964,6 @@ export function JuriscopePageFrame({
         currentPage={currentPage}
         nav={DEFAULT_NAV.map(homeLink)}
         login={loginLink}
-        theme={theme}
-        onToggleTheme={toggleTheme}
         onNav={useNativeNavigation}
       />
       <main>{children}</main>
@@ -1845,7 +1997,7 @@ export default function JuriscopeLanding({
   const pal = MONOCHROME
   const img = { ...DEFAULT_IMAGES, ...(images || {}) }
   const reduced = useReduced()
-  const { theme, toggleTheme } = useThemeScheme(scheme)
+  const theme = useThemeScheme(scheme)
   const rootRef = React.useRef(null as HTMLDivElement | null)
 
   const go = React.useCallback(
@@ -1972,7 +2124,7 @@ export default function JuriscopeLanding({
   return (
     <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} data-scheme={theme} style={vars}>
       <style>{CNL_CSS}</style>
-      <Nav brand={brand} logo={logo} nav={nav} login={login} theme={theme} onToggleTheme={toggleTheme} onNav={go} />
+      <Nav brand={brand} logo={logo} nav={nav} login={login} onNav={go} />
       <main>
         <Hero
           announcement={announcement}

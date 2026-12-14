@@ -322,7 +322,7 @@ describe("GET /api/regulasi/diff", () => {
       chainStatus: "single",
       chainWarning: null,
       metadataStatus: "busy",
-      pairingReason: "Layanan metadata Pasal.id sedang sibuk (rate limit).",
+      pairingReason: "Layanan metadata peraturan resmi sedang sibuk (rate limit).",
       currentWork: null,
     });
 
