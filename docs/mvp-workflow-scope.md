@@ -141,3 +141,11 @@ Berdasarkan struktur `apps/web/src/app/api`, endpoint berikut menjadi batas laya
 - **Perbandingan & Sandbox:** `/api/comparisons`, `/api/comparisons/[id]`, `/api/sandbox/analyze`, `/api/uploads`, `/api/uploads/[id]`
 - **AI & Asisten:** `/api/ai/explain`, `/api/ai/polish`, `/api/chat/sessions`, `/api/chat/sessions/[id]`, `/api/chat/sessions/[id]/messages`
 - **Partisipasi & Ekspor:** `/api/comments`, `/api/comments/[id]`, `/api/comments/[id]/publish`, `/api/comments/[id]/upvote`, `/api/export/rdpu`, `/api/export/rdpu/pdf`, `/api/og/fact-card`
+
+---
+
+## 5. Catatan Pengembangan Selanjutnya (*Next Iteration Notes*)
+
+- **Riwayat Sementara Bandingkan Versi (TTL / Auto-Expire):**
+  - Tambahkan riwayat (*history*) hasil perbandingan versi pada fitur `/asisten?alat=bandingkan` agar pengguna dapat membuka kembali perbandingan yang baru dijalankan tanpa harus langsung menyimpannya secara permanen ke Koleksi.
+  - Entri riwayat yang **tidak disimpan** oleh pengguna akan otomatis kedaluwarsa dan dihapus setelah beberapa hari (misalnya TTL 3–7 hari), dilengkapi penanda sisa masa simpan dan tombol cepat **Simpan permanen** ke Koleksi.

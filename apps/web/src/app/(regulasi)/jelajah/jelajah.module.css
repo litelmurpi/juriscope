@@ -15,7 +15,7 @@
   --accent-hover: #3a3a3a;
   --radius-window: var(--cnl-r);
   --radius-bubble: 12px;
-  --radius-pill: 999px;
+  --radius-pill: 10px;
   --ease: var(--cnl-ease);
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 
@@ -129,7 +129,7 @@
   padding: 4px 4px 4px 16px;
   background: var(--bg-card);
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 12px;
   transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 
@@ -169,7 +169,7 @@
   height: 44px;
   padding-inline: 20px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--ink-strong);
   color: var(--ws-surface);
   font-size: 14px;

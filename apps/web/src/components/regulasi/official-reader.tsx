@@ -1107,7 +1107,7 @@ export function OfficialReaderWorkspace({
           <button
             type="button"
             onClick={() => void performSaveToCollection()}
-            className="ws-interactive inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
+            className="ws-interactive inline-flex min-h-[34px] items-center gap-1 rounded-[10px] bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3 w-3" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -1124,7 +1124,7 @@ export function OfficialReaderWorkspace({
           <button
             type="button"
             onClick={() => setChatError(null)}
-            className="ws-interactive inline-flex min-h-[34px] items-center rounded-full bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
+            className="ws-interactive inline-flex min-h-[34px] items-center rounded-[10px] bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             Tutup
           </button>

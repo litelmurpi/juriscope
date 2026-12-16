@@ -110,7 +110,7 @@ export function ArticleImpactPanel({
                   void loadExplanation(articleRef, item.key);
                 }
               }}
-              className={`ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold ${
+              className={`ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border px-3 text-[12px] font-semibold ${
                 selected
                   ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                   : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)] hover:border-[var(--ws-ink-muted)]"
@@ -144,7 +144,7 @@ export function ArticleImpactPanel({
           <button
             type="button"
             onClick={() => void loadExplanation(articleRef, persona, true)}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -159,7 +159,7 @@ export function ArticleImpactPanel({
           <button
             type="button"
             onClick={() => void loadExplanation(articleRef, persona, true)}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <span>Jelaskan dampaknya</span>
           </button>

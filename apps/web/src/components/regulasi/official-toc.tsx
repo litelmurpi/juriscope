@@ -319,7 +319,7 @@ export function OfficialToc({
             type="button"
             aria-label="Hapus pencarian daftar isi"
             onClick={() => onChangeQuery("")}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--cnl-mute)] hover:bg-[var(--cnl-soft)]"
+            className="flex h-7 w-7 items-center justify-center rounded-[8px] text-[var(--cnl-mute)] hover:bg-[var(--cnl-soft)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

@@ -81,6 +81,8 @@
   button { cursor: pointer; }
   svg:not(.auth-theme svg) { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   body { background: #f8f8f8; color: #171717; font-family: var(--font-sans), system-ui, sans-serif; }
+  ::selection { background: var(--ws-ink, #141414); color: var(--ws-surface, #ffffff); }
+  .dark ::selection { background: #f2f2f2; color: #141414; }
   :focus-visible { outline: 2px solid #303030; outline-offset: 4px; }
 
   .auth-theme *, .auth-theme *::before, .auth-theme *::after {
@@ -124,14 +126,15 @@
 
 .cnl-hero-lookup {
   display: grid;
-  gap: 12px;
-  width: min(100%, 760px);
+  gap: 20px;
+  width: min(100%, 560px);
   margin-block-start: 22px;
 }
 
 .cnl-root .cnl-hero-lookup .cnl-sub {
   margin: 0;
   justify-self: center;
+  max-width: 46ch;
 }
 
 @media (min-width: 900px) {
@@ -139,8 +142,8 @@
 
   .cnl-root .cnl-hero-copy {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
     gap: clamp(32px, 5vw, 80px);
     width: min(100%, 1600px);
     margin-inline: auto;
@@ -159,12 +162,13 @@
 
   .cnl-hero-lookup {
     margin-block-start: 0;
+    justify-self: end;
   }
 
   .cnl-root .cnl-hero-lookup .cnl-sub {
     justify-self: start;
-    font-size: clamp(17px, 1.45vw, 23px);
-    line-height: 1.4;
+    font-size: clamp(16.5px, 1.3vw, 20px);
+    line-height: 1.55;
   }
 }
 
@@ -182,7 +186,7 @@
   min-height: 54px;
   padding: 4px 4px 4px 16px;
   border: 1px solid #bcbcbc;
-  border-radius: 999px;
+  border-radius: 12px;
   background: #fff;
   color: #171717;
   transition: border-color .2s cubic-bezier(.22, 1, .36, 1), box-shadow .2s cubic-bezier(.22, 1, .36, 1);
@@ -218,7 +222,7 @@
   flex: none;
   height: 44px;
   padding: 0 20px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: #171717;
   color: #fff;
   font-size: 14px;
@@ -427,7 +431,7 @@
   min-height: 40px;
   padding: 0 15px;
   border: 1px solid #efefef;
-  border-radius: 999px;
+  border-radius: 10px;
   font-size: clamp(14px, .92vw, 18px);
   transition: background-color .2s, color .2s;
 }
@@ -774,9 +778,9 @@
   -webkit-appearance: none;
   width: 1rem;
   height: 1rem;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border, var(--ws-ink-muted, #737373));
   border-radius: 0.25rem;
-  background-color: transparent;
+  background-color: var(--ws-surface, transparent);
   display: inline-grid;
   place-content: center;
   cursor: pointer;
@@ -785,8 +789,8 @@
 }
 
 .custom-checkbox:checked {
-  background-color: var(--cnl-ink);
-  border-color: var(--cnl-ink);
+  background-color: var(--ws-ink, var(--cnl-ink));
+  border-color: var(--ws-ink, var(--cnl-ink));
 }
 
 .custom-checkbox:checked::before {
@@ -794,7 +798,7 @@
   width: 0.6rem;
   height: 0.6rem;
   clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
-  background-color: var(--cnl-card);
+  background-color: var(--ws-surface, var(--cnl-card));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -868,6 +872,13 @@
 }
 
 .ws-composer-box textarea:focus-visible {
+  outline: none;
+}
+
+.ws-notepad-textarea:focus,
+.ws-notepad-textarea:focus-visible,
+.ws-title-inline:focus,
+.ws-title-inline:focus-visible {
   outline: none;
 }
 

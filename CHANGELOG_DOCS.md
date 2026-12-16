@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-15 09:47 WIB] — `docs/mvp-workflow-scope.md` (v1.1 → v1.2)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Menambahkan Bagian 5 (*Catatan Pengembangan Selanjutnya*) di [docs/mvp-workflow-scope.md](docs/mvp-workflow-scope.md) mengenai rencana fitur riwayat sementara (*temporary history*) untuk Bandingkan Versi yang otomatis terhapus dalam beberapa hari jika tidak disimpan permanen.
+- **Alasan:** Mencatat backlog pengembangan pasca-MVP sesuai permintaan tim agar riwayat perbandingan sementara terdokumentasi di dalam repositori.
+
 ### [2026-12-14 16:05 WIB] — `PRD.md` (v1.15)
 - **Pelaku:** AI Agent (Claude Code — Claude Opus 5.5)
 - **Perubahan:** Menghapus baris `/api/workspace/summary` dari tabel API §7 [PRD.md](PRD.md).
