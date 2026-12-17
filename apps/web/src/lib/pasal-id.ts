@@ -5,7 +5,11 @@ import {
   writeCachedMetadata,
 } from "./official-document/cache";
 import { officialSourceUrl } from "./official-document/source";
-import type { RegulationChangeStatus } from "./regulation-catalog";
+import {
+  findCatalogDateByHref,
+  formatIsoToFullIndonesianDate,
+  type RegulationChangeStatus,
+} from "./regulation-catalog";
 import { findLocalResults, type RegulationSearch } from "./regulation-search";
 
 const requestCache =
@@ -27,6 +31,14 @@ const workSchema = z.object({
   status_uncertain: z.boolean().optional(),
   issuing_body: z.object({ name: z.string() }).nullish(),
   source_url: z.string().nullish(),
+  date: z.string().nullish(),
+  enacted_date: z.string().nullish(),
+  enactment_date: z.string().nullish(),
+  promulgation_date: z.string().nullish(),
+  promulgated_date: z.string().nullish(),
+  effective_date: z.string().nullish(),
+  published_at: z.string().nullish(),
+  updated_at: z.string().nullish(),
 });
 
 const searchSchema = z.object({ results: z.array(z.unknown()) });
@@ -167,6 +179,26 @@ async function searchRegulationsUncached(query: string, limit: number): Promise<
             ? "Rancangan"
             : "Berlaku";
 
+      const rawWorkDate =
+        work.promulgation_date ??
+        work.promulgated_date ??
+        work.enactment_date ??
+        work.enacted_date ??
+        work.effective_date ??
+        work.date ??
+        work.updated_at ??
+        work.published_at ??
+        null;
+      const formattedWorkDate = formatIsoToFullIndonesianDate(rawWorkDate);
+      const catalogDate = !formattedWorkDate ? findCatalogDateByHref("/pasal/" + path) : null;
+      const resolvedUpdatedAt = formattedWorkDate
+        ? rawWorkDate?.slice(0, 10)
+        : catalogDate?.updatedAt;
+      const resolvedDateLabel =
+        formattedWorkDate ??
+        catalogDate?.dateLabel ??
+        (work.year ? `Tahun ${work.year}` : "Arsip Resmi");
+
       return [{
         id: path,
         href: "/pasal/" + path + anchor,
@@ -177,7 +209,8 @@ async function searchRegulationsUncached(query: string, limit: number): Promise<
         kicker: kickerParts.join(" · "),
         status: mappedStatus,
         issuer: work.issuing_body?.name ?? "Pemerintah Republik Indonesia",
-        dateLabel: work.year ? `Tahun ${work.year}` : "Arsip Resmi",
+        dateLabel: resolvedDateLabel,
+        updatedAt: resolvedUpdatedAt,
         hasComparison: true,
       }];
     }).slice(0, limit),

@@ -160,13 +160,10 @@ export default async function JelajahPage({
   return (
     <JuriscopePageFrame currentPage="/jelajah" isLoggedIn={Boolean(user)}>
       <JelajahView
-        initialUser={user ? { id: user.id, name: user.name } : null}
         initialKind={initialKind}
         initialQuery={rawQ}
         initialSearch={initialSearch}
         initialChanges={latestFeed.items}
-        isLiveFeed={latestFeed.isLive}
-        liveUpdatedLabel={latestFeed.updatedLabel}
       />
     </JuriscopePageFrame>
   );
