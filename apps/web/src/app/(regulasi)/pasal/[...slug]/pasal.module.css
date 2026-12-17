@@ -27,34 +27,6 @@
   color: var(--ink-primary);
 }
 
-:global(.dark) .shell {
-  --bg-canvas: #111111;
-  --bg-card: #171717;
-  --bg-frame: #141414;
-  --bg-soft: #222222;
-  --bg-subtle: #1c1c1c;
-  --ink-primary: #eeeeee;
-  --ink-strong: #f5f5f5;
-  --ink-mute: #a6a6a6;
-  --ink-faint: #7d7d7d;
-  --line-hairline: rgba(255, 255, 255, 0.11);
-  --line-border: rgba(255, 255, 255, 0.14);
-  --line-strong: rgba(255, 255, 255, 0.26);
-  --diff-add-bg: rgba(30, 88, 54, 0.28);
-  --diff-add-ink: #86efac;
-  --diff-del-bg: rgba(133, 30, 49, 0.28);
-  --diff-del-ink: #fda4af;
-  --diff-mod-bg: rgba(154, 91, 19, 0.28);
-  --diff-warn-bg: rgba(154, 91, 19, 0.28);
-  --diff-mod-ink: #fcd34d;
-}
-
-:global(.dark) .shell .actionBtnPrimary {
-  background: #eeeeee;
-  border-color: #eeeeee;
-  color: #111111;
-}
-
 .container {
   max-width: 1360px;
   margin-inline: auto;
@@ -1421,13 +1393,6 @@
   opacity: 0.9;
 }
 
-:global(.dark) .shell .outlineFilterPillActive,
-:global(.dark) .shell .outlineFilterPillActive:hover {
-  background: #eeeeee;
-  border-color: #eeeeee;
-  color: #111111;
-}
-
 .shell .treeMoreBtn {
   display: inline-flex;
   align-items: center;
@@ -1476,12 +1441,6 @@
   color: var(--ws-surface);
 }
 
-:global(.dark) .shell .toolbarToggleBtnActive {
-  background: #eeeeee;
-  border-color: #eeeeee;
-  color: #111111;
-}
-
 .officialModeBanner {
   display: flex;
   flex-wrap: wrap;
@@ -1526,11 +1485,6 @@
 
 .shell .officialCompareLink:hover {
   opacity: 0.88;
-}
-
-:global(.dark) .shell .officialCompareLink {
-  background: #eeeeee;
-  color: #111111;
 }
 
 .officialLoadBanner {
@@ -2372,12 +2326,6 @@
   opacity: 0.88;
 }
 
-:global(.dark) .shell .officialArticleJurisBtn {
-  background: #eeeeee;
-  border-color: #eeeeee;
-  color: #111111;
-}
-
 .personaWatchList {
   margin: 8px 0 0;
   padding-left: 16px;
@@ -2629,11 +2577,6 @@
     color: var(--ws-surface);
   }
 
-  :global(.dark) .shell .mobilePillBtnPrimary {
-    background: #eeeeee;
-    color: #111111;
-  }
-
   .mobilePillText {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2779,12 +2722,6 @@
   border-color: var(--ink-strong);
   color: var(--ws-surface);
   font-weight: 600;
-}
-
-:global(.dark) .shell .diffCandidateChipActive {
-  background: #eeeeee;
-  border-color: #eeeeee;
-  color: #111111;
 }
 
 .diffSearchBox {
@@ -3154,17 +3091,6 @@
   .shell:has(.mobileBottomBar) .actionToastRegion {
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
   }
-}
-
-/* Global focus ring is #303030 — invisible on the dark canvas. */
-:global(.dark) .shell :focus-visible {
-  outline-color: #eeeeee;
-}
-
-:global(.dark) .shell .actionToast {
-  background: #eeeeee;
-  color: #111111;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 @keyframes actionToastIn {

@@ -62,8 +62,6 @@ export interface JuriscopeLandingProps {
   cta?: { kicker?: string; title: string; text?: string; action?: string; assurances?: string[] } | null
   footer?: { tagline?: string; columns?: { title: string; links: CnlLink[] }[]; note?: string } | null
   images?: CnlImages
-  /** "auto" follows a `.dark` class on an ancestor. */
-  scheme?: "auto" | "light" | "dark"
   /** Sets the hero window's scale. A definite length; defaults to 100svh. */
   height?: string
   className?: string
@@ -78,7 +76,6 @@ const DEFAULT_IMAGES = {
 
 const MONOCHROME = {
   bg: "#fafafa",
-  night: "#111111",
   accent: "#181818",
   agent: "#555555",
 }
@@ -162,7 +159,6 @@ function stepLocal(p: number, n: number, i: number) {
 
 const CNL_CSS = `
 .cnl-root{--cnl-bg:var(--cnl-day,#f7f7f7);--cnl-ink:#121212;--cnl-mute:#5e5e5e;--cnl-faint:#898989;--cnl-line:rgba(18,18,18,.1);--cnl-soft:#ebebeb;--cnl-card:#fff;--cnl-card-ink:#161616;--cnl-card-mute:#6a6a6a;--cnl-card-line:rgba(0,0,0,.08);--cnl-card-soft:#f1f1f1;--cnl-dark:#0b0b0b;--cnl-serif:var(--font-serif),Georgia,serif;--cnl-sans:var(--font-sans),system-ui,sans-serif;--cnl-mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;--cnl-in:24px;--cnl-r:14px;--cnl-sp:1;--cnl-ease:cubic-bezier(.22,1,.36,1);position:relative;background:var(--cnl-bg);color:var(--cnl-ink);font-family:var(--cnl-sans);font-size:15px;line-height:1.5;overflow-x:clip;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;isolation:isolate}
-.cnl-root[data-scheme=dark],:where(.dark) .cnl-root[data-scheme=auto]{--cnl-bg:var(--cnl-night-bg,#0d0d0d);--cnl-ink:#eeeeee;--cnl-mute:#a6a6a6;--cnl-faint:#7f7f7f;--cnl-line:rgba(255,255,255,.1);--cnl-soft:#1f1f1f;--cnl-card:#171717;--cnl-card-ink:#efefef;--cnl-card-mute:#a4a4a4;--cnl-card-line:rgba(255,255,255,.08);--cnl-card-soft:#222222;color-scheme:dark}
 .cnl-root :where(*,*::before,*::after){box-sizing:border-box}
 .cnl-root :where(h1:not(.ws-embedded *),h2:not(.ws-embedded *),h3:not(.ws-embedded *),p:not(.ws-embedded *),ol:not(.ws-embedded *),ul:not(.ws-embedded *),figure:not(.ws-embedded *),blockquote:not(.ws-embedded *)){margin:0;padding:0}
 .cnl-root :where(ol:not(.ws-embedded *),ul:not(.ws-embedded *)){list-style:none}
@@ -184,7 +180,6 @@ const CNL_CSS = `
 .cnl-links{position:relative;display:flex;align-items:center;gap:2px;justify-self:center}
 .cnl-links::before{content:"";position:absolute;top:0;left:0;height:34px;width:var(--cnl-lw,0px);transform:translateX(var(--cnl-lx,0px));border-radius:10px;background:var(--cnl-soft);opacity:var(--cnl-lo,0);transition:transform .4s var(--cnl-ease),width .4s var(--cnl-ease),opacity .25s}
 .cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:#545454;border-radius:10px;white-space:nowrap;transition:color .2s}
-.cnl-root[data-scheme=dark] .cnl-link,:where(.dark) .cnl-root[data-scheme=auto] .cnl-link{color:#c4c4c4}
 .cnl-link:hover{color:var(--cnl-ink)}
 .cnl-nav-end{display:flex;align-items:center;gap:8px;justify-self:end}
 .cnl-nav-end .cnl-pill,.cnl-sheet-end .cnl-pill{border-radius:10px}
@@ -255,7 +250,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-hero-vista .cnl-vista-media{top:-10px;transform-origin:center top}
 .cnl-hero-vista .cnl-img{object-position:center top}
 .cnl-vista-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(12,12,12,.04) 30%,rgba(12,12,12,.3))}
-:where(.dark) .cnl-root[data-scheme=auto] .cnl-vista-shade,.cnl-root[data-scheme=dark] .cnl-vista-shade{background:linear-gradient(180deg,rgba(8,8,8,.2),rgba(8,8,8,.5))}
 
 .cnl-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:center}
 @media (min-width:900px){.cnl-hero-actions{justify-content:flex-start}}
@@ -268,8 +262,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-diff-legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;font-weight:600}
 .cnl-diff-chip-del{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:6px;background:var(--diff-del-bg,#fdeaea);color:var(--diff-del-ink,#b42318)}
 .cnl-diff-chip-add{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:6px;background:var(--diff-add-bg,#e6f4ea);color:var(--diff-add-ink,#1e5836)}
-.cnl-root[data-scheme=dark] .cnl-diff-chip-del,:where(.dark) .cnl-root[data-scheme=auto] .cnl-diff-chip-del{background:var(--ws-diff-del-dark-bg,#4f2930);color:var(--ws-diff-del-dark-ink,#ffe0e4)}
-.cnl-root[data-scheme=dark] .cnl-diff-chip-add,:where(.dark) .cnl-root[data-scheme=auto] .cnl-diff-chip-add{background:var(--ws-diff-add-dark-bg,#234537);color:var(--ws-diff-add-dark-ink,#d5f7e4)}
 .cnl-diff-grid{display:grid;grid-template-columns:1fr 1fr}
 .cnl-diff-pane{padding:20px 22px 22px;display:flex;flex-direction:column;gap:10px}
 .cnl-diff-pane+.cnl-diff-pane{border-left:1px solid var(--cnl-card-line)}
@@ -280,8 +272,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-diff-text{font-size:15.5px;line-height:1.7;color:var(--cnl-card-ink)}
 .cnl-diff-text del{background:var(--diff-del-bg,#fdeaea);color:var(--diff-del-ink,#b42318);padding:2px 6px;border-radius:5px;text-decoration:line-through;text-decoration-thickness:1.5px;font-weight:500}
 .cnl-diff-text ins{background:var(--diff-add-bg,#e6f4ea);color:var(--diff-add-ink,#1e5836);padding:2px 6px;border-radius:5px;text-decoration:none;font-weight:500}
-.cnl-root[data-scheme=dark] .cnl-diff-text del,:where(.dark) .cnl-root[data-scheme=auto] .cnl-diff-text del{background:var(--ws-diff-del-dark-bg,#4f2930);color:var(--ws-diff-del-dark-ink,#ffe0e4)}
-.cnl-root[data-scheme=dark] .cnl-diff-text ins,:where(.dark) .cnl-root[data-scheme=auto] .cnl-diff-text ins{background:var(--ws-diff-add-dark-bg,#234537);color:var(--ws-diff-add-dark-ink,#d5f7e4)}
 .cnl-diff-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 18px;padding:15px 22px;background:var(--cnl-card-soft);border-top:1px solid var(--cnl-card-line)}
 .cnl-diff-impact{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0;flex:1}
 .cnl-diff-badge{display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;font:600 11px/1 var(--cnl-mono);letter-spacing:.03em;background:var(--cnl-ink);color:var(--cnl-bg);white-space:nowrap}
@@ -337,8 +327,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-marquee:is(:hover,:focus-within) .cnl-track{animation-play-state:paused}
 .cnl-logo{display:flex;align-items:center;justify-content:center;height:56px;padding:0 44px;filter:grayscale(1);opacity:.62;transition:filter .45s,opacity .45s,transform .45s var(--cnl-ease)}
 .cnl-logo:hover{filter:none;opacity:1;transform:translateY(-2px)}
-:where(.dark) .cnl-root[data-scheme=auto] .cnl-logo,.cnl-root[data-scheme=dark] .cnl-logo{filter:grayscale(1) invert(1) brightness(1.4)}
-:where(.dark) .cnl-root[data-scheme=auto] .cnl-logo:hover,.cnl-root[data-scheme=dark] .cnl-logo:hover{filter:grayscale(1) invert(1) brightness(1.8)}
 .cnl-logo-img{display:block;max-width:none;height:28px;width:auto}
 .cnl-wm{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .cnl-wm-script{position:relative;font-family:var(--cnl-serif);font-style:italic;font-weight:700;font-size:27px;letter-spacing:-.04em;padding-bottom:4px}
@@ -1767,44 +1755,6 @@ function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.Reac
   )
 }
 
-const THEME_STORAGE_KEY = "juriscope:theme"
-
-function useThemeScheme(initialScheme: "auto" | "light" | "dark" = "auto") {
-  const [theme, setTheme] = React.useState<"light" | "dark">(initialScheme === "dark" ? "dark" : "light")
-
-  React.useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
-      if (saved === "dark" || saved === "light") {
-        setTheme(saved)
-        document.documentElement.classList.toggle("dark", saved === "dark")
-        return
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    const isDark =
-      initialScheme === "dark" ||
-      document.documentElement.classList.contains("dark") ||
-      (initialScheme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-    setTheme(isDark ? "dark" : "light")
-    document.documentElement.classList.toggle("dark", isDark)
-  }, [initialScheme])
-
-  React.useEffect(() => {
-    const onThemeChange = (event: Event) => {
-      const next = (event as CustomEvent<"light" | "dark">).detail
-      if (next === "light" || next === "dark") {
-        setTheme(next)
-      }
-    }
-    window.addEventListener("juriscope:theme-change", onThemeChange)
-    return () => window.removeEventListener("juriscope:theme-change", onThemeChange)
-  }, [])
-
-  return theme
-}
-
 export function JuriscopePageFrame({
   children,
   currentPage,
@@ -1814,7 +1764,6 @@ export function JuriscopePageFrame({
   currentPage?: string
   isLoggedIn?: boolean
 }) {
-  const theme = useThemeScheme("auto")
   const { data: session, isPending } = useSession()
   const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
   const loginHref = currentPage ? `/masuk?callbackURL=${encodeURIComponent(currentPage)}` : "/masuk"
@@ -1828,7 +1777,7 @@ export function JuriscopePageFrame({
   const useNativeNavigation = () => {}
 
   return (
-    <div className="cnl-root" data-scheme={theme} style={{ "--cnl-day": MONOCHROME.bg, "--cnl-night-bg": MONOCHROME.night } as React.CSSProperties}>
+    <div className="cnl-root" style={{ "--cnl-day": MONOCHROME.bg } as React.CSSProperties}>
       <style>{CNL_CSS}</style>
       <Nav
         brand="Juriscope"
@@ -1859,7 +1808,6 @@ export default function JuriscopeLanding({
   cta = DEFAULT_CTA,
   footer = DEFAULT_FOOTER,
   images,
-  scheme = "auto",
   height = "100svh",
   className,
   style,
@@ -1867,7 +1815,6 @@ export default function JuriscopeLanding({
   const pal = MONOCHROME
   const img = { ...DEFAULT_IMAGES, ...(images || {}) }
   const reduced = useReduced()
-  const theme = useThemeScheme(scheme)
   const rootRef = React.useRef(null as HTMLDivElement | null)
 
   const go = React.useCallback(
@@ -1988,14 +1935,13 @@ export default function JuriscopeLanding({
 
   const vars = {
     "--cnl-day": pal.bg,
-    "--cnl-night-bg": pal.night,
     "--cnl-accent": pal.accent,
     "--cnl-agent": pal.agent,
     ...(style || {}),
   } as React.CSSProperties
 
   return (
-    <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} data-scheme={theme} style={vars}>
+    <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} style={vars}>
       <style>{CNL_CSS}</style>
       <Nav brand={brand} logo={logo} nav={nav} login={login} onNav={go} />
       <main>

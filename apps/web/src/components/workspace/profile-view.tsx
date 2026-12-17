@@ -8,9 +8,7 @@ import {
   History,
   LogOut,
   MessageSquare,
-  Moon,
   Settings,
-  Sun,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { signOut } from "@/lib/auth-client";
@@ -27,7 +25,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<ProfileTab>(data.initialTab);
   const [signingOut, setSigningOut] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const { user, collection, activity } = data;
   const showEmail = Boolean(user.email && user.email.toLowerCase() !== user.name.toLowerCase());
@@ -35,30 +32,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
   useEffect(() => {
     setActiveTab(data.initialTab);
   }, [data.initialTab]);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("juriscope:theme");
-      if (saved === "dark" || saved === "light") {
-        setTheme(saved);
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
-  }, []);
-
-  function applyTheme(next: "light" | "dark") {
-    setTheme(next);
-    document.documentElement.classList.toggle("dark", next === "dark");
-    try {
-      window.localStorage.setItem("juriscope:theme", next);
-    } catch {
-      // Ignore storage errors
-    }
-    window.dispatchEvent(new CustomEvent("juriscope:theme-change", { detail: next }));
-  }
 
   function handleTabChange(nextTab: ProfileTab) {
     setActiveTab(nextTab);
@@ -269,43 +242,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
                   <dd className="mt-0.5 font-semibold text-[var(--ws-ink)]">{user.accountLabel}</dd>
                 </div>
               </dl>
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5 sm:flex-row sm:items-center">
-              <div>
-                <h2 className="text-[15px] font-bold text-[var(--ws-ink)]">Tampilan</h2>
-                <p className="mt-0.5 text-[13.5px] text-[var(--ws-ink-muted)]">
-                  Pilih tema terang atau gelap untuk kenyamanan membaca regulasi.
-                </p>
-              </div>
-              <div role="group" aria-label="Pilihan tema" className="inline-flex shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-1">
-                <button
-                  type="button"
-                  onClick={() => applyTheme("light")}
-                  aria-pressed={theme === "light"}
-                  className={`ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-[9px] px-3.5 text-[12.5px] font-semibold ${
-                    theme === "light"
-                      ? "bg-[var(--ws-ink)] text-[var(--ws-surface)]"
-                      : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
-                  }`}
-                >
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Terang</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyTheme("dark")}
-                  aria-pressed={theme === "dark"}
-                  className={`ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-[9px] px-3.5 text-[12.5px] font-semibold ${
-                    theme === "dark"
-                      ? "bg-[var(--ws-ink)] text-[var(--ws-surface)]"
-                      : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
-                  }`}
-                >
-                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Gelap</span>
-                </button>
-              </div>
             </div>
           </section>
         )}

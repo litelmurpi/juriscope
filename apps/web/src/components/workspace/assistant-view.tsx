@@ -792,22 +792,6 @@ export function AssistantWorkspace({
     activeSession || !resolvedUser ? "chat" : initialTool,
   );
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("juriscope:theme");
-      if (saved === "dark" || saved === "light") {
-        document.documentElement.classList.toggle("dark", saved === "dark");
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    const isDark =
-      document.documentElement.classList.contains("dark") ||
-      window.matchMedia("(prefers-color-scheme: dark)").matches;
-    document.documentElement.classList.toggle("dark", isDark);
-  }, []);
-
-  useEffect(() => {
     if (activeSession || !resolvedUser) return;
     setActiveTool(initialTool);
   }, [activeSession, initialTool, resolvedUser]);
