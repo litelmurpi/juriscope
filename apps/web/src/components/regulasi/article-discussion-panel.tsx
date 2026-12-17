@@ -495,7 +495,7 @@ export function ArticleDiscussionPanel({
           <button
             type="button"
             onClick={handleOpenComposer}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
           >
             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Tulis masukan</span>
@@ -518,7 +518,7 @@ export function ArticleDiscussionPanel({
           </div>
           <Link
             href="/profil?tab=aktivitas"
-            className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
+            className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <History className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Buka Aktivitas di Profil</span>
@@ -548,7 +548,7 @@ export function ArticleDiscussionPanel({
                 setPolishPreview(null);
               }}
               aria-label="Tutup form masukan"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)]"
+              className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -563,7 +563,7 @@ export function ArticleDiscussionPanel({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setStance(opt.key)}
-                  className={`ws-interactive min-h-[34px] rounded-full border px-3 text-[12px] font-semibold ${
+                  className={`ws-interactive min-h-[34px] rounded-[10px] border px-3 text-[12px] font-semibold ${
                     selected
                       ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                       : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
@@ -640,7 +640,7 @@ export function ArticleDiscussionPanel({
                     setBody(polishText);
                     setPolishPreview(null);
                   }}
-                  className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)]"
+                  className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)]"
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Pakai versi ini</span>
@@ -648,7 +648,7 @@ export function ArticleDiscussionPanel({
                 <button
                   type="button"
                   onClick={() => setPolishPreview(null)}
-                  className="ws-interactive inline-flex min-h-[36px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)]"
+                  className="ws-interactive inline-flex min-h-[36px] items-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)]"
                 >
                   Kembali ke draf
                 </button>
@@ -667,7 +667,7 @@ export function ArticleDiscussionPanel({
               type="button"
               onClick={() => void handlePolishWithAi()}
               disabled={polishing || savingDraft}
-              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)] disabled:opacity-50"
+              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)] disabled:opacity-50"
             >
               {polishing ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -680,7 +680,7 @@ export function ArticleDiscussionPanel({
             <button
               type="submit"
               disabled={savingDraft || polishing}
-              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
+              className="ws-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
             >
               {savingDraft ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -753,7 +753,7 @@ export function ArticleDiscussionPanel({
                         type="button"
                         disabled={publishingId === draft.id}
                         onClick={() => void handleConfirmPublish(draft.id)}
-                        className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
+                        className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{publishingId === draft.id ? "Menerbitkan..." : "Terbitkan"}</span>
@@ -762,7 +762,7 @@ export function ArticleDiscussionPanel({
                         type="button"
                         disabled={publishingId === draft.id}
                         onClick={() => setConfirmingDraftId(null)}
-                        className="ws-interactive inline-flex min-h-[38px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)]"
+                        className="ws-interactive inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12px] font-semibold text-[var(--ws-ink)]"
                       >
                         Batal
                       </button>
@@ -773,7 +773,7 @@ export function ArticleDiscussionPanel({
                     <button
                       type="button"
                       onClick={() => setConfirmingDraftId(draft.id)}
-                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
                     >
                       <Send className="h-3 w-3" aria-hidden="true" />
                       <span>Tinjau & terbitkan</span>
@@ -789,7 +789,7 @@ export function ArticleDiscussionPanel({
                         setPolishPreview(null);
                         setComposerOpen(true);
                       }}
-                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                     >
                       <Edit3 className="h-3 w-3" aria-hidden="true" />
                       <span>Sunting</span>
@@ -798,7 +798,7 @@ export function ArticleDiscussionPanel({
                       type="button"
                       disabled={deletingId === draft.id}
                       onClick={() => void handleDeleteDraft(draft.id)}
-                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--diff-del-ink)] hover:border-[var(--diff-del-ink)] disabled:opacity-50"
+                      className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--diff-del-ink)] hover:border-[var(--diff-del-ink)] disabled:opacity-50"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />
                       <span>{deletingId === draft.id ? "Menghapus..." : "Hapus"}</span>
@@ -826,7 +826,7 @@ export function ArticleDiscussionPanel({
               type="button"
               aria-pressed={active}
               onClick={() => setStanceFilter(opt.key)}
-              className={`ws-interactive min-h-[34px] rounded-full border px-3 text-[12px] font-semibold ${
+              className={`ws-interactive min-h-[34px] rounded-[10px] border px-3 text-[12px] font-semibold ${
                 active
                   ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                   : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)] hover:border-[var(--ws-ink-muted)]"
@@ -862,7 +862,7 @@ export function ArticleDiscussionPanel({
           <button
             type="button"
             onClick={() => void loadThread()}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
+            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -931,7 +931,7 @@ export function ArticleDiscussionPanel({
                         aria-pressed={voted}
                         disabled={votingId === comment.id}
                         onClick={() => void performVote(comment.id)}
-                        className={`ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold ${
+                        className={`ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border px-3 text-[12px] font-semibold ${
                           voted
                             ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                             : "border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"

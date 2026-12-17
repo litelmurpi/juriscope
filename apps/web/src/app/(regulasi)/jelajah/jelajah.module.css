@@ -15,68 +15,11 @@
   --accent-hover: #3a3a3a;
   --radius-window: var(--cnl-r);
   --radius-bubble: 12px;
-  --radius-pill: 999px;
+  --radius-pill: 10px;
   --ease: var(--cnl-ease);
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 
   color: var(--ink-primary);
-}
-
-:global(.dark) .shell {
-  --bg-card: #171717;
-  --bg-soft: #1f1f1f;
-  --bg-subtle: #242424;
-  --ink-primary: #eeeeee;
-  --ink-strong: #f5f5f5;
-  --ink-mute: #a6a6a6;
-  --ink-faint: #7f7f7f;
-  --line-hairline: rgba(255, 255, 255, 0.12);
-  --line-border: rgba(255, 255, 255, 0.18);
-  --line-strong: rgba(255, 255, 255, 0.24);
-  --accent-hover: #d4d4d4;
-  --diff-add-bg: rgba(30, 88, 54, 0.28);
-  --diff-warn-bg: rgba(154, 91, 19, 0.28);
-}
-
-:global(.dark) .shell .topicChipActive {
-  background: #eeeeee;
-  border-color: #eeeeee;
-  color: #111111;
-}
-
-:global(.dark) .shell .searchSubmit {
-  background: #eeeeee;
-  color: #111111;
-}
-
-:global(.dark) .shell .searchSubmit:hover {
-  background: #d4d4d4;
-}
-
-:global(.dark) .shell .searchDropdown {
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
-:global(.dark) .shell .liveBadge {
-  background: rgba(15, 124, 110, 0.16);
-  border-color: rgba(15, 124, 110, 0.32);
-  color: #8ee6d8;
-}
-
-:global(.dark) .shell .toastCard {
-  background: #eeeeee;
-  color: #111111;
-  border-color: rgba(0, 0, 0, 0.12);
-  box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.65);
-}
-
-:global(.dark) .shell .toastClose:hover {
-  background: rgba(0, 0, 0, 0.08);
-}
-
-:global(.dark) .shell .searchOption:hover,
-:global(.dark) .shell .searchOption[aria-selected="true"] {
-  background: #242424;
 }
 
 /* ── Hero Section ───────────────────────────────────────────────────── */
@@ -129,7 +72,7 @@
   padding: 4px 4px 4px 16px;
   background: var(--bg-card);
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 12px;
   transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 
@@ -169,7 +112,7 @@
   height: 44px;
   padding-inline: 20px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--ink-strong);
   color: var(--ws-surface);
   font-size: 14px;

@@ -112,7 +112,7 @@ function DownloadButton({ url, filename, label, className }: {
     <div className={className}>
       <button
         type="button"
-        className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-neutral-300 bg-white px-4 py-2 text-left text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-100 disabled:cursor-wait"
+        className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-[10px] border border-neutral-300 bg-white px-4 py-2 text-left text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-100 disabled:cursor-wait"
         onClick={download}
         disabled={pending}
         aria-busy={pending}

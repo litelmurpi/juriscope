@@ -17,6 +17,16 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-17 13:24 WIB] — `DESIGN.md` (v2.6 → v2.7)
+- **Pelaku:** Claude Opus 5.5 (Orca worker)
+- **Perubahan:** Menghapus baris token `--ws-diff-del-dark-bg/-ink` dan `--ws-diff-add-dark-bg/-ink` dari tabel token §7.1 [DESIGN.md](DESIGN.md). Kode mode gelap dihapus dari `apps/web` (hook `useThemeScheme`, deteksi `prefers-color-scheme`, toggle tema di Profil, kunci `localStorage` `juriscope:theme`, selektor `.dark`/`data-scheme`, utilitas `dark:`). Di landing (`juriscope-landing.tsx`), kartu perbandingan pasal dipindah dari hero ke section `#demo` (menggantikan kartu gelap kecil) dan hero kembali menampilkan percakapan bergaya Tanya Juris (avatar `JuriscopeAvatar`, tanpa gaya pesan suara) agar konten Pasal 4 tidak berulang.
+- **Alasan:** Permintaan Ilyas, aplikasi light-only; token tersebut hanya dipakai oleh varian gelap sehingga tidak lagi ada di `globals.css`.
+
+### [2026-12-15 09:47 WIB] — `docs/mvp-workflow-scope.md` (v1.1 → v1.2)
+- **Pelaku:** AI Agent (Antigravity)
+- **Perubahan:** Menambahkan Bagian 5 (*Catatan Pengembangan Selanjutnya*) di [docs/mvp-workflow-scope.md](docs/mvp-workflow-scope.md) mengenai rencana fitur riwayat sementara (*temporary history*) untuk Bandingkan Versi yang otomatis terhapus dalam beberapa hari jika tidak disimpan permanen.
+- **Alasan:** Mencatat backlog pengembangan pasca-MVP sesuai permintaan tim agar riwayat perbandingan sementara terdokumentasi di dalam repositori.
+
 ### [2026-12-14 16:05 WIB] — `PRD.md` (v1.15)
 - **Pelaku:** AI Agent (Claude Code — Claude Opus 5.5)
 - **Perubahan:** Menghapus baris `/api/workspace/summary` dari tabel API §7 [PRD.md](PRD.md).

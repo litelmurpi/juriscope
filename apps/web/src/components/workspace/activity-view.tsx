@@ -70,7 +70,7 @@ export function ActivityView({
               type="button"
               aria-pressed={active}
               onClick={() => setActiveFilter(filter.key)}
-              className={`ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold sm:min-h-[36px] ${
+              className={`ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] border px-3.5 text-[12px] font-semibold sm:min-h-[36px] ${
                 active
                   ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                   : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)] hover:border-[var(--ws-ink-muted)]"
@@ -108,7 +108,7 @@ export function ActivityView({
 
           <Link
             href="/jelajah"
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Jelajahi regulasi</span>
@@ -122,7 +122,7 @@ export function ActivityView({
           <button
             type="button"
             onClick={() => setActiveFilter("all")}
-            className="ws-interactive mt-3 inline-flex min-h-[40px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+            className="ws-interactive mt-3 inline-flex min-h-[40px] items-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
           >
             Tampilkan semua aktivitas
           </button>

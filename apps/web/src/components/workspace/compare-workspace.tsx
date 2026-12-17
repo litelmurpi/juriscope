@@ -2,17 +2,13 @@
 
 import {
   AlertCircle,
-  BookOpen,
-  Check,
-  Clipboard,
-  Edit3,
+  ArrowLeftRight,
   FileDiff,
   FilePlus2,
-  FileText,
   Loader2,
   RotateCw,
-  Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -37,7 +33,7 @@ import {
 import { ComparisonDiffView } from "./comparison-diff-view";
 import type { WorkspaceUser } from "./types";
 
-type Step = "input" | "extracting" | "review" | "result";
+type Step = "input" | "extracting" | "result";
 
 type SideState = {
   mode: CompareInputMode;
@@ -71,11 +67,23 @@ function isPdfFile(file: File): boolean {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 }
 
-function deriveDefaultTitle(oldSide: SideState, newSide: SideState): string {
-  if (oldSide.fileName && newSide.fileName) {
-    return `${oldSide.fileName} vs ${newSide.fileName}`.slice(0, 200);
+const COMPARISON_SEQ_KEY = "juriscope:comparison-seq";
+
+function nextGenericComparisonTitle(): string {
+  if (typeof window === "undefined") return "Perbandingan #1";
+  try {
+    const raw = window.localStorage.getItem(COMPARISON_SEQ_KEY);
+    const current = raw ? Number.parseInt(raw, 10) : 0;
+    const next = Number.isFinite(current) && current > 0 ? current + 1 : 1;
+    window.localStorage.setItem(COMPARISON_SEQ_KEY, String(next));
+    return `Perbandingan #${next}`;
+  } catch {
+    return "Perbandingan #1";
   }
-  return "Perbandingan versi regulasi";
+}
+
+function isDefaultGenericTitle(value: string): boolean {
+  return !value.trim() || value === "Perbandingan versi regulasi" || /^Perbandingan #\d+$/.test(value.trim());
 }
 
 function newRetryId(): string {
@@ -89,31 +97,38 @@ export function CompareWorkspace({
   user,
   autoSaveOnMount = false,
   initialMode = "pdf",
+  sidebarCollapsed = false,
 }: {
   user: WorkspaceUser | null;
   autoSaveOnMount?: boolean;
   initialMode?: CompareInputMode;
+  sidebarCollapsed?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("input");
   const [oldSide, setOldSide] = useState<SideState>(() => createInitialSide("Versi lama", initialMode));
   const [newSide, setNewSide] = useState<SideState>(() => createInitialSide("Versi baru", initialMode));
-  const [title, setTitle] = useState("Perbandingan versi regulasi");
+  const [title, setTitle] = useState("Perbandingan #1");
   const [source, setSource] = useState<ComparisonSource>("pdf");
   const [analysis, setAnalysis] = useState<SandboxAnalyzeResponse | null>(null);
-  const [analyzingReview, setAnalyzingReview] = useState(false);
   const [globalError, setGlobalError] = useState<{ title: string; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dragOverSide, setDragOverSide] = useState<"old" | "new" | null>(null);
+  const [extractingSide, setExtractingSide] = useState<{ old: boolean; new: boolean }>({
+    old: false,
+    new: false,
+  });
 
   const retryIdRef = useRef<string>(newRetryId());
   const abortRef = useRef<AbortController | null>(null);
+  const sideAbortRef = useRef<{ old: AbortController | null; new: AbortController | null }>({
+    old: null,
+    new: null,
+  });
   const didRestoreRef = useRef(false);
   const oldTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const newTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const oldReviewRef = useRef<HTMLTextAreaElement | null>(null);
-  const newReviewRef = useRef<HTMLTextAreaElement | null>(null);
 
   const performSave = useCallback(
     async (payload: {
@@ -232,7 +247,7 @@ export function CompareWorkspace({
       setAnalysis(draft.analysis);
       setStep("result");
     } else {
-      setStep("review");
+      setStep("input");
     }
 
     if (user && (draft.autoSave || autoSaveOnMount)) {
@@ -258,9 +273,20 @@ export function CompareWorkspace({
     else setNewSide(updater);
   }
 
+  useEffect(() => {
+    const controllers = sideAbortRef.current;
+    return () => {
+      controllers.old?.abort();
+      controllers.new?.abort();
+    };
+  }, []);
+
   function handleFilePicked(key: "old" | "new", file: File | null) {
     if (!file) return;
     setGlobalError(null);
+    sideAbortRef.current[key]?.abort();
+    sideAbortRef.current[key] = null;
+    setExtractingSide((prev) => ({ ...prev, [key]: false }));
 
     if (!isPdfFile(file)) {
       updateSide(key, (prev) => ({
@@ -286,6 +312,7 @@ export function CompareWorkspace({
       return;
     }
 
+    const fp = fileFingerprint(file);
     updateSide(key, (prev) => ({
       ...prev,
       mode: "pdf",
@@ -296,20 +323,73 @@ export function CompareWorkspace({
       extractedFromFile: null,
       error: null,
     }));
+
+    const controller = new AbortController();
+    sideAbortRef.current[key] = controller;
+    setExtractingSide((prev) => ({ ...prev, [key]: true }));
+
+    void extractSinglePdf(key, file, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if ("error" in result) {
+          updateSide(key, (prev) => ({
+            ...prev,
+            file: null,
+            fileName: null,
+            fileSize: null,
+            extractedFromFile: null,
+            error: result.error,
+          }));
+          return;
+        }
+        updateSide(key, (prev) => ({
+          ...prev,
+          text: result.text,
+          extractedFromFile: fp,
+          error:
+            result.text.length > MAX_TEXT_LENGTH
+              ? describeSandboxError("text_too_long", key)
+              : null,
+        }));
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        updateSide(key, (prev) => ({
+          ...prev,
+          file: null,
+          fileName: null,
+          fileSize: null,
+          extractedFromFile: null,
+          error: {
+            code: "network_error",
+            title: "Koneksi terganggu saat membaca PDF",
+            message: "Silakan unggah ulang berkas atau tempel teks secara langsung.",
+            suggestPaste: true,
+          },
+        }));
+      })
+      .finally(() => {
+        if (sideAbortRef.current[key] === controller) {
+          sideAbortRef.current[key] = null;
+          setExtractingSide((prev) => ({ ...prev, [key]: false }));
+        }
+      });
   }
 
-  function handleSwitchMode(key: "old" | "new", nextMode: CompareInputMode) {
+  function handleSwapSides() {
+    if (extractingSide.old || extractingSide.new) return;
     setGlobalError(null);
-    updateSide(key, (prev) => ({
-      ...prev,
-      mode: nextMode,
-      error: null,
-    }));
-    if (nextMode === "paste") {
-      requestAnimationFrame(() => {
-        (key === "old" ? oldTextareaRef : newTextareaRef).current?.focus();
+    setOldSide((prevOld) => {
+      const nextOld: SideState = {
+        ...newSide,
+        label: newSide.fileName ? newSide.fileName : newSide.label === "Versi baru" ? "Versi lama" : newSide.label,
+      };
+      setNewSide({
+        ...prevOld,
+        label: prevOld.fileName ? prevOld.fileName : prevOld.label === "Versi lama" ? "Versi baru" : prevOld.label,
       });
-    }
+      return nextOld;
+    });
   }
 
   function handleLoadQuickExample() {
@@ -382,7 +462,7 @@ export function CompareWorkspace({
     return { error: describeSandboxError(err?.code ?? "internal_error", sideKey) };
   }
 
-  async function handleProceedToReview() {
+  async function handleCompare() {
     setGlobalError(null);
     const oldErr = validateInputSide(oldSide, "old");
     const newErr = validateInputSide(newSide, "new");
@@ -405,13 +485,8 @@ export function CompareWorkspace({
       oldSide.mode === "pdf" || newSide.mode === "pdf" ? "pdf" : "paste";
     setSource(nextSource);
 
-    if (title === "Perbandingan versi regulasi") {
-      setTitle(deriveDefaultTitle(oldSide, newSide));
-    }
-
-    if (!oldNeedsExtract && !newNeedsExtract) {
-      setStep("review");
-      return;
+    if (isDefaultGenericTitle(title)) {
+      setTitle(nextGenericComparisonTitle());
     }
 
     const controller = new AbortController();
@@ -443,8 +518,10 @@ export function CompareWorkspace({
           const newFp = fileFingerprint(newSide.file);
           setOldSide((prev) => ({ ...prev, text: payload.oldText, extractedFromFile: oldFp, error: null }));
           setNewSide((prev) => ({ ...prev, text: payload.newText, extractedFromFile: newFp, error: null }));
+          retryIdRef.current = newRetryId();
+          setSaveError(null);
           setAnalysis(payload);
-          setStep("review");
+          setStep("result");
           return;
         }
 
@@ -470,6 +547,9 @@ export function CompareWorkspace({
         return;
       }
 
+      let resolvedOldText = oldSide.text;
+      let resolvedNewText = newSide.text;
+
       if (oldNeedsExtract && oldSide.file) {
         const result = await extractSinglePdf("old", oldSide.file, controller.signal);
         if ("error" in result) {
@@ -478,6 +558,7 @@ export function CompareWorkspace({
           return;
         }
         const oldFp = fileFingerprint(oldSide.file);
+        resolvedOldText = result.text;
         setOldSide((prev) => ({ ...prev, text: result.text, extractedFromFile: oldFp, error: null }));
       }
 
@@ -489,10 +570,53 @@ export function CompareWorkspace({
           return;
         }
         const newFp = fileFingerprint(newSide.file);
+        resolvedNewText = result.text;
         setNewSide((prev) => ({ ...prev, text: result.text, extractedFromFile: newFp, error: null }));
       }
 
-      setStep("review");
+      const oldTextErr =
+        !resolvedOldText.trim()
+          ? describeSandboxError("empty_input", "old")
+          : resolvedOldText.length > MAX_TEXT_LENGTH
+            ? describeSandboxError("text_too_long", "old")
+            : null;
+      const newTextErr =
+        !resolvedNewText.trim()
+          ? describeSandboxError("empty_input", "new")
+          : resolvedNewText.length > MAX_TEXT_LENGTH
+            ? describeSandboxError("text_too_long", "new")
+            : null;
+
+      if (oldTextErr || newTextErr) {
+        if (oldTextErr) setOldSide((prev) => ({ ...prev, error: oldTextErr }));
+        if (newTextErr) setNewSide((prev) => ({ ...prev, error: newTextErr }));
+        setStep("input");
+        return;
+      }
+
+      const response = await fetch("/api/sandbox/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldText: resolvedOldText, newText: resolvedNewText }),
+        signal: controller.signal,
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | SandboxAnalyzeResponse
+        | WorkspaceError
+        | null;
+
+      if (!response.ok || !payload || !("units" in payload)) {
+        const err = payload && "code" in payload ? payload : null;
+        const info = describeSandboxError(err?.code ?? "internal_error", err?.side);
+        setGlobalError({ title: info.title, message: info.message });
+        setStep("input");
+        return;
+      }
+
+      retryIdRef.current = newRetryId();
+      setSaveError(null);
+      setAnalysis(payload);
+      setStep("result");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         setStep("input");
@@ -505,60 +629,6 @@ export function CompareWorkspace({
       setStep("input");
     } finally {
       abortRef.current = null;
-    }
-  }
-
-  async function handleAnalyzeReviewed() {
-    setGlobalError(null);
-    const oldErr =
-      !oldSide.text.trim()
-        ? describeSandboxError("empty_input", "old")
-        : oldSide.text.length > MAX_TEXT_LENGTH
-          ? describeSandboxError("text_too_long", "old")
-          : null;
-    const newErr =
-      !newSide.text.trim()
-        ? describeSandboxError("empty_input", "new")
-        : newSide.text.length > MAX_TEXT_LENGTH
-          ? describeSandboxError("text_too_long", "new")
-          : null;
-
-    if (oldErr || newErr) {
-      if (oldErr) setOldSide((prev) => ({ ...prev, error: oldErr }));
-      if (newErr) setNewSide((prev) => ({ ...prev, error: newErr }));
-      return;
-    }
-
-    setAnalyzingReview(true);
-    try {
-      const response = await fetch("/api/sandbox/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ oldText: oldSide.text, newText: newSide.text }),
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | SandboxAnalyzeResponse
-        | WorkspaceError
-        | null;
-
-      if (!response.ok || !payload || !("units" in payload)) {
-        const err = payload && "code" in payload ? payload : null;
-        const info = describeSandboxError(err?.code ?? "internal_error", err?.side);
-        setGlobalError({ title: info.title, message: info.message });
-        return;
-      }
-
-      retryIdRef.current = newRetryId();
-      setSaveError(null);
-      setAnalysis(payload);
-      setStep("result");
-    } catch {
-      setGlobalError({
-        title: "Gagal menganalisis teks",
-        message: "Koneksi terganggu. Teks yang sudah Anda sunting tetap tersimpan.",
-      });
-    } finally {
-      setAnalyzingReview(false);
     }
   }
 
@@ -599,168 +669,43 @@ export function CompareWorkspace({
   // Step: Extracting (Frame 26)
   if (step === "extracting") {
     return (
-      <div className="space-y-6">
-        <h1 className="ws-serif text-[34px] leading-[1.15] tracking-[-0.025em] text-[var(--ws-ink)] lg:text-[45px]">
-          Menyiapkan perbandingan
-        </h1>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-12 pt-16 sm:px-8 lg:px-10 lg:py-10">
+        <div className="mx-auto my-auto w-full max-w-[560px] space-y-6">
+          <div className="flex flex-col items-center">
+            <span
+              aria-hidden="true"
+              className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-bg)] text-[var(--ws-ink)] shadow-[0_2px_10px_rgba(17,18,17,0.05)]"
+            >
+              <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" />
+            </span>
+            <h1 className="ws-serif mt-3.5 text-center text-[28px] leading-[1.2] tracking-[-0.02em] text-[var(--ws-ink)] sm:text-[32px]">
+              Menyiapkan perbandingan
+            </h1>
+            <p className="mt-1 text-center text-[13px] font-medium text-[var(--ws-ink-muted)]">
+              Dokumen versi lama dan versi baru sedang dibaca dan dianalisis perubahannya.
+            </p>
+          </div>
 
-        <section
-          role="status"
-          aria-live="polite"
-          className="max-w-[700px] space-y-4 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5"
-        >
-          <div className="flex items-start gap-3">
-            <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin motion-reduce:animate-none text-[var(--ws-ink)]" aria-hidden="true" />
+          <section
+            role="status"
+            aria-live="polite"
+            className="flex flex-col items-center gap-4 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5 text-center shadow-[0_2px_12px_rgba(17,18,17,0.05)]"
+          >
             <div className="space-y-1">
-              <h2 className="text-[16px] font-bold text-[var(--ws-ink)]">Membaca dua dokumen</h2>
-              <p className="text-[14px] leading-[1.5] text-[var(--ws-ink-muted)]">
-                Teks versi lama dan versi baru sedang disiapkan untuk ditinjau.
+              <h2 className="text-[15px] font-semibold text-[var(--ws-ink)]">Membandingkan dua dokumen</h2>
+              <p className="text-[13px] leading-[1.5] text-[var(--ws-ink-muted)]">
+                Proses ini biasanya berlangsung beberapa detik.
               </p>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => abortRef.current?.abort()}
-            className="ws-interactive inline-flex min-h-[44px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-          >
-            Batalkan
-          </button>
-        </section>
-      </div>
-    );
-  }
-
-  // Step: Review extracted text (Frame 03)
-  if (step === "review") {
-    return (
-      <div className="space-y-6">
-        <h1 className="ws-serif text-[34px] leading-[1.15] tracking-[-0.025em] text-[var(--ws-ink)] lg:text-[45px]">
-          Tinjau teks
-        </h1>
-
-        {globalError ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)] px-4 py-3 text-[13px] text-[var(--diff-del-ink)]"
-          >
-            <div>
-              <p className="font-semibold">{globalError.title}</p>
-              <p>{globalError.message}</p>
-            </div>
             <button
               type="button"
-              onClick={() => void handleAnalyzeReviewed()}
-              disabled={analyzingReview}
-              className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
+              onClick={() => abortRef.current?.abort()}
+              className="ws-interactive inline-flex min-h-[40px] items-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
-              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Coba lagi</span>
+              Batalkan
             </button>
-          </div>
-        ) : null}
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {(
-            [
-              { key: "old" as const, heading: "Versi lama", state: oldSide, ref: oldReviewRef },
-              { key: "new" as const, heading: "Versi baru", state: newSide, ref: newReviewRef },
-            ]
-          ).map(({ key, heading, state, ref }) => (
-            <section
-              key={key}
-              aria-label={`Tinjau ${heading}`}
-              className="flex flex-col rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[17px] font-semibold text-[var(--ws-ink)]">
-                  <FileText className="h-4 w-4 shrink-0 text-[var(--ws-ink-muted)]" aria-hidden="true" />
-                  <h2>{heading}</h2>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--diff-add-bg)] px-2.5 py-1 text-[12px] font-semibold text-[var(--diff-add-ink)]">
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                  <span>Siap</span>
-                </span>
-              </div>
-
-              <div className="my-3 h-px bg-[var(--ws-border)]" />
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--ws-ink-muted)]">
-                <span className="truncate" title={state.fileName ?? state.label}>
-                  {state.fileName ?? "Teks tempelan"}
-                </span>
-                <span className="ws-tabular">
-                  {state.text.length.toLocaleString("id-ID")} / 50.000 karakter
-                </span>
-              </div>
-
-              <label htmlFor={`review-text-${key}`} className="sr-only">
-                Sunting teks {heading}
-              </label>
-              <textarea
-                ref={ref}
-                id={`review-text-${key}`}
-                value={state.text}
-                onChange={(event) => {
-                  const val = event.target.value;
-                  updateSide(key, (prev) => ({
-                    ...prev,
-                    text: val,
-                    error:
-                      val.length > MAX_TEXT_LENGTH
-                        ? describeSandboxError("text_too_long", key)
-                        : null,
-                  }));
-                }}
-                rows={7}
-                className="mt-3 w-full resize-y rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3 text-[16px] leading-[1.6] text-[var(--ws-ink)] lg:text-[14px]"
-              />
-
-              {state.error ? (
-                <p role="alert" className="mt-2 text-[13px] font-medium text-[var(--diff-del-ink)]">
-                  {state.error.message}
-                </p>
-              ) : null}
-
-              <div className="mt-3">
-                <button
-                  type="button"
-                  onClick={() => ref.current?.focus()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 text-[13px] font-semibold text-[var(--ws-ink)] hover:underline hover:underline-offset-4"
-                >
-                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Edit teks</span>
-                </button>
-              </div>
-            </section>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setGlobalError(null);
-              setStep("input");
-            }}
-            className="ws-interactive inline-flex min-h-[44px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-5 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-          >
-            Kembali ke input
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleAnalyzeReviewed()}
-            disabled={analyzingReview}
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:opacity-60"
-          >
-            {analyzingReview ? (
-              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : (
-              <FileDiff className="h-4 w-4" aria-hidden="true" />
-            )}
-            <span>{analyzingReview ? "Menganalisis..." : "Lihat Perubahan"}</span>
-          </button>
+          </section>
         </div>
       </div>
     );
@@ -769,51 +714,90 @@ export function CompareWorkspace({
   // Step: Diff Result (Frame 05, 23, 24)
   if (step === "result" && analysis) {
     return (
-      <ComparisonDiffView
-        title={title}
-        subtitle={`${oldSide.label} / ${newSide.label}`}
-        oldLabel={oldSide.label}
-        newLabel={newSide.label}
-        analysis={analysis}
-        mode="preview"
-        editableTitle={title}
-        onTitleChange={setTitle}
-        saving={saving}
-        saveError={saveError}
-        onSave={handleSaveResult}
-        onEditInput={() => {
-          setSaveError(null);
-          setGlobalError(null);
-          setStep("review");
-        }}
-      />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-12 pt-0 sm:px-8 lg:overflow-hidden lg:px-10 lg:pb-0">
+        <div className="mx-auto flex min-h-0 w-full max-w-[1040px] flex-1 flex-col">
+          <ComparisonDiffView
+            title={title}
+            subtitle={`${oldSide.label} / ${newSide.label}`}
+            oldLabel={oldSide.label}
+            newLabel={newSide.label}
+            analysis={analysis}
+            mode="preview"
+            editableTitle={title}
+            onTitleChange={setTitle}
+            saving={saving}
+            saveError={saveError}
+            onSave={handleSaveResult}
+            onEditInput={() => {
+              setSaveError(null);
+              setGlobalError(null);
+              setStep("input");
+            }}
+          />
+        </div>
+      </div>
     );
   }
 
-  // Step: Input (Frame 02, 04, 19, 25)
+  // Step: Full-screen split notepad input
   const hasPreservedOtherSide =
     (oldSide.error && (newSide.file || newSide.text.trim())) ||
     (newSide.error && (oldSide.file || oldSide.text.trim()));
 
   return (
-    <div className="space-y-6">
-      <h1 className="ws-serif text-[34px] leading-[1.15] tracking-[-0.025em] text-[var(--ws-ink)] lg:text-[45px]">
-        Bandingkan versi
-      </h1>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ws-surface)]">
+      {/* Topbar pixel-aligned with sidebar topbar (h-[52px] on desktop) */}
+      <header
+        className={`flex h-[56px] shrink-0 items-center justify-between gap-3 border-b border-[var(--ws-border)] bg-[var(--ws-surface)]/95 pr-4 backdrop-blur-xs sm:pr-6 lg:h-[52px] ${
+          sidebarCollapsed ? "pl-16" : "pl-16 lg:pl-6"
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[15px] font-semibold leading-[1.4] text-[var(--ws-ink)] sm:text-[16px]">
+            Apa yang berubah?
+          </h1>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3.5">
+          <button
+            type="button"
+            onClick={handleLoadQuickExample}
+            className="text-[13px] font-medium text-[var(--ws-ink-muted)] underline-offset-4 transition-colors hover:text-[var(--ws-ink)] hover:underline"
+          >
+            Contoh cepat
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCompare()}
+            disabled={extractingSide.old || extractingSide.new}
+            className="ws-interactive inline-flex h-[34px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {extractingSide.old || extractingSide.new ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <FileDiff className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {extractingSide.old || extractingSide.new ? "Membaca PDF..." : "Bandingkan"}
+            </span>
+          </button>
+        </div>
+      </header>
 
       {globalError ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)] px-4 py-3 text-[13px] text-[var(--diff-del-ink)]"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--diff-del-ink)]/25 bg-[var(--diff-del-bg)] px-4 py-2.5 text-[13px] text-[var(--diff-del-ink)] sm:px-6"
         >
           <div>
-            <p className="font-semibold">{globalError.title}</p>
-            <p>{globalError.message}</p>
+            <span className="font-semibold">{globalError.title}: </span>
+            <span>{globalError.message}</span>
           </div>
           <button
             type="button"
-            onClick={() => void handleProceedToReview()}
-            className="ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12px] font-semibold text-[var(--ws-surface)]"
+            onClick={() => void handleCompare()}
+            className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)]"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
@@ -821,219 +805,187 @@ export function CompareWorkspace({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      {/* Full-screen 50/50 split notepad with floating center swap trigger */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <button
+          type="button"
+          onClick={handleSwapSides}
+          disabled={extractingSide.old || extractingSide.new}
+          aria-label="Tukar Versi lama dan Versi baru"
+          title="Tukar Versi lama dan Versi baru"
+          className="ws-interactive hidden h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_2px_10px_rgba(17,18,17,0.08)] hover:border-[var(--ws-ink)] hover:bg-[var(--ws-bg)] disabled:cursor-not-allowed disabled:opacity-45 lg:absolute lg:left-1/2 lg:top-1/2 lg:z-20 lg:flex lg:-translate-x-1/2 lg:-translate-y-1/2"
+        >
+          <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--ws-border)] overflow-y-auto lg:grid-cols-2 lg:divide-x lg:divide-y-0 lg:overflow-hidden">
+
         {(
           [
             {
               key: "old" as const,
               heading: "Versi lama",
+              dotClass: "bg-[#c94a4a]",
               state: oldSide,
               textareaRef: oldTextareaRef,
             },
             {
               key: "new" as const,
               heading: "Versi baru",
+              dotClass: "bg-[#2d8a5b]",
               state: newSide,
               textareaRef: newTextareaRef,
             },
           ]
-        ).map(({ key, heading, state, textareaRef }) => {
+        ).map(({ key, heading, dotClass, state, textareaRef }) => {
           const inputId = `pdf-upload-${key}`;
           const textId = `paste-text-${key}`;
+          const hasContent = Boolean(state.fileName || state.text.trim());
           return (
             <section
               key={key}
               aria-label={heading}
-              className="flex flex-col rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5 sm:p-6"
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (dragOverSide !== key) setDragOverSide(key);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setDragOverSide(null);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragOverSide(null);
+                const dropped = event.dataTransfer.files[0] ?? null;
+                handleFilePicked(key, dropped);
+              }}
+              className="relative flex min-h-[340px] flex-1 flex-col bg-[var(--ws-surface)] lg:min-h-0"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-[18px] font-semibold text-[var(--ws-ink)]">{heading}</h2>
-                {state.mode === "paste" ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchMode(key, "pdf")}
-                    className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+              <input
+                id={inputId}
+                type="file"
+                accept=".pdf,application/pdf"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  event.target.value = "";
+                  handleFilePicked(key, file);
+                }}
+              />
+
+              {/* Pane notepad sub-header */}
+              <div className="flex min-h-[44px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-[var(--ws-bg)]/70 px-4 py-2 sm:px-5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+                  <h2
+                    className="truncate text-[13px] font-semibold text-[var(--ws-ink)]"
+                    title={state.fileName ?? heading}
                   >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Unggah PDF</span>
-                  </button>
-                ) : null}
+                    {state.fileName ?? heading}
+                  </h2>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {key === "old" ? (
+                    <button
+                      type="button"
+                      onClick={handleSwapSides}
+                      disabled={extractingSide.old || extractingSide.new}
+                      aria-label="Tukar Versi lama dan Versi baru"
+                      className="ws-interactive inline-flex min-h-[28px] items-center gap-1 rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-2 text-[11.5px] font-medium text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)] disabled:opacity-40 lg:hidden"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+                      <span>Tukar</span>
+                    </button>
+                  ) : null}
+                  {hasContent || extractingSide[key] ? (
+                    <button
+                      type="button"
+                      aria-label={`Hapus isi ${state.fileName ?? heading}`}
+                      title="Hapus"
+                      onClick={() => {
+                        sideAbortRef.current[key]?.abort();
+                        sideAbortRef.current[key] = null;
+                        setExtractingSide((prev) => ({ ...prev, [key]: false }));
+                        updateSide(key, () => createInitialSide(heading, "paste"));
+                      }}
+                      className="ws-interactive flex h-7 w-7 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
-              {state.mode === "pdf" ? (
-                <div className="mt-4 flex flex-1 flex-col">
-                  <input
-                    id={inputId}
-                    type="file"
-                    accept=".pdf,application/pdf"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] ?? null;
-                      event.target.value = "";
-                      handleFilePicked(key, file);
-                    }}
+              {/* Inline error strip if any */}
+              {state.error ? (
+                <div
+                  role="alert"
+                  className="mx-4 mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--diff-del-ink)]/25 bg-[var(--diff-del-bg)]/60 px-3.5 py-2 text-[12.5px] text-[var(--diff-del-ink)] sm:mx-5"
+                >
+                  <div className="flex min-w-0 items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div>
+                      <span className="font-semibold">{state.error.title}. </span>
+                      <span>{state.error.message}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => updateSide(key, (prev) => ({ ...prev, error: null }))}
+                    className="ws-interactive rounded-[8px] border border-[var(--diff-del-ink)]/30 bg-[var(--ws-surface)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--ws-ink)]"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              ) : null}
+
+              {/* Pane body: Extracting PDF state OR full-bleed notepad textarea */}
+              {extractingSide[key] ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+                >
+                  <Loader2
+                    className="h-6 w-6 animate-spin text-[var(--ws-ink)] motion-reduce:animate-none"
+                    aria-hidden="true"
                   />
-
-                  {state.error ? (
-                    <div
-                      role="alert"
-                      className="flex flex-1 flex-col justify-between space-y-4 rounded-[14px] border border-[var(--diff-del-ink)]/30 bg-[var(--diff-del-bg)]/40 p-5"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <AlertCircle
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--diff-del-ink)]"
-                          aria-hidden="true"
-                        />
-                        <div className="space-y-1">
-                          <p className="text-[15px] font-semibold text-[var(--ws-ink)]">
-                            {state.error.title}
-                          </p>
-                          <p className="text-[13px] leading-[1.45] text-[var(--ws-ink-muted)]">
-                            {state.error.message}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <label
-                          htmlFor={inputId}
-                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                        >
-                          <Upload className="h-4 w-4" aria-hidden="true" />
-                          <span>Pilih file</span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleSwitchMode(key, "paste")}
-                          className={`ws-interactive inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold ${
-                            state.error.suggestPaste
-                              ? "bg-[var(--ws-ink)] text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
-                              : "border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                          }`}
-                        >
-                          <Clipboard className="h-4 w-4" aria-hidden="true" />
-                          <span>Tempel teks</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : state.fileName ? (
-                    <div className="flex min-h-[250px] flex-1 flex-col items-center justify-center gap-4 rounded-[14px] border-[1.5px] border-dashed border-[var(--ws-border)] bg-[var(--ws-surface)] px-5 py-8">
-                      <div className="flex w-full max-w-[380px] items-center justify-between gap-3 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3.5">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]">
-                            <FileText className="h-5 w-5" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p
-                              className="truncate text-[14.5px] font-semibold text-[var(--ws-ink)]"
-                              title={state.fileName}
-                            >
-                              {state.fileName}
-                            </p>
-                            <p className="ws-tabular text-[12.5px] text-[var(--ws-ink-muted)]">
-                              PDF{state.fileSize ? ` · ${formatBytes(state.fileSize)}` : ""}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Hapus berkas ${heading}`}
-                          onClick={() =>
-                            updateSide(key, (prev) => ({
-                              ...prev,
-                              label: heading,
-                              file: null,
-                              fileName: null,
-                              fileSize: null,
-                              extractedFromFile: null,
-                              error: null,
-                            }))
-                          }
-                          className="ws-interactive flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        <label
-                          htmlFor={inputId}
-                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                        >
-                          <Upload className="h-4 w-4" aria-hidden="true" />
-                          <span>Ganti file</span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleSwitchMode(key, "paste")}
-                          className="ws-interactive inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                        >
-                          <Clipboard className="h-4 w-4" aria-hidden="true" />
-                          <span>Tempel teks</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div
-                      onDragOver={(event) => {
-                        event.preventDefault();
-                        if (dragOverSide !== key) setDragOverSide(key);
-                      }}
-                      onDragLeave={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                          setDragOverSide(null);
-                        }
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        setDragOverSide(null);
-                        const dropped = event.dataTransfer.files[0] ?? null;
-                        handleFilePicked(key, dropped);
-                      }}
-                      className={`flex min-h-[250px] flex-1 flex-col items-center justify-center rounded-[14px] border-[1.5px] border-dashed px-5 py-10 text-center transition-colors ${
-                        dragOverSide === key
-                          ? "border-[var(--ws-ink)] bg-[var(--ws-bg)]"
-                          : "border-[var(--ws-border)] bg-[var(--ws-surface)]"
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink-muted)]"
-                      >
-                        <FilePlus2 className="h-6 w-6" strokeWidth={1.6} />
-                      </span>
-                      <p className="mt-4 text-[16px] font-semibold text-[var(--ws-ink)]">
-                        Seret berkas PDF ke sini
+                  <div className="space-y-0.5">
+                    <p className="text-[14px] font-semibold text-[var(--ws-ink)]">
+                      Membaca isi PDF...
+                    </p>
+                    {state.fileName ? (
+                      <p className="max-w-[320px] truncate text-[12.5px] text-[var(--ws-ink-muted)]">
+                        {state.fileName}
                       </p>
-                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                        <label
-                          htmlFor={inputId}
-                          className="ws-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                        >
-                          <Upload className="h-4 w-4" aria-hidden="true" />
-                          <span>Pilih file</span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleSwitchMode(key, "paste")}
-                          className="ws-interactive inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-                        >
-                          <Clipboard className="h-4 w-4" aria-hidden="true" />
-                          <span>Tempel teks</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sideAbortRef.current[key]?.abort();
+                      sideAbortRef.current[key] = null;
+                      setExtractingSide((prev) => ({ ...prev, [key]: false }));
+                      updateSide(key, (prev) => ({
+                        ...prev,
+                        file: null,
+                        fileName: null,
+                        fileSize: null,
+                        extractedFromFile: null,
+                      }));
+                    }}
+                    className="ws-interactive inline-flex min-h-[34px] items-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                  >
+                    Batalkan
+                  </button>
                 </div>
               ) : (
-                <div className="mt-4 flex flex-1 flex-col gap-2">
-                  <div className="flex items-center justify-between text-[13px] text-[var(--ws-ink-muted)]">
-                    <label htmlFor={textId} className="font-medium text-[var(--ws-ink)]">
-                      Teks {heading.toLowerCase()}
-                    </label>
-                    <span className="ws-tabular">
-                      {state.text.length.toLocaleString("id-ID")} / 50.000 karakter
-                    </span>
-                  </div>
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <label htmlFor={textId} className="sr-only">
+                    Teks {heading.toLowerCase()}
+                  </label>
                   <textarea
                     ref={textareaRef}
                     id={textId}
@@ -1042,7 +994,7 @@ export function CompareWorkspace({
                       const val = event.target.value;
                       updateSide(key, (prev) => ({
                         ...prev,
-                        label: prev.label === heading || prev.fileName ? heading : prev.label,
+                        label: prev.label === heading || prev.fileName ? (prev.fileName || heading) : prev.label,
                         text: val,
                         error:
                           val.length > MAX_TEXT_LENGTH
@@ -1050,47 +1002,50 @@ export function CompareWorkspace({
                             : null,
                       }));
                     }}
-                    placeholder={`Tempel teks pasal ${heading.toLowerCase()} di sini...`}
-                    rows={6}
-                    className="w-full flex-1 resize-y rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-3 text-[16px] leading-[1.6] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] lg:text-[14px]"
+                    placeholder={`Ketik atau tempel teks ${heading.toLowerCase()} di sini, atau seret berkas PDF ke area ini...`}
+                    className="ws-notepad-textarea h-full min-h-[240px] w-full flex-1 resize-none bg-transparent px-4 py-3.5 text-[15px] leading-[1.75] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)]/65 outline-none focus:outline-none focus-visible:outline-none sm:px-5 lg:min-h-0 lg:text-[14.5px]"
                   />
-                  {state.error ? (
-                    <p role="alert" className="text-[13px] font-medium text-[var(--diff-del-ink)]">
-                      {state.error.message}
-                    </p>
-                  ) : null}
                 </div>
               )}
+
+              {/* Bottom-left muted character counter + bottom-right standout upload button */}
+              <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-3 pt-1.5 sm:px-5">
+                <span className="ws-tabular text-[11.5px] text-[var(--ws-ink-muted)]/55">
+                  {state.text.length.toLocaleString("id-ID")} / 50.000 karakter
+                </span>
+                <label
+                  htmlFor={inputId}
+                  title={state.fileName ? `Ganti PDF (${state.fileName})` : `Unggah PDF untuk ${heading}`}
+                  className="ws-interactive inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border border-[var(--ws-ink)]/25 bg-[var(--ws-bg)] px-3 text-[12.5px] font-semibold text-[var(--ws-ink)] shadow-[0_1px_2px_rgba(17,18,17,0.04)] hover:border-[var(--ws-ink)] hover:bg-[var(--ws-surface-muted)]"
+                >
+                  <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{state.fileName ? "Ganti PDF" : "Unggah PDF"}</span>
+                </label>
+              </div>
+
+              {/* Full-pane PDF drag overlay */}
+              {dragOverSide === key ? (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-[12px] border-2 border-dashed border-[var(--ws-ink)] bg-[var(--ws-bg)]/90 text-center backdrop-blur-[2px]"
+                >
+                  <FilePlus2 className="h-7 w-7 text-[var(--ws-ink)]" strokeWidth={1.6} />
+                  <p className="text-[14.5px] font-semibold text-[var(--ws-ink)]">
+                    Lepaskan berkas PDF untuk {heading}
+                  </p>
+                </div>
+              ) : null}
             </section>
           );
         })}
+        </div>
       </div>
 
       {hasPreservedOtherSide ? (
-        <p className="text-[13px] text-[var(--ws-ink-muted)]">
-          Input pada sisi lainnya tetap tersimpan di layar ini.
-        </p>
+        <div className="shrink-0 border-t border-[var(--ws-border)] bg-[var(--ws-bg)]/60 px-4 py-1.5 text-center text-[12px] text-[var(--ws-ink-muted)]">
+          Input pada sisi lainnya tetap tersimpan.
+        </div>
       ) : null}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={handleLoadQuickExample}
-          className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[14px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
-        >
-          <BookOpen className="h-4 w-4" aria-hidden="true" />
-          <span>Muat contoh cepat</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handleProceedToReview()}
-          className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-5 text-[14px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
-        >
-          <FileText className="h-4 w-4" aria-hidden="true" />
-          <span>Tinjau teks</span>
-        </button>
-      </div>
     </div>
   );
 }

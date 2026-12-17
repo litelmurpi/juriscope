@@ -157,8 +157,6 @@ Versi 2.3 menambahkan token monokrom dan spesifikasi shell ruang kerja berdasark
 | `--ws-hero-bg` | `#171717` | Kartu utama *Perbandingan terakhir* |
 | `--ws-hero-line` | `#323232` | Garis pemisah di dalam kartu gelap |
 | `--ws-hero-mute` | `#c2c2c2` | Keterangan sekunder di dalam kartu gelap |
-| `--ws-diff-del-dark-bg` / `--ws-diff-del-dark-ink` | `#4f2930` / `#ffe0e4` | Sorotan kata dihapus pada cuplikan kartu gelap |
-| `--ws-diff-add-dark-bg` / `--ws-diff-add-dark-ink` | `#234537` / `#d5f7e4` | Sorotan kata ditambahkan pada cuplikan kartu gelap |
 
 ### 7.2 Tata Letak & Tipografi
 - **Desktop (`>= 1024px`):** Sidebar kiri tetap (`225px`) berisi logo `JuriscopeMark` + wordmark `Newsreader`, 5 menu utama (`Ringkasan`, `Koleksi saya`, `Bandingkan versi`, `Tanya Juris`, `Aktivitas saya`), pemisah, `Jelajahi regulasi` (`/cari`), dan blok sesi akun di bawah. Header atas `65px`. Khusus halaman `/asisten` & `/asisten/[id]` (karakter asisten **Juris**), tata letak memakai layar penuh `100dvh` dengan rail ikon sempit + panel riwayat dapat dilipat.

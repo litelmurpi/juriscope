@@ -1,11 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { Activity, History, LogOut, MessageSquare, Search, Settings } from "lucide-react"
+import { Activity, ArrowRight, Compass, History, LogIn, LogOut, MessageSquare, Settings, User } from "lucide-react"
 import JuriscopeMark from "./juriscope-mark"
+import { JuriscopeAvatar } from "@/components/ui/juriscope-avatar"
 import { ShutterWordmark } from "@/components/ui/shutter-glyph-footer"
-import { buildReadHref, findLocalResults, findRegulations, normalizeRegulationQuery, type RegulationSearch } from "@/lib/regulation-search"
-import { POPULAR_TOPICS } from "@/lib/regulation-catalog"
+import { findRegulations } from "@/lib/regulation-search"
 import { signOut, useSession } from "@/lib/auth-client"
 import { LoginPromptModal } from "@/components/auth/login-prompt-modal"
 import { gsap } from "gsap"
@@ -18,13 +18,13 @@ export type CnlLink = { label: string; href?: string }
 export type CnlScenario = {
   /** The chip under the window, e.g. "Outage". */
   label: string
-  /** The dark bubble: what just happened to the business. */
+  /** The dark bubble: a citizen's question. */
   alert: string
-  /** The white bubble: the agent's answer. */
+  /** The white bubble: Juris's answer. */
   reply: string
   replyLink?: CnlLink | null
-  /** The voice pill: a caller's line, heard live. */
-  voice: string
+  /** Juris's follow-up message under the reply. */
+  followUp: string
 }
 
 export type CnlLogoStyle = "script" | "badge" | "heavy" | "round" | "mono" | "serif"
@@ -63,8 +63,6 @@ export interface JuriscopeLandingProps {
   cta?: { kicker?: string; title: string; text?: string; action?: string; assurances?: string[] } | null
   footer?: { tagline?: string; columns?: { title: string; links: CnlLink[] }[]; note?: string } | null
   images?: CnlImages
-  /** "auto" follows a `.dark` class on an ancestor. */
-  scheme?: "auto" | "light" | "dark"
   /** Sets the hero window's scale. A definite length; defaults to 100svh. */
   height?: string
   className?: string
@@ -79,7 +77,6 @@ const DEFAULT_IMAGES = {
 
 const MONOCHROME = {
   bg: "#fafafa",
-  night: "#111111",
   accent: "#181818",
   agent: "#555555",
 }
@@ -94,13 +91,13 @@ const DEFAULT_NAV = [
 const regulationQuery = (query: string) => {
   const matches = findRegulations(query)
   if (matches.length === 1 && /\bpasal\s+\d+\b/i.test(query)) return "/pasal/" + matches[0].key
-  return "/?q=" + encodeURIComponent(query) + "#talk"
+  return "/jelajah?q=" + encodeURIComponent(query)
 }
 
 const DEFAULT_SCENARIOS = [
-  { label: "Perizinan UMKM", alert: "Pasal 4 Penataan UMKM", reply: "Kata wajib berubah menjadi dapat dalam aturan penyediaan tempat usaha.", replyLink: { label: "Buka Pasal 4", href: regulationQuery("UMKM Pasal 4") }, voice: "Penyediaan tempat usaha kini menjadi pilihan." },
-  { label: "Hak pengguna digital", alert: "Pasal 6 Revisi UU ITE", reply: "Tenggat jawaban pengaduan dipersingkat dari 14 menjadi 7 hari kerja.", replyLink: { label: "Buka Pasal 6", href: regulationQuery("ITE Pasal 6") }, voice: "Mulai hitung sejak pengaduan diterima." },
-  { label: "Ketenagakerjaan", alert: "Pasal 9 tentang perlindungan pekerja digital", reply: "Waktu mengajukan banding bertambah dari 7 menjadi 14 hari.", replyLink: { label: "Buka Pasal 9", href: regulationQuery("pekerja Pasal 9") }, voice: "Tenggat dihitung sejak pemberitahuan." },
+  { label: "Perizinan UMKM", alert: "Saya pedagang kaki lima. Apakah pemda masih wajib menyediakan tempat usaha untuk saya?", reply: "Menurut rancangan Pasal 4, kata wajib diganti dapat. Penyediaan tempat usaha bagi pedagang kecil tidak lagi menjadi kewajiban pemda.", replyLink: { label: "Buka Pasal 4", href: regulationQuery("UMKM Pasal 4") }, followUp: "Karena masih rancangan, ini saat yang tepat menyampaikan masukan." },
+  { label: "Hak pengguna digital", alert: "Saya melaporkan konten ke platform. Berapa lama mereka harus menjawab pengaduan saya?", reply: "Menurut rancangan Pasal 6, pengaduan harus dijawab dalam 7 hari kerja sejak diterima, lebih cepat dari sebelumnya 14 hari kerja.", replyLink: { label: "Buka Pasal 6", href: regulationQuery("ITE Pasal 6") }, followUp: "Simpan bukti tanggal pengaduan Anda diterima." },
+  { label: "Ketenagakerjaan", alert: "Saya pekerja platform digital. Berapa lama waktu saya untuk mengajukan banding?", reply: "Menurut rancangan Pasal 9, waktu banding bertambah dari 7 menjadi 14 hari sejak pemberitahuan diterima.", replyLink: { label: "Buka Pasal 9", href: regulationQuery("pekerja Pasal 9") }, followUp: "Catat tanggal pemberitahuan agar tidak melewati tenggat." },
 ]
 
 const DEFAULT_LOGOS: CnlLogo[] = [
@@ -134,8 +131,8 @@ const DEFAULT_QUOTES = {
 const DEFAULT_CTA = { title: "Pasal mana yang\ningin kamu telusuri?", action: "Cari regulasi" }
 const DEFAULT_FOOTER = {
   columns: [
-    { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "#talk" }, { label: "Topik", href: "#customers" }] },
-    { title: "Alat", links: [{ label: "Bandingkan versi", href: "/asisten?alat=bandingkan" }, { label: "Tanya Juris", href: "/asisten" }] },
+    { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "/jelajah" }, { label: "Topik", href: "#customers" }] },
+    { title: "Alat", links: [{ label: "Cek Perubahan", href: "/asisten?alat=bandingkan" }, { label: "Tanya Juris", href: "/asisten" }] },
     { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Istilah & singkatan", href: "/istilah" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
   ],
 }
@@ -169,7 +166,6 @@ function stepLocal(p: number, n: number, i: number) {
 
 const CNL_CSS = `
 .cnl-root{--cnl-bg:var(--cnl-day,#f7f7f7);--cnl-ink:#121212;--cnl-mute:#5e5e5e;--cnl-faint:#898989;--cnl-line:rgba(18,18,18,.1);--cnl-soft:#ebebeb;--cnl-card:#fff;--cnl-card-ink:#161616;--cnl-card-mute:#6a6a6a;--cnl-card-line:rgba(0,0,0,.08);--cnl-card-soft:#f1f1f1;--cnl-dark:#0b0b0b;--cnl-serif:var(--font-serif),Georgia,serif;--cnl-sans:var(--font-sans),system-ui,sans-serif;--cnl-mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;--cnl-in:24px;--cnl-r:14px;--cnl-sp:1;--cnl-ease:cubic-bezier(.22,1,.36,1);position:relative;background:var(--cnl-bg);color:var(--cnl-ink);font-family:var(--cnl-sans);font-size:15px;line-height:1.5;overflow-x:clip;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;isolation:isolate}
-.cnl-root[data-scheme=dark],:where(.dark) .cnl-root[data-scheme=auto]{--cnl-bg:var(--cnl-night-bg,#0d0d0d);--cnl-ink:#eeeeee;--cnl-mute:#a6a6a6;--cnl-faint:#7f7f7f;--cnl-line:rgba(255,255,255,.1);--cnl-soft:#1f1f1f;--cnl-card:#171717;--cnl-card-ink:#efefef;--cnl-card-mute:#a4a4a4;--cnl-card-line:rgba(255,255,255,.08);--cnl-card-soft:#222222;color-scheme:dark}
 .cnl-root :where(*,*::before,*::after){box-sizing:border-box}
 .cnl-root :where(h1:not(.ws-embedded *),h2:not(.ws-embedded *),h3:not(.ws-embedded *),p:not(.ws-embedded *),ol:not(.ws-embedded *),ul:not(.ws-embedded *),figure:not(.ws-embedded *),blockquote:not(.ws-embedded *)){margin:0;padding:0}
 .cnl-root :where(ol:not(.ws-embedded *),ul:not(.ws-embedded *)){list-style:none}
@@ -189,21 +185,22 @@ const CNL_CSS = `
 .cnl-nav.is-hidden{transform:translateY(-102%)}
 .cnl-brand{display:inline-flex;align-items:center;gap:9px;font-size:19px;font-weight:600;letter-spacing:-.03em;justify-self:start}
 .cnl-links{position:relative;display:flex;align-items:center;gap:2px;justify-self:center}
-.cnl-links::before{content:"";position:absolute;top:0;left:0;height:34px;width:var(--cnl-lw,0px);transform:translateX(var(--cnl-lx,0px));border-radius:999px;background:var(--cnl-soft);opacity:var(--cnl-lo,0);transition:transform .4s var(--cnl-ease),width .4s var(--cnl-ease),opacity .25s}
-.cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:#545454;border-radius:999px;white-space:nowrap;transition:color .2s}
-.cnl-root[data-scheme=dark] .cnl-link,:where(.dark) .cnl-root[data-scheme=auto] .cnl-link{color:#c4c4c4}
+.cnl-links::before{content:"";position:absolute;top:0;left:0;height:34px;width:var(--cnl-lw,0px);transform:translateX(var(--cnl-lx,0px));border-radius:10px;background:var(--cnl-soft);opacity:var(--cnl-lo,0);transition:transform .4s var(--cnl-ease),width .4s var(--cnl-ease),opacity .25s}
+.cnl-link{position:relative;height:34px;display:inline-flex;align-items:center;padding:0 14px;font-size:13.5px;color:#545454;border-radius:10px;white-space:nowrap;transition:color .2s}
 .cnl-link:hover{color:var(--cnl-ink)}
 .cnl-nav-end{display:flex;align-items:center;gap:8px;justify-self:end}
-.cnl-nav-end .cnl-pill,.cnl-sheet-end .cnl-pill{border-radius:999px}
+.cnl-nav-end .cnl-pill,.cnl-sheet-end .cnl-pill{border-radius:10px}
 .cnl-nav-end .cnl-pill:not(.cnl-signin),.cnl-sheet-end .cnl-pill:not(.cnl-signin){box-shadow:none}
-.cnl-burger{display:none;width:40px;height:40px;border-radius:999px;align-items:center;justify-content:center;background:var(--cnl-soft)}
+.cnl-burger{display:inline-flex;width:36px;height:36px;border-radius:10px;align-items:center;justify-content:center;background:var(--cnl-soft);color:var(--cnl-ink);transition:background-color .2s,box-shadow .2s}
+.cnl-burger:hover,.cnl-burger[aria-expanded=true]{background:color-mix(in oklab,var(--cnl-soft) 72%,var(--cnl-ink) 12%);box-shadow:0 0 0 1px var(--cnl-line)}
+.cnl-burger-nav-mobile{display:none}
 .cnl-sheet{position:fixed;inset:0;z-index:60;overflow-y:auto;background:var(--cnl-bg);display:flex;flex-direction:column;padding:16px 20px 28px;animation:cnl-fade .35s var(--cnl-ease)}
 .cnl-sheet-top{display:flex;align-items:center;justify-content:space-between;height:44px}
 .cnl-sheet-links{display:flex;flex-direction:column;gap:4px;margin-top:40px}
 .cnl-sheet-links a,.cnl-sheet-links button{font-family:var(--cnl-serif);font-size:44px;line-height:1.15;letter-spacing:-.02em;animation:cnl-rise .6s var(--cnl-ease) both}
 .cnl-sheet-end{margin-top:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 
-.cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:999px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
+.cnl-pill{--cnl-mx:0px;--cnl-my:0px;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 16px;border-radius:10px;background:var(--cnl-ink);color:var(--cnl-bg);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;transition:background-color .25s,box-shadow .3s;box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px -8px rgba(0,0,0,.45)}
 .cnl-pill.is-lg{height:44px;padding:0 22px;font-size:14.5px}
 .cnl-pill.is-light{background:#fff;color:#111}
 .cnl-pill:disabled{opacity:.45;cursor:not-allowed}
@@ -260,16 +257,53 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-hero-vista .cnl-vista-media{top:-10px;transform-origin:center top}
 .cnl-hero-vista .cnl-img{object-position:center top}
 .cnl-vista-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(12,12,12,.04) 30%,rgba(12,12,12,.3))}
-:where(.dark) .cnl-root[data-scheme=auto] .cnl-vista-shade,.cnl-root[data-scheme=dark] .cnl-vista-shade{background:linear-gradient(180deg,rgba(8,8,8,.2),rgba(8,8,8,.5))}
 
+.cnl-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:center}
+@media (min-width:900px){.cnl-hero-actions{justify-content:flex-start}}
+.cnl-diff-stage{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:clamp(36px,5vw,64px) clamp(16px,3vw,36px);min-height:inherit;width:100%}
+.cnl-diff-card{width:min(960px,100%);background:var(--cnl-card);color:var(--cnl-card-ink);border:1px solid var(--cnl-card-line);border-radius:16px;box-shadow:0 36px 80px -28px rgba(0,0,0,.58),0 2px 10px rgba(0,0,0,.12);overflow:hidden;text-align:left}
+.cnl-diff-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:18px 22px;border-bottom:1px solid var(--cnl-card-line)}
+.cnl-diff-meta{display:flex;flex-direction:column;gap:4px;min-width:0}
+.cnl-diff-eyebrow{font:500 11px/1.2 var(--cnl-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--cnl-card-mute)}
+.cnl-diff-title{font-family:var(--cnl-serif);font-size:clamp(20px,2.2vw,26px);font-weight:400;line-height:1.2;letter-spacing:-.02em;color:var(--cnl-card-ink)}
+.cnl-diff-legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;font-weight:600}
+.cnl-diff-chip-del{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:6px;background:var(--diff-del-bg,#fdeaea);color:var(--diff-del-ink,#b42318)}
+.cnl-diff-chip-add{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:6px;background:var(--diff-add-bg,#e6f4ea);color:var(--diff-add-ink,#1e5836)}
+.cnl-diff-grid{display:grid;grid-template-columns:1fr 1fr}
+.cnl-diff-pane{padding:20px 22px 22px;display:flex;flex-direction:column;gap:10px}
+.cnl-diff-pane+.cnl-diff-pane{border-left:1px solid var(--cnl-card-line)}
+.cnl-diff-pane-label{display:inline-flex;align-items:center;gap:8px;font:500 11px/1 var(--cnl-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--cnl-card-mute)}
+.cnl-diff-pane-label i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.cnl-diff-pane-label.is-old i{background:#c94a4a}
+.cnl-diff-pane-label.is-new i{background:#2d8a5b}
+.cnl-diff-text{font-size:15.5px;line-height:1.7;color:var(--cnl-card-ink)}
+.cnl-diff-text del{background:var(--diff-del-bg,#fdeaea);color:var(--diff-del-ink,#b42318);padding:2px 6px;border-radius:5px;text-decoration:line-through;text-decoration-thickness:1.5px;font-weight:500}
+.cnl-diff-text ins{background:var(--diff-add-bg,#e6f4ea);color:var(--diff-add-ink,#1e5836);padding:2px 6px;border-radius:5px;text-decoration:none;font-weight:500}
+.cnl-diff-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 18px;padding:15px 22px;background:var(--cnl-card-soft);border-top:1px solid var(--cnl-card-line)}
+.cnl-diff-impact{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0;flex:1}
+.cnl-diff-badge{display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;font:600 11px/1 var(--cnl-mono);letter-spacing:.03em;background:var(--cnl-ink);color:var(--cnl-bg);white-space:nowrap}
+.cnl-diff-note{font-size:13.5px;line-height:1.5;color:var(--cnl-card-mute)}
+.cnl-diff-cta{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--cnl-card-ink);white-space:nowrap;transition:gap .2s var(--cnl-ease)}
+.cnl-diff-cta:hover{gap:9px}
+.cnl-diff-tabs{display:flex;gap:6px;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:4px;border-radius:12px;background:rgba(14,14,14,.42);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.cnl-diff-tab{height:32px;padding:0 15px;white-space:nowrap;border-radius:9px;font-size:12.5px;font-weight:500;color:rgba(255,255,255,.78);flex:none;transition:background-color .25s,color .25s}
+.cnl-diff-tab:hover{color:#fff}
+.cnl-diff-tab[aria-pressed=true]{background:#fff;color:#111}
+@media (max-width:480px){.cnl-diff-tabs{gap:2px}.cnl-diff-tab{padding:0 10px;font-size:11.5px}}
+@media (max-width:720px){
+.cnl-diff-grid{grid-template-columns:1fr}
+.cnl-diff-pane+.cnl-diff-pane{border-left:0;border-top:1px solid var(--cnl-card-line)}
+.cnl-diff-head,.cnl-diff-pane,.cnl-diff-foot{padding-inline:16px}
+}
 .cnl-chat{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:72px 20px 84px}
 .cnl-b{display:flex;gap:12px;border-radius:12px;font-size:13.5px;line-height:1.6;box-shadow:0 24px 50px -24px rgba(0,0,0,.55),0 2px 6px -2px rgba(0,0,0,.18)}
-.cnl-b-dot{width:7px;height:7px;border-radius:50%;flex:none;margin-top:.62em}
-.cnl-b-alert{background:var(--cnl-dark);color:#f2f2f2;padding:14px 22px 14px 16px;max-width:290px;margin-left:110px}
-.cnl-b-alert .cnl-b-dot{background:var(--cnl-accent)}
-.cnl-b-agent{position:relative;background:#fff;color:#151515;overflow:hidden;max-width:290px;margin-right:60px}
-.cnl-b-agent .cnl-b-dot{background:var(--cnl-agent)}
-.cnl-b-in{display:flex;gap:12px;padding:16px 22px 16px 16px}
+.cnl-b-alert{background:var(--cnl-dark);color:#f2f2f2;padding:12px 16px;max-width:290px;margin-left:110px;border-bottom-right-radius:4px}
+.cnl-juris{display:flex;align-items:flex-start;gap:10px;margin-right:60px;max-width:min(340px,100%)}
+.cnl-juris-stack{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.cnl-b-agent{position:relative;background:#fff;color:#151515;overflow:hidden;max-width:290px;border-top-left-radius:4px}
+.cnl-b-in{padding:12px 16px 14px}
+.cnl-b-follow{background:#fff;color:#151515;padding:10px 16px;max-width:290px}
+.cnl-b-follow [data-w]{display:inline-block}
 .cnl-b-text [data-w]{display:inline-block}
 .cnl-b-link{display:inline-flex;align-items:center;gap:4px;margin-top:10px;color:var(--cnl-agent);font-weight:500}
 .cnl-b-link:hover{text-decoration:underline;text-underline-offset:3px}
@@ -277,15 +311,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-typing i{width:5px;height:5px;border-radius:50%;background:#9b9b9b;animation:cnl-bob 1s ease-in-out infinite}
 .cnl-typing i:nth-child(2){animation-delay:.15s}
 .cnl-typing i:nth-child(3){animation-delay:.3s}
-.cnl-voice{display:flex;align-items:center;gap:12px;max-width:100%;height:38px;padding:0 15px 0 13px;border-radius:10px;background:var(--cnl-dark);color:#f2f2f2;font-size:13.5px;white-space:nowrap;overflow:hidden;box-shadow:0 24px 50px -24px rgba(0,0,0,.55)}
-.cnl-voice [data-w]{display:inline-block}
-.cnl-eq{display:flex;align-items:center;gap:2px;height:14px;flex:none}
-.cnl-eq i{width:2px;height:100%;border-radius:2px;background:currentColor;transform-origin:50% 50%;animation:cnl-eq .9s ease-in-out infinite}
-.cnl-eq i:nth-child(2){animation-delay:-.3s}
-.cnl-eq i:nth-child(3){animation-delay:-.6s}
-.cnl-eq i:nth-child(4){animation-delay:-.15s}
-.cnl-powered{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:rgba(255,255,255,.62);margin-top:-4px}
-.cnl-powered b{font-weight:600;color:rgba(255,255,255,.82);letter-spacing:-.02em;font-size:13px}
 .cnl-scenes{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:6px;max-width:calc(100% - 24px);overflow-x:auto;scrollbar-width:none;padding:4px;border-radius:999px;background:rgba(14,14,14,.28);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .cnl-scene{position:relative;height:28px;padding:0 13px;white-space:nowrap;border-radius:999px;font-size:12px;color:rgba(255,255,255,.78);overflow:hidden;flex:none;transition:background-color .3s,color .3s}
 .cnl-scene:hover{color:#fff}
@@ -303,8 +328,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-marquee:is(:hover,:focus-within) .cnl-track{animation-play-state:paused}
 .cnl-logo{display:flex;align-items:center;justify-content:center;height:56px;padding:0 44px;filter:grayscale(1);opacity:.62;transition:filter .45s,opacity .45s,transform .45s var(--cnl-ease)}
 .cnl-logo:hover{filter:none;opacity:1;transform:translateY(-2px)}
-:where(.dark) .cnl-root[data-scheme=auto] .cnl-logo,.cnl-root[data-scheme=dark] .cnl-logo{filter:grayscale(1) invert(1) brightness(1.4)}
-:where(.dark) .cnl-root[data-scheme=auto] .cnl-logo:hover,.cnl-root[data-scheme=dark] .cnl-logo:hover{filter:grayscale(1) invert(1) brightness(1.8)}
 .cnl-logo-img{display:block;max-width:none;height:28px;width:auto}
 .cnl-wm{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .cnl-wm-script{position:relative;font-family:var(--cnl-serif);font-style:italic;font-weight:700;font-size:27px;letter-spacing:-.04em;padding-bottom:4px}
@@ -360,12 +383,9 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-sec-text{margin-top:20px;max-width:46ch;font-size:15px;line-height:1.8;color:var(--cnl-mute)}
 .cnl-call-vista{max-width:1180px;margin:56px auto 0;height:640px}
 .cnl-call-in{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:40px}
-.cnl-player{width:440px;background:rgba(11,11,11,.92);color:#f1f1f1;border-radius:var(--cnl-r);padding:20px;box-shadow:0 40px 90px -30px rgba(0,0,0,.7);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-.cnl-player-head{display:flex;align-items:center;gap:11px}
+.cnl-call-in .cnl-diff-stage{padding:0;min-height:0}
 .cnl-avatar{position:relative;width:34px;height:34px;border-radius:50%;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;background:#2c2c2c;color:#fff}
 .cnl-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;max-width:none}
-.cnl-player-who{min-width:0;flex:1}
-.cnl-player-who b{display:block;font-size:13.5px;font-weight:600}
 
 .cnl-quotes{padding:130px 24px 120px;max-width:1240px;margin:0 auto;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:72px;align-items:center}
 .cnl-quote{position:relative;margin-top:26px;min-height:4.9em;font-family:var(--cnl-serif);font-size:clamp(28px,3.3vw,40px);line-height:1.22;letter-spacing:-.02em}
@@ -403,7 +423,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 
 @keyframes cnl-ping{0%{transform:scale(.6);opacity:.7}80%,100%{transform:scale(1.8);opacity:0}}
 @keyframes cnl-bob{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-3px);opacity:1}}
-@keyframes cnl-eq{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
 @keyframes cnl-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes cnl-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @keyframes cnl-spin{to{transform:rotate(360deg)}}
@@ -422,13 +441,12 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-quotes{grid-template-columns:1fr;gap:40px}
 .cnl-call-vista{height:auto}
 .cnl-call-in{position:relative;flex-direction:column;padding:48px 20px}
-.cnl-player{width:min(440px,100%)}
 .cnl-foot-top{grid-template-columns:repeat(3,1fr)}
 .cnl-foot-brand{grid-column:1/-1}
 }
 @media (max-width:900px){
-.cnl-links,.cnl-root .cnl-nav-end > .cnl-signin{display:none}
-.cnl-burger{display:inline-flex}
+.cnl-links{display:none}
+.cnl-burger-nav-mobile{display:block}
 .cnl-nav{display:flex;padding:0 16px;gap:12px}
 .cnl-nav-end{margin-left:auto;gap:8px}
 .cnl-brand{min-width:0}
@@ -438,10 +456,8 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-hero{padding-top:28px}
 .cnl-hero-stage{margin-top:52px}
 .cnl-chat{padding:64px 16px 80px;gap:16px}
-.cnl-b-alert,.cnl-b-agent{margin:0;max-width:min(300px,100%)}
-.cnl-b-alert{align-self:flex-end}
-.cnl-b-agent{align-self:flex-start}
-.cnl-voice{white-space:normal;height:auto;min-height:38px;padding-block:7px;font-size:12.5px}
+.cnl-b-alert{margin:0;max-width:min(300px,100%);align-self:flex-end}
+.cnl-juris{margin:0;align-self:flex-start}
 .cnl-live{top:12px;right:12px}
 .cnl-scene{padding:0 10px;font-size:11.5px}
 .cnl-logo{padding:0 28px}
@@ -451,7 +467,6 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-canvas-vista{height:480px}
 .cnl-call{padding:110px 16px 24px}
 .cnl-call-in{padding:28px 12px}
-.cnl-player{padding:16px}
 .cnl-quotes{padding:96px 20px 90px}
 .cnl-quote{padding-left:.5em}
 .cnl-quote::before{left:0}
@@ -460,7 +475,7 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-foot-top{grid-template-columns:1fr 1fr}
 }
 @media (prefers-reduced-motion:reduce){
-.cnl-track,.cnl-orb::before,.cnl-badge-dot::after,.cnl-eq i,.cnl-typing i,.cnl-live::before{animation:none}
+.cnl-track,.cnl-orb::before,.cnl-badge-dot::after,.cnl-typing i,.cnl-live::before{animation:none}
 .cnl-quote>span,.cnl-cite,.cnl-app-title,.cnl-sheet,.cnl-sheet-links a,.cnl-sheet-links button{animation-duration:.01ms}
 .cnl-person[aria-current=true] i{animation:none;transform:scaleX(1)}
 .cnl-roll>span,.cnl-roll::after,.cnl-img,.cnl-step-body,.cnl-step-body p,.cnl-logo{transition:none}
@@ -472,18 +487,9 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-brand{font-family:var(--cnl-serif);font-size:25px;font-weight:400}
 .cnl-regulation-preview{padding:16px 0;display:grid;gap:18px}
 .cnl-regulation-preview p{font:400 clamp(24px,3vw,36px)/1.18 var(--cnl-serif)}
-.cnl-regulation-link{display:inline-flex;justify-self:start;align-items:center;min-height:44px;border:1px solid currentColor;border-radius:999px;padding:0 16px;font-size:13.5px;font-weight:500;transition:background-color .2s,color .2s}
+.cnl-regulation-link{display:inline-flex;justify-self:start;align-items:center;min-height:44px;border:1px solid currentColor;border-radius:10px;padding:0 16px;font-size:13.5px;font-weight:500;transition:background-color .2s,color .2s}
 .cnl-regulation-link:hover{background:var(--cnl-ink);color:var(--cnl-bg)}
-.cnl-law-example .cnl-regulation-link{margin-top:4px}
-.cnl-law-example .cnl-regulation-link:hover{background:#fff;color:#151515}
 .cnl-law-film{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.cnl-law-example{position:relative;max-width:100%;display:grid;gap:12px}
-.cnl-law-version{padding:12px 0 0;border-top:1px solid #444}
-.cnl-law-version span{font-size:12px;color:#c4c4c4}
-.cnl-law-version p{margin-top:4px;font-size:14.5px;line-height:1.55}
-.cnl-law-version del,.cnl-law-version ins{padding:1px 4px;border-radius:4px}
-.cnl-law-version del{background:#6c252c;color:#ffe5e7}
-.cnl-law-version ins{background:#24543a;color:#ddffe9;text-decoration:none}
 .cnl-logo a:focus-visible{outline:2px solid currentColor;outline-offset:5px}
 .cnl-root .cnl-search-examples button{border-radius:8px}
 .cnl-root .cnl-search-dropdown{border-radius:var(--cnl-r)}
@@ -492,7 +498,7 @@ a.cnl-pill.cnl-signin:hover{background:var(--cnl-soft);box-shadow:inset 0 0 0 1p
 .cnl-root .cnl-search-dropdown p{margin:0;font-size:13.5px;color:var(--cnl-mute)}
 .cnl-root .cnl-search-kind{padding:4px 8px;border-radius:8px}
 .cnl-root .cnl-regulation-features{--feature-radius:var(--cnl-r)}
-.cnl-root .cnl-feature-copy > span{border-radius:999px}
+.cnl-root .cnl-feature-copy > span{border-radius:10px}
 .cnl-root .cnl-feature-query,.cnl-root .cnl-feature-record{border-radius:10px}
 .cnl-root .cnl-feature-preview del,.cnl-root .cnl-feature-preview ins{padding:1px 4px;border-radius:4px}
 .cnl-root .cnl-editorial-portrait{border-radius:var(--cnl-r)}
@@ -722,12 +728,10 @@ function Nav({
   const [scrolled, setScrolled] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
   const [open, setOpen] = React.useState(false)
-  const [profileOpen, setProfileOpen] = React.useState(false)
   const [signingOut, setSigningOut] = React.useState(false)
   const loginGate = useLoginGate()
-  const links =React.useRef(null as HTMLDivElement | null)
-  const profileWrapRef = React.useRef(null as HTMLDivElement | null)
-  const mobileProfileWrapRef = React.useRef(null as HTMLDivElement | null)
+  const links = React.useRef(null as HTMLDivElement | null)
+  const menuWrapRef = React.useRef(null as HTMLDivElement | null)
 
   React.useEffect(() => {
     let last = window.scrollY
@@ -744,35 +748,28 @@ function Nav({
   }, [])
 
   React.useEffect(() => {
-    if (!open && !profileOpen) return
+    if (!open) return
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false)
-        setProfileOpen(false)
-      }
+      if (e.key === "Escape") setOpen(false)
     }
-    window.addEventListener("keydown", k)
-    return () => window.removeEventListener("keydown", k)
-  }, [open, profileOpen])
-
-  React.useEffect(() => {
-    if (!profileOpen) return
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null
-      if (!target) return
-      if (profileWrapRef.current?.contains(target) || mobileProfileWrapRef.current?.contains(target)) return
-      setProfileOpen(false)
+      if (!target || menuWrapRef.current?.contains(target)) return
+      setOpen(false)
     }
+    window.addEventListener("keydown", k)
     window.addEventListener("pointerdown", onPointerDown)
-    return () => window.removeEventListener("pointerdown", onPointerDown)
-  }, [profileOpen])
+    return () => {
+      window.removeEventListener("keydown", k)
+      window.removeEventListener("pointerdown", onPointerDown)
+    }
+  }, [open])
 
   async function handleLogout() {
     if (signingOut) return
     setSigningOut(true)
     try {
       await signOut()
-      setProfileOpen(false)
       setOpen(false)
       window.location.assign("/")
     } catch {
@@ -790,127 +787,7 @@ function Nav({
   }
   const out = () => links.current && links.current.style.setProperty("--cnl-lo", "0")
 
-  const renderAuthButton = (isMobile: boolean) => {
-    if (!login) return null
-    const sizeClass = isMobile ? " is-lg" : ""
-    const closeMenu = () => {
-      setProfileOpen(false)
-      if (isMobile) setOpen(false)
-    }
-    if (activeUser) {
-      const { label, initial } = resolveAccountDisplay(activeUser.name)
-      const avatarUrl = typeof activeUser.image === "string" && activeUser.image.trim() ? activeUser.image.trim() : null
-      return (
-        <div
-          className="cnl-profile-wrap"
-          ref={isMobile ? mobileProfileWrapRef : profileWrapRef}
-        >
-          <button
-            type="button"
-            className={`cnl-avatar-btn${sizeClass}`}
-            aria-label={`Menu profil ${label}`}
-            aria-haspopup="menu"
-            aria-expanded={profileOpen}
-            title={label}
-            onClick={() => setProfileOpen((prev) => !prev)}
-          >
-            {avatarUrl ? (
-              <img src={avatarUrl} alt={label} referrerPolicy="no-referrer" />
-            ) : (
-              initial ?? <Icon name="user" size={16} stroke={2} />
-            )}
-          </button>
-
-          {profileOpen ? (
-            <div
-              role="menu"
-              aria-label="Menu profil"
-              className={`cnl-profile-menu${isMobile ? " is-up" : ""}`}
-            >
-              <a
-                href="/profil"
-                role="menuitem"
-                className="cnl-profile-head"
-                onClick={closeMenu}
-              >
-                <div className="cnl-profile-name">{label}</div>
-                {activeUser.email ? (
-                  <div className="cnl-profile-email">{activeUser.email}</div>
-                ) : null}
-              </a>
-              <div className="cnl-profile-sep" role="separator" />
-              <a
-                href="/profil?tab=koleksi"
-                role="menuitem"
-                className="cnl-profile-item"
-                onClick={closeMenu}
-              >
-                <History size={15} aria-hidden="true" />
-                <span>Koleksi</span>
-              </a>
-              <a
-                href="/profil?tab=aktivitas"
-                role="menuitem"
-                className="cnl-profile-item"
-                onClick={closeMenu}
-              >
-                <Activity size={15} aria-hidden="true" />
-                <span>Aktivitas</span>
-              </a>
-              <a
-                href="/profil?tab=pengaturan"
-                role="menuitem"
-                className="cnl-profile-item"
-                onClick={closeMenu}
-              >
-                <Settings size={15} aria-hidden="true" />
-                <span>Pengaturan</span>
-              </a>
-              <div className="cnl-profile-sep" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                disabled={signingOut}
-                className="cnl-profile-item"
-                onClick={() => void handleLogout()}
-              >
-                <LogOut size={15} aria-hidden="true" />
-                <span>{signingOut ? "Keluar..." : "Keluar"}</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-      )
-    }
-    return login.href ? (
-      <a className={`cnl-pill cnl-signin${sizeClass}`} href={login.href} onClick={closeMenu}>
-        {login.label}
-      </a>
-    ) : (
-      <button className={`cnl-pill cnl-signin${sizeClass}`} type="button" disabled>
-        {login.label}
-      </button>
-    )
-  }
-
-  const renderAssistantButton = (isMobile: boolean) => {
-    const sizeClass = isMobile ? " is-lg" : ""
-    const iconSize = isMobile ? 16 : 15
-    return (
-      <a
-        className={`cnl-pill${sizeClass}`}
-        href="/asisten"
-        aria-current={currentPage === "/asisten" ? "page" : undefined}
-        onClick={(e) => {
-          if (isMobile) setOpen(false)
-          loginGate.gate("/asisten", e)
-        }}
-      >
-        <MessageSquare size={iconSize} aria-hidden="true" />
-        <span>Tanya Juris</span>
-      </a>
-    )
-  }
+  const accountDisplay = activeUser ? resolveAccountDisplay(activeUser.name) : null
 
   return (
     <header className={"cnl-nav" + (scrolled ? " is-scrolled" : "") + (hidden && !open ? " is-hidden" : "")}>
@@ -926,45 +803,137 @@ function Nav({
         ))}
       </nav>
       <div className="cnl-nav-end">
-        {renderAuthButton(false)}
-        {renderAssistantButton(false)}
-        <button className="cnl-burger" aria-label="Buka menu" aria-expanded={open} onClick={() => setOpen(true)}>
-          <Icon name="menu" size={18} />
-        </button>
-      </div>
-      {open ? (
-        <div className="cnl-sheet" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="cnl-sheet-top">
-            <span className="cnl-brand">
-              {logo || <Mark />}
-              <span>{brand}</span>
-            </span>
-            <button className="cnl-burger" aria-label="Tutup menu" onClick={() => setOpen(false)} autoFocus>
-              <Icon name="x" size={18} />
-            </button>
-          </div>
-          <div className="cnl-sheet-links">
-            {nav.map((l, k) => (
+        <a
+          className="cnl-pill"
+          href="/asisten"
+          aria-current={currentPage === "/asisten" ? "page" : undefined}
+          onClick={(e) => {
+            setOpen(false)
+            loginGate.gate("/asisten", e)
+          }}
+        >
+          <MessageSquare size={15} aria-hidden="true" />
+          <span>Tanya Juris</span>
+        </a>
+        <div className="cnl-profile-wrap" ref={menuWrapRef}>
+          <button
+            type="button"
+            className="cnl-burger"
+            aria-label={open ? "Tutup menu" : "Buka menu"}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={() => setOpen((prev) => !prev)}
+          >
+            <Icon name={open ? "x" : "menu"} size={18} />
+          </button>
+
+          {open ? (
+            <div role="menu" aria-label="Menu navigasi dan akun" className="cnl-profile-menu">
+              <div className="cnl-burger-nav-mobile">
+                {nav.map((l) => (
+                  <a
+                    key={l.label}
+                    href={l.href || "#"}
+                    role="menuitem"
+                    className="cnl-profile-item"
+                    aria-current={currentPage && l.href === currentPage ? "page" : undefined}
+                    onClick={(e) => {
+                      setOpen(false)
+                      onNav(l.href, e)
+                    }}
+                  >
+                    <span>{l.label}</span>
+                  </a>
+                ))}
+                <div className="cnl-profile-sep" role="separator" />
+              </div>
+
+              {activeUser && accountDisplay ? (
+                <>
+                  <a
+                    href="/profil"
+                    role="menuitem"
+                    className="cnl-profile-head"
+                    onClick={() => setOpen(false)}
+                  >
+                    <div className="cnl-profile-name">{accountDisplay.label}</div>
+                    {activeUser.email ? (
+                      <div className="cnl-profile-email">{activeUser.email}</div>
+                    ) : null}
+                  </a>
+                  <div className="cnl-profile-sep" role="separator" />
+                </>
+              ) : null}
+
               <a
-                key={l.label}
-                href={l.href || "#"}
-                aria-current={currentPage && l.href === currentPage ? "page" : undefined}
-                style={{ animationDelay: 60 + k * 50 + "ms" }}
-                onClick={(e) => {
-                  setOpen(false)
-                  onNav(l.href, e)
-                }}
+                href="/profil"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={() => setOpen(false)}
               >
-                {l.label}
+                <User size={15} aria-hidden="true" />
+                <span>Profil</span>
               </a>
-            ))}
-          </div>
-          <div className="cnl-sheet-end">
-            {renderAuthButton(true)}
-            {renderAssistantButton(true)}
-          </div>
+              <a
+                href="/profil?tab=koleksi"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={() => setOpen(false)}
+              >
+                <History size={15} aria-hidden="true" />
+                <span>Koleksi</span>
+              </a>
+              <a
+                href="/profil?tab=aktivitas"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={() => setOpen(false)}
+              >
+                <Activity size={15} aria-hidden="true" />
+                <span>Aktivitas</span>
+              </a>
+              <a
+                href="/profil?tab=pengaturan"
+                role="menuitem"
+                className="cnl-profile-item"
+                onClick={() => setOpen(false)}
+              >
+                <Settings size={15} aria-hidden="true" />
+                <span>Pengaturan</span>
+              </a>
+
+              {activeUser ? (
+                <>
+                  <div className="cnl-profile-sep" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={signingOut}
+                    className="cnl-profile-item"
+                    onClick={() => void handleLogout()}
+                  >
+                    <LogOut size={15} aria-hidden="true" />
+                    <span>{signingOut ? "Keluar..." : "Keluar"}</span>
+                  </button>
+                </>
+              ) : login?.href ? (
+                <>
+                  <div className="cnl-profile-sep" role="separator" />
+                  <a
+                    href={login.href}
+                    role="menuitem"
+                    className="cnl-profile-item"
+                    onClick={() => setOpen(false)}
+                  >
+                    <LogIn size={15} aria-hidden="true" />
+                    <span>{login.label || "Masuk"}</span>
+                  </a>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
       {loginGate.modal}
     </header>
   )
@@ -972,7 +941,7 @@ function Nav({
 
 /* ------------------------------------------------------------------ hero */
 
-function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: CnlScenario[]; brand: string; reduced: boolean; liveCalls: number | null; onNav: (href: string | undefined, e?: React.MouseEvent) => void }) {
+function HeroChat({ scenarios, reduced, liveCalls, onNav }: { scenarios: CnlScenario[]; reduced: boolean; liveCalls: number | null; onNav: (href: string | undefined, e?: React.MouseEvent) => void }) {
   const [i, setI] = React.useState(0)
   const [hover, setHover] = React.useState(false)
   const [live, setLive] = React.useState(liveCalls || 0)
@@ -981,7 +950,8 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
   const agent = React.useRef(null as HTMLDivElement | null)
   const typing = React.useRef(null as HTMLDivElement | null)
   const body = React.useRef(null as HTMLDivElement | null)
-  const voice = React.useRef(null as HTMLDivElement | null)
+  const juris = React.useRef(null as HTMLDivElement | null)
+  const follow = React.useRef(null as HTMLDivElement | null)
   const tl = React.useRef(null as gsap.core.Timeline | null)
   const visible = useVisible(wrap, 0.15)
   const n = scenarios.length
@@ -990,11 +960,12 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
   useIso(() => {
     const a = agent.current
     const c = alert.current
-    const v = voice.current
+    const j = juris.current
+    const f = follow.current
     const t = typing.current
     const b = body.current
     const w = wrap.current
-    if (!a || !c || !v || !t || !b || !w) return
+    if (!a || !c || !j || !f || !t || !b || !w) return
     const ctx = gsap.context(() => {
       if (reduced) {
         w.style.setProperty("--cnl-cp", "1")
@@ -1002,35 +973,33 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
       }
       const aw = a.offsetWidth
       const ah = a.offsetHeight
-      const vw = v.offsetWidth
-      const vh = v.offsetHeight
       const x = gsap.timeline({
         onUpdate: () => w.style.setProperty("--cnl-cp", String(x.progress())),
         onComplete: () => setI((k) => (k + 1) % n),
       })
-      x.set([c, a, v, b], { autoAlpha: 0 })
+      x.set([c, j, a, f, b], { autoAlpha: 0 })
       x.set(t, { autoAlpha: 1 })
       x.fromTo(c, { y: 26, scale: 0.92, filter: "blur(10px)" }, { autoAlpha: 1, y: 0, scale: 1, filter: "blur(0px)", duration: 0.85, ease: "expo.out" }, 0.25)
+      x.fromTo(j, { y: 18 }, { autoAlpha: 1, y: 0, duration: 0.5, ease: "power2.out" }, 1.1)
       x.fromTo(a, { width: 64, height: 40, y: 18, scale: 0.86 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.6, ease: "back.out(1.7)" }, 1.2)
       x.to(t, { autoAlpha: 0, duration: 0.2 }, 2.6)
       x.to(a, { width: aw, height: ah, duration: 0.85, ease: "expo.inOut" }, 2.55)
       x.set(b, { autoAlpha: 1 }, 2.95)
       x.fromTo(b.querySelectorAll("[data-w],[data-link]"), { autoAlpha: 0, y: 6 }, { autoAlpha: 1, y: 0, duration: 0.4, stagger: 0.024, ease: "power2.out" }, 2.95)
-      x.fromTo(v, { width: vh, y: 16, scale: 0.9 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, 4.35)
-      x.to(v, { width: vw, duration: 0.8, ease: "expo.inOut" }, 4.7)
-      x.fromTo(v.querySelectorAll("[data-w]"), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.18, stagger: 0.07 }, 5.05)
       x.add(() => {
-        gsap.set([a, v], { clearProps: "width,height" })
-      }, 5.6)
+        gsap.set(a, { clearProps: "width,height" })
+      }, 3.5)
+      x.fromTo(f, { y: 16, scale: 0.94 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, 4.35)
+      x.fromTo(f.querySelectorAll("[data-w]"), { autoAlpha: 0, y: 6 }, { autoAlpha: 1, y: 0, duration: 0.3, stagger: 0.04, ease: "power2.out" }, 4.45)
       x.to({}, { duration: 3.6 })
-      x.to([c, a, v], { autoAlpha: 0, y: -18, filter: "blur(8px)", duration: 0.5, stagger: 0.07, ease: "power2.in" })
+      x.to([c, j], { autoAlpha: 0, y: -18, filter: "blur(8px)", duration: 0.5, stagger: 0.07, ease: "power2.in" })
       tl.current = x
     }, w)
     return () => {
       ctx.revert()
       tl.current = null
     }
-  }, [i, reduced, n, s.alert, s.reply, s.voice])
+  }, [i, reduced, n, s.alert, s.reply, s.followUp])
 
   React.useEffect(() => {
     const x = tl.current
@@ -1053,44 +1022,35 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
         </p>
       ) : null}
       <div className="cnl-b cnl-b-alert" ref={alert} data-depth="1.4">
-        <span className="cnl-b-dot" aria-hidden="true" />
         <p>{s.alert}</p>
       </div>
-      <div className="cnl-b cnl-b-agent" ref={agent} data-depth="0.8">
-        <div className="cnl-typing" ref={typing} aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
-        <div className="cnl-b-in" ref={body}>
-          <span className="cnl-b-dot" aria-hidden="true" />
-          <div>
-            <p className="cnl-b-text">
-              <Words text={s.reply} />
+      <div className="cnl-juris" ref={juris} data-depth="0.8">
+        <JuriscopeAvatar size="sm" />
+        <div className="cnl-juris-stack">
+          <div className="cnl-b cnl-b-agent" ref={agent}>
+            <div className="cnl-typing" ref={typing} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+            <div className="cnl-b-in" ref={body}>
+              <p className="cnl-b-text">
+                <Words text={s.reply} />
+              </p>
+              {s.replyLink ? (
+                <a className="cnl-b-link" data-link="" href={s.replyLink.href || "#"} onClick={(e) => onNav(s.replyLink ? s.replyLink.href : undefined, e)}>
+                  {s.replyLink.label}
+                </a>
+              ) : null}
+            </div>
+          </div>
+          <div className="cnl-b cnl-b-follow" ref={follow}>
+            <p>
+              <Words text={s.followUp} />
             </p>
-            {s.replyLink ? (
-              <a className="cnl-b-link" data-link="" href={s.replyLink.href || "#"} onClick={(e) => onNav(s.replyLink ? s.replyLink.href : undefined, e)}>
-                {s.replyLink.label}
-              </a>
-            ) : null}
           </div>
         </div>
       </div>
-      <div className="cnl-voice" ref={voice} data-depth="0.4">
-        <span className="cnl-eq" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
-        </span>
-        <span>
-          <Words text={s.voice} />
-        </span>
-      </div>
-      <p className="cnl-powered">
-        <Mark size={14} />
-        <b>{brand}</b>
-      </p>
       {n > 1 ? (
         <div className="cnl-scenes" role="group" aria-label="Regulasi">
           {scenarios.map((sc, k) => (
@@ -1105,15 +1065,176 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
   )
 }
 
+type HeroComparisonCase = {
+  id: string
+  tabLabel: string
+  kind: string
+  status: string
+  articleTitle: string
+  oldSegments: { text: string; removed?: boolean }[]
+  newSegments: { text: string; added?: boolean }[]
+  badge: string
+  impactNote: string
+  href: string
+}
+
+const HERO_COMPARISONS: HeroComparisonCase[] = [
+  {
+    id: "umkm-4",
+    tabLabel: "Penataan UMKM",
+    kind: "Peraturan Daerah",
+    status: "Rancangan",
+    articleTitle: "Pasal 4 — Penataan UMKM",
+    oldSegments: [
+      { text: "Pemerintah daerah " },
+      { text: "wajib", removed: true },
+      { text: " menyediakan tempat usaha bagi pedagang kecil." },
+    ],
+    newSegments: [
+      { text: "Pemerintah daerah " },
+      { text: "dapat", added: true },
+      { text: " menyediakan tempat usaha bagi pedagang kecil." },
+    ],
+    badge: "Perlu Diwaspadai · Kewajiban → Pilihan",
+    impactNote: "Penyediaan tempat usaha bagi pedagang kecil tidak lagi bersifat wajib dalam versi baru.",
+    href: regulationQuery("UMKM Pasal 4"),
+  },
+  {
+    id: "ite-6",
+    tabLabel: "Revisi UU ITE",
+    kind: "Undang-Undang",
+    status: "Rancangan",
+    articleTitle: "Pasal 6 — Revisi UU ITE",
+    oldSegments: [
+      { text: "Pengaduan pengguna dijawab dalam " },
+      { text: "14 hari kerja", removed: true },
+      { text: " sejak pengaduan diterima." },
+    ],
+    newSegments: [
+      { text: "Pengaduan pengguna dijawab dalam " },
+      { text: "7 hari kerja", added: true },
+      { text: " sejak pengaduan diterima." },
+    ],
+    badge: "Perubahan Tenggat · 14 → 7 hari kerja",
+    impactNote: "Tenggat jawaban atas pengaduan pengguna dipersingkat setengahnya sejak pengaduan diterima.",
+    href: regulationQuery("ITE Pasal 6"),
+  },
+  {
+    id: "kerja-9",
+    tabLabel: "Pekerja Digital",
+    kind: "Peraturan Menteri",
+    status: "Rancangan",
+    articleTitle: "Pasal 9 — Perlindungan Pekerja Digital",
+    oldSegments: [
+      { text: "Pekerja dapat mengajukan banding dalam " },
+      { text: "7 hari", removed: true },
+      { text: " sejak pemberitahuan diterima." },
+    ],
+    newSegments: [
+      { text: "Pekerja dapat mengajukan banding dalam " },
+      { text: "14 hari", added: true },
+      { text: " sejak pemberitahuan diterima." },
+    ],
+    badge: "Perubahan Tenggat · 7 → 14 hari",
+    impactNote: "Pekerja platform memperoleh waktu dua kali lebih panjang untuk menyiapkan dan mengajukan banding.",
+    href: regulationQuery("pekerja Pasal 9"),
+  },
+]
+
+function DiffStage({ activeIndex, onSelect }: { activeIndex: number; onSelect: (index: number) => void }) {
+  const item = HERO_COMPARISONS[activeIndex] ?? HERO_COMPARISONS[0]
+
+  return (
+    <div className="cnl-diff-stage" data-diff-stage="">
+      <div className="cnl-diff-card" role="region" aria-label={`Perbandingan ${item.articleTitle}`}>
+        <div className="cnl-diff-head">
+          <div className="cnl-diff-meta">
+            <span className="cnl-diff-eyebrow">
+              {item.kind} · {item.status}
+            </span>
+            <h2 className="cnl-diff-title">{item.articleTitle}</h2>
+          </div>
+          <div className="cnl-diff-legend" aria-label="Keterangan penanda perubahan">
+            <span className="cnl-diff-chip-del">
+              <span aria-hidden="true">−</span>
+              <span>Dihapus</span>
+            </span>
+            <span className="cnl-diff-chip-add">
+              <span aria-hidden="true">+</span>
+              <span>Ditambah</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="cnl-diff-grid">
+          <div className="cnl-diff-pane">
+            <span className="cnl-diff-pane-label is-old">
+              <i aria-hidden="true" />
+              Versi Lama
+            </span>
+            <p className="cnl-diff-text">
+              {item.oldSegments.map((seg, idx) =>
+                seg.removed ? (
+                  <del key={idx}>− {seg.text}</del>
+                ) : (
+                  <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                ),
+              )}
+            </p>
+          </div>
+          <div className="cnl-diff-pane">
+            <span className="cnl-diff-pane-label is-new">
+              <i aria-hidden="true" />
+              Versi Baru
+            </span>
+            <p className="cnl-diff-text">
+              {item.newSegments.map((seg, idx) =>
+                seg.added ? (
+                  <ins key={idx}>+ {seg.text}</ins>
+                ) : (
+                  <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                ),
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="cnl-diff-foot">
+          <div className="cnl-diff-impact">
+            <span className="cnl-diff-badge">{item.badge}</span>
+            <p className="cnl-diff-note">{item.impactNote}</p>
+          </div>
+          <a className="cnl-diff-cta" href={item.href}>
+            <span>Lihat detail pasal</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+
+      <div className="cnl-diff-tabs" role="group" aria-label="Pilih contoh perbandingan pasal">
+        {HERO_COMPARISONS.map((entry, idx) => (
+          <button
+            key={entry.id}
+            type="button"
+            className="cnl-diff-tab"
+            aria-pressed={idx === activeIndex}
+            onClick={() => onSelect(idx)}
+          >
+            {entry.tabLabel}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function Hero({
   announcement,
   title,
   subtitle,
   image,
-
   height,
   scenarios,
-  brand,
   reduced,
   liveCalls,
   onNav,
@@ -1122,15 +1243,14 @@ function Hero({
   title: string
   subtitle: string
   image?: string
-
   height: string
   scenarios: CnlScenario[]
-  brand: string
   reduced: boolean
   liveCalls: number | null
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
 }) {
   const lines = splitTitle(title)
+  const loginGate = useLoginGate()
   return (
     <section className="cnl-hero" id="top" data-sec="top">
       <div className="cnl-hero-copy">
@@ -1138,7 +1258,6 @@ function Hero({
           <a className="cnl-badge" data-intro="" href={announcement.href || "#"} onClick={(e) => onNav(announcement.href, e)}>
             <span className="cnl-badge-dot" aria-hidden="true" />
             <span>{announcement.label}</span>
-
           </a>
         ) : null}
         <h1 className="cnl-title" aria-label={lines.join(" ")}>
@@ -1151,15 +1270,29 @@ function Hero({
           ))}
         </h1>
         <div className="cnl-hero-lookup">
-          <LandingSearch />
-          {subtitle && <p className="cnl-sub" data-intro="">{subtitle}</p>}
+          {subtitle ? <p className="cnl-sub" data-intro="">{subtitle}</p> : null}
+          <div className="cnl-hero-actions" data-intro="">
+            <a className="cnl-pill is-lg" href="/jelajah">
+              <Compass size={16} aria-hidden="true" />
+              <span>Jelajah</span>
+            </a>
+            <a
+              className="cnl-pill is-lg cnl-signin"
+              href="/asisten"
+              onClick={(e) => loginGate.gate("/asisten", e)}
+            >
+              <MessageSquare size={16} aria-hidden="true" />
+              <span>Tanya Juris</span>
+            </a>
+          </div>
         </div>
       </div>
       <div className="cnl-hero-stage" data-hero-stage="">
         <Vista className="cnl-hero-vista" src={image} eager style={{ height: "clamp(480px, calc(" + height + " * 0.74), 740px)" }}>
-          <HeroChat scenarios={scenarios} brand={brand} reduced={reduced} liveCalls={liveCalls} onNav={onNav} />
+          <HeroChat scenarios={scenarios} reduced={reduced} liveCalls={liveCalls} onNav={onNav} />
         </Vista>
       </div>
+      {loginGate.modal}
     </section>
   )
 }
@@ -1392,12 +1525,17 @@ function Canvas({ data, image, reduced }: { data: CnlCanvas; image?: string; red
 /* ------------------------------------------------------------------ the call */
 
 function Call({ reduced }: { reduced: boolean }) {
+  const [active, setActive] = React.useState(0)
+  const item = HERO_COMPARISONS[active] ?? HERO_COMPARISONS[0]
+  const pasal = item.articleTitle.split(" — ")[0]
+  const removed = item.oldSegments.find((seg) => seg.removed)?.text
+  const added = item.newSegments.find((seg) => seg.added)?.text
   return (
     <section className="cnl-call" id="demo" data-sec="demo">
       <div className="cnl-sec-head">
-        <h2 className="cnl-h2" data-reveal="">Apa yang berubah di Pasal 4?</h2>
+        <h2 className="cnl-h2" data-reveal="">Apa yang berubah di {pasal}?</h2>
         <p className="cnl-sec-text cnl-law-intro" data-reveal="">
-          Di Pasal 4, <em>wajib</em> berubah menjadi <em>dapat</em>.
+          Di {pasal}, <em>{removed}</em> berubah menjadi <em>{added}</em>.
         </p>
       </div>
       <Vista className="cnl-call-vista">
@@ -1405,20 +1543,7 @@ function Call({ reduced }: { reduced: boolean }) {
           {!reduced && <video className="cnl-law-film" autoPlay muted loop playsInline aria-hidden="true">
             <source src="https://videos.pexels.com/video-files/36484913/15471216_1920_1080_30fps.mp4" type="video/mp4" />
           </video>}
-          <div className="cnl-player cnl-law-example">
-            <div className="cnl-player-head">
-              <div className="cnl-player-who"><b>Pasal 4 Penataan UMKM</b></div>
-            </div>
-            <div className="cnl-law-version">
-              <span>Versi awal</span>
-              <p>Pemerintah daerah <del>wajib</del> menyediakan tempat usaha bagi pedagang kecil.</p>
-            </div>
-            <div className="cnl-law-version">
-              <span>Versi baru</span>
-              <p>Pemerintah daerah <ins>dapat</ins> menyediakan tempat usaha bagi pedagang kecil.</p>
-            </div>
-            <a className="cnl-regulation-link" href={regulationQuery("UMKM Pasal 4")}>Buka perbandingan</a>
-          </div>
+          <DiffStage activeIndex={active} onSelect={setActive} />
         </div>
       </Vista>
     </section>
@@ -1577,7 +1702,7 @@ function EditorialQuotes({ reduced }: { reduced: boolean }) {
 function RegulationFeatures() {
   return (
     <section id="fitur" className="cnl-regulation-features" aria-label="Fitur Juriscope">
-      <a className="cnl-feature-card" href="#talk" aria-labelledby="fitur-cari">
+      <a className="cnl-feature-card" href="/jelajah" aria-labelledby="fitur-cari">
         <div className="cnl-feature-copy">
           <h2>Cari regulasi</h2>
           <p>Temukan rancangan peraturan dari judul, topik, atau nomor pasal.</p>
@@ -1639,161 +1764,6 @@ function RegulationFeatures() {
   )
 }
 
-function LandingSearch() {
-  const [query, setQuery] = React.useState("")
-  const [open, setOpen] = React.useState(false)
-  const [active, setActive] = React.useState(-1)
-  const [completed, setCompleted] = React.useState<{ term: string; response: RegulationSearch }>()
-  const [focused, setFocused] = React.useState(false)
-  const input = React.useRef<HTMLInputElement>(null)
-  const term = normalizeRegulationQuery(query)
-  const expanded = open && term.length >= 2
-  const response = completed?.term === term ? completed.response : undefined
-  const suggestions = expanded ? response?.results ?? [] : []
-  const activeOptionId = suggestions[active] ? "cnl-option-" + active : undefined
-
-  useIso(() => {
-    const params = new URLSearchParams(window.location.search)
-    const initial = normalizeRegulationQuery(params.get("q") ?? "")
-    setQuery(initial)
-    setOpen(initial.length >= 2)
-  }, [])
-
-  React.useEffect(() => {
-    if (!expanded) return
-    const controller = new AbortController()
-    const debounce = window.setTimeout(async () => {
-      try {
-        const result = await fetch("/api/discovery/search?" + new URLSearchParams({ q: term }), {
-          signal: controller.signal,
-        })
-        if (!result.ok) throw Error("Search was unavailable")
-        const response: RegulationSearch = await result.json()
-        if (!controller.signal.aborted) setCompleted({ term, response })
-      } catch {
-        if (!controller.signal.aborted) {
-          setCompleted({ term, response: { state: "offline", results: findLocalResults(term, 5) } })
-        }
-      }
-    }, 350)
-    return () => {
-      window.clearTimeout(debounce)
-      controller.abort()
-    }
-  }, [expanded, term])
-
-  React.useEffect(() => {
-    if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" })
-  }, [activeOptionId])
-
-  const message = !response
-    ? "Mencari regulasi…"
-    : response.state === "busy"
-      ? "Pencarian sedang sibuk. Coba lagi sebentar."
-      : response.state === "offline"
-        ? "Data regulasi belum dapat dimuat. Coba lagi nanti."
-        : !suggestions.length
-          ? "Data regulasi tidak ditemukan."
-          : null
-
-  return (
-    <>
-      <div className="cnl-hero-search" id="talk" data-sec="talk" onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          setOpen(false)
-          setActive(-1)
-        }
-      }}>
-        <form className="cnl-search-form" role="search" action="/jelajah" onSubmit={(event) => {
-          const suggestion = suggestions[active]
-          if (suggestion) {
-            event.preventDefault()
-            window.location.assign(buildReadHref(suggestion.href))
-          }
-        }}>
-          <label className="cnl-sr" htmlFor="cnl-hero-query">Judul, topik, atau nomor pasal</label>
-          <Search size={18} strokeWidth={1.7} aria-hidden="true" />
-          <input
-            ref={input}
-            id="cnl-hero-query"
-            name="q"
-            type="search"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={expanded}
-            aria-controls="cnl-search-options"
-            aria-activedescendant={activeOptionId}
-            maxLength={120}
-            minLength={2}
-            autoComplete="off"
-            value={query}
-            placeholder={focused ? "Contoh: izin usaha UMKM" : "Cari peraturan, topik, atau nomor pasal."}
-            required
-            onFocus={() => {
-              setFocused(true)
-              setOpen(true)
-            }}
-            onBlur={() => setFocused(false)}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setActive(-1)
-              setOpen(true)
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) {
-                if (event.key === "Enter") event.preventDefault()
-                return
-              }
-              if (event.key === "Escape" && expanded) {
-                event.preventDefault()
-                setOpen(false)
-                setActive(-1)
-              } else if (term.length >= 2 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault()
-                setOpen(true)
-                setActive((current) => {
-                  if (!suggestions.length) return -1
-                  return event.key === "ArrowDown"
-                    ? Math.min(current + 1, suggestions.length - 1)
-                    : current < 0 ? suggestions.length - 1 : Math.max(current - 1, 0)
-                })
-              }
-            }}
-          />
-          <button type="submit" onFocus={() => setActive(-1)} onPointerDown={() => setActive(-1)}>Cari Peraturan</button>
-        </form>
-        <div className="cnl-search-dropdown" hidden={!expanded}>
-          <ul id="cnl-search-options" role="listbox" aria-label="Hasil cepat" aria-busy={!response}>
-            {suggestions.map((match, index) => {
-              const title = response?.state === "ready" ? match.title : match.title + " (" + match.description + ")"
-              return (
-                <li id={"cnl-option-" + index} key={match.href} role="option" aria-selected={active === index}
-                  onPointerDown={(event) => event.preventDefault()} onClick={() => window.location.assign(buildReadHref(match.href))}>
-                  <span className="cnl-search-kind" title={match.kind}>{match.kind}</span>
-                  <span className="cnl-search-name" title={title}>{title}</span>
-                  <span className="cnl-search-year">{match.year}</span>
-                </li>
-              )
-            })}
-          </ul>
-          {message && <p role="status">{message}</p>}
-        </div>
-      </div>
-      <div className="cnl-search-examples" role="group" aria-label="Topik populer">
-        <span>Topik populer:</span>
-        {POPULAR_TOPICS.slice(0, 3).map((example) => (
-          <button key={example} type="button" onClick={() => {
-            setQuery(example)
-            setActive(-1)
-            setOpen(true)
-            input.current?.focus()
-          }}>{example}</button>
-        ))}
-      </div>
-    </>
-  )
-}
-
 function Cta({ data, image, reduced, onNav }: { data: NonNullable<JuriscopeLandingProps["cta"]>; image?: string; reduced: boolean; onNav: (href: string | undefined, e?: React.MouseEvent) => void }) {
   return (
     <section className="cnl-cta">
@@ -1802,7 +1772,7 @@ function Cta({ data, image, reduced, onNav }: { data: NonNullable<JuriscopeLandi
           <h2 className="cnl-h2" data-reveal="">
             {splitTitle(data.title).map((line) => <span key={line}>{line}</span>)}
           </h2>
-          <Pill label={data.action || "Cari regulasi"} href="#talk" size="lg" tone="light" reduced={reduced} onClick={(e) => onNav("#talk", e)} />
+          <Pill label={data.action || "Cari regulasi"} href="/jelajah" size="lg" tone="light" reduced={reduced} onClick={(e) => onNav("/jelajah", e)} />
         </div>
       </Vista>
     </section>
@@ -1895,44 +1865,6 @@ function Footer({ brand, logo, data, onNav }: { brand: string; logo?: React.Reac
   )
 }
 
-const THEME_STORAGE_KEY = "juriscope:theme"
-
-function useThemeScheme(initialScheme: "auto" | "light" | "dark" = "auto") {
-  const [theme, setTheme] = React.useState<"light" | "dark">(initialScheme === "dark" ? "dark" : "light")
-
-  React.useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
-      if (saved === "dark" || saved === "light") {
-        setTheme(saved)
-        document.documentElement.classList.toggle("dark", saved === "dark")
-        return
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    const isDark =
-      initialScheme === "dark" ||
-      document.documentElement.classList.contains("dark") ||
-      (initialScheme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-    setTheme(isDark ? "dark" : "light")
-    document.documentElement.classList.toggle("dark", isDark)
-  }, [initialScheme])
-
-  React.useEffect(() => {
-    const onThemeChange = (event: Event) => {
-      const next = (event as CustomEvent<"light" | "dark">).detail
-      if (next === "light" || next === "dark") {
-        setTheme(next)
-      }
-    }
-    window.addEventListener("juriscope:theme-change", onThemeChange)
-    return () => window.removeEventListener("juriscope:theme-change", onThemeChange)
-  }, [])
-
-  return theme
-}
-
 export function JuriscopePageFrame({
   children,
   currentPage,
@@ -1942,7 +1874,6 @@ export function JuriscopePageFrame({
   currentPage?: string
   isLoggedIn?: boolean
 }) {
-  const theme = useThemeScheme("auto")
   const { data: session, isPending } = useSession()
   const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
   const loginHref = currentPage ? `/masuk?callbackURL=${encodeURIComponent(currentPage)}` : "/masuk"
@@ -1956,7 +1887,7 @@ export function JuriscopePageFrame({
   const useNativeNavigation = () => {}
 
   return (
-    <div className="cnl-root" data-scheme={theme} style={{ "--cnl-day": MONOCHROME.bg, "--cnl-night-bg": MONOCHROME.night } as React.CSSProperties}>
+    <div className="cnl-root" style={{ "--cnl-day": MONOCHROME.bg } as React.CSSProperties}>
       <style>{CNL_CSS}</style>
       <Nav
         brand="Juriscope"
@@ -1979,7 +1910,7 @@ export default function JuriscopeLanding({
   login = { label: "Masuk", href: "/masuk" },
   announcement = null,
   title = "Pahami perubahan\ndi setiap pasal.",
-  subtitle = "",
+  subtitle = "Bandingkan naskah peraturan lama dan baru berdampingan, kenali frasa yang perlu diwaspadai, dan pahami dampaknya bagi warga.",
   scenarios = DEFAULT_SCENARIOS,
   liveCalls = null,
   logosLabel = "Topik dan jenis peraturan",
@@ -1989,7 +1920,6 @@ export default function JuriscopeLanding({
   cta = DEFAULT_CTA,
   footer = DEFAULT_FOOTER,
   images,
-  scheme = "auto",
   height = "100svh",
   className,
   style,
@@ -1997,7 +1927,6 @@ export default function JuriscopeLanding({
   const pal = MONOCHROME
   const img = { ...DEFAULT_IMAGES, ...(images || {}) }
   const reduced = useReduced()
-  const theme = useThemeScheme(scheme)
   const rootRef = React.useRef(null as HTMLDivElement | null)
 
   const go = React.useCallback(
@@ -2115,14 +2044,13 @@ export default function JuriscopeLanding({
 
   const vars = {
     "--cnl-day": pal.bg,
-    "--cnl-night-bg": pal.night,
     "--cnl-accent": pal.accent,
     "--cnl-agent": pal.agent,
     ...(style || {}),
   } as React.CSSProperties
 
   return (
-    <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} data-scheme={theme} style={vars}>
+    <div ref={rootRef} className={"cnl-root" + (className ? " " + className : "")} style={vars}>
       <style>{CNL_CSS}</style>
       <Nav brand={brand} logo={logo} nav={nav} login={login} onNav={go} />
       <main>
@@ -2131,10 +2059,8 @@ export default function JuriscopeLanding({
           title={title}
           subtitle={subtitle}
           image={img.hero}
-
           height={height}
           scenarios={scenarios.length ? scenarios : DEFAULT_SCENARIOS}
-          brand={brand}
           reduced={reduced}
           liveCalls={liveCalls}
           onNav={go}

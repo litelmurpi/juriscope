@@ -59,7 +59,7 @@ export function CollectionView({
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <form action={basePath} method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
+        <form action={basePath} method="get" role="search" className="ws-search-box flex h-[44px] w-full items-center gap-2.5 rounded-[12px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 lg:max-w-[580px]">
           <label htmlFor="ws-collection-search" className="sr-only">
             Cari di koleksi
           </label>
@@ -81,7 +81,7 @@ export function CollectionView({
             <a
               href={collectionHref("", activeFilter)}
               aria-label="Hapus kata pencarian"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
@@ -90,7 +90,7 @@ export function CollectionView({
 
         <Link
           href="/asisten?alat=bandingkan"
-          className="ws-interactive inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+          className="ws-interactive inline-flex min-h-[44px] w-fit items-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
         >
           <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Unggah dokumen</span>
@@ -111,7 +111,7 @@ export function CollectionView({
               key={filter.key}
               href={collectionHref(query, filter.key)}
               aria-current={active ? "true" : undefined}
-              className={`ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold sm:min-h-[36px] ${
+              className={`ws-interactive inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] border px-3.5 text-[12px] font-semibold sm:min-h-[36px] ${
                 active
                   ? "border-[var(--ws-ink)] bg-[var(--ws-ink)] text-[var(--ws-surface)]"
                   : "border-[var(--ws-border)] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)] hover:border-[var(--ws-ink-muted)]"
@@ -152,7 +152,7 @@ export function CollectionView({
 
           <Link
             href="/jelajah"
-            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+            className="ws-interactive inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-[18px] text-[13px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Jelajahi regulasi</span>
@@ -166,7 +166,7 @@ export function CollectionView({
           </p>
           <a
             href={collectionHref("", "all")}
-            className="ws-interactive mt-3 inline-flex min-h-[40px] items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+            className="ws-interactive mt-3 inline-flex min-h-[40px] items-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
           >
             Atur ulang filter
           </a>

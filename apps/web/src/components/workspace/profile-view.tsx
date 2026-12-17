@@ -8,9 +8,7 @@ import {
   History,
   LogOut,
   MessageSquare,
-  Moon,
   Settings,
-  Sun,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { signOut } from "@/lib/auth-client";
@@ -27,7 +25,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<ProfileTab>(data.initialTab);
   const [signingOut, setSigningOut] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const { user, collection, activity } = data;
   const showEmail = Boolean(user.email && user.email.toLowerCase() !== user.name.toLowerCase());
@@ -35,30 +32,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
   useEffect(() => {
     setActiveTab(data.initialTab);
   }, [data.initialTab]);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("juriscope:theme");
-      if (saved === "dark" || saved === "light") {
-        setTheme(saved);
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
-  }, []);
-
-  function applyTheme(next: "light" | "dark") {
-    setTheme(next);
-    document.documentElement.classList.toggle("dark", next === "dark");
-    try {
-      window.localStorage.setItem("juriscope:theme", next);
-    } catch {
-      // Ignore storage errors
-    }
-    window.dispatchEvent(new CustomEvent("juriscope:theme-change", { detail: next }));
-  }
 
   function handleTabChange(nextTab: ProfileTab) {
     setActiveTab(nextTab);
@@ -118,7 +91,7 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
               type="button"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
-              className="ws-interactive inline-flex min-h-[38px] items-center gap-2 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)] disabled:opacity-50"
+              className="ws-interactive inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[13px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)] disabled:opacity-50"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{signingOut ? "Keluar..." : "Keluar"}</span>
@@ -130,7 +103,7 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
             <button
               type="button"
               onClick={() => handleTabChange("koleksi")}
-              className="ws-interactive inline-flex items-baseline gap-1.5 rounded-full hover:text-[var(--ws-ink)]"
+              className="ws-interactive inline-flex items-baseline gap-1.5 rounded-[8px] hover:text-[var(--ws-ink)]"
             >
               <span className="ws-tabular text-[16px] font-bold text-[var(--ws-ink)]">
                 {collection.totalCount}
@@ -140,7 +113,7 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
             <button
               type="button"
               onClick={() => handleTabChange("aktivitas")}
-              className="ws-interactive inline-flex items-baseline gap-1.5 rounded-full hover:text-[var(--ws-ink)]"
+              className="ws-interactive inline-flex items-baseline gap-1.5 rounded-[8px] hover:text-[var(--ws-ink)]"
             >
               <span className="ws-tabular text-[16px] font-bold text-[var(--ws-ink)]">
                 {activity.totalCount}
@@ -153,14 +126,14 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Link
               href="/asisten?alat=bandingkan"
-              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)] hover:opacity-90"
+              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)] hover:opacity-90"
             >
               <FileDiff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Bandingkan versi</span>
+              <span>Cek Perubahan</span>
             </Link>
             <Link
               href="/asisten"
-              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+              className="ws-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-4 text-[12.5px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
             >
               <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Tanya Juris</span>
@@ -269,43 +242,6 @@ export function ProfileView({ data }: { data: ProfilePageData }) {
                   <dd className="mt-0.5 font-semibold text-[var(--ws-ink)]">{user.accountLabel}</dd>
                 </div>
               </dl>
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5 sm:flex-row sm:items-center">
-              <div>
-                <h2 className="text-[15px] font-bold text-[var(--ws-ink)]">Tampilan</h2>
-                <p className="mt-0.5 text-[13.5px] text-[var(--ws-ink-muted)]">
-                  Pilih tema terang atau gelap untuk kenyamanan membaca regulasi.
-                </p>
-              </div>
-              <div role="group" aria-label="Pilihan tema" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-bg)] p-1">
-                <button
-                  type="button"
-                  onClick={() => applyTheme("light")}
-                  aria-pressed={theme === "light"}
-                  className={`ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold ${
-                    theme === "light"
-                      ? "bg-[var(--ws-ink)] text-[var(--ws-surface)]"
-                      : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
-                  }`}
-                >
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Terang</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyTheme("dark")}
-                  aria-pressed={theme === "dark"}
-                  className={`ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold ${
-                    theme === "dark"
-                      ? "bg-[var(--ws-ink)] text-[var(--ws-surface)]"
-                      : "text-[var(--ws-ink-muted)] hover:text-[var(--ws-ink)]"
-                  }`}
-                >
-                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Gelap</span>
-                </button>
-              </div>
             </div>
           </section>
         )}

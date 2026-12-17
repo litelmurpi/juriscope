@@ -792,22 +792,6 @@ export function AssistantWorkspace({
     activeSession || !resolvedUser ? "chat" : initialTool,
   );
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("juriscope:theme");
-      if (saved === "dark" || saved === "light") {
-        document.documentElement.classList.toggle("dark", saved === "dark");
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    const isDark =
-      document.documentElement.classList.contains("dark") ||
-      window.matchMedia("(prefers-color-scheme: dark)").matches;
-    document.documentElement.classList.toggle("dark", isDark);
-  }, []);
-
-  useEffect(() => {
     if (activeSession || !resolvedUser) return;
     setActiveTool(initialTool);
   }, [activeSession, initialTool, resolvedUser]);
@@ -882,6 +866,7 @@ export function AssistantWorkspace({
       : {},
   );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [shareHintOpen, setShareHintOpen] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [authModal, setAuthModal] = useState<AuthModalMode | null>(null);
@@ -1560,7 +1545,7 @@ export function AssistantWorkspace({
           }`}
         >
           <FileDiff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Bandingkan versi</span>
+          <span>Cek Perubahan</span>
         </button>
       </div>
 
@@ -1654,6 +1639,25 @@ export function AssistantWorkspace({
     </div>
   );
 
+  const activeChatTitle = useMemo(() => {
+    if (activeSession) {
+      return (titleOverrides[activeSession.id] || activeSession.title || "Percakapan").trim();
+    }
+    if (activeMockThreadId) {
+      const mock = ASSISTANT_MOCK_THREADS.find((item) => item.id === activeMockThreadId);
+      if (mock?.title) return mock.title;
+    }
+    const firstUserMessage = messages.find((item) => item.role === "user")?.content.trim();
+    if (firstUserMessage) return firstUserMessage;
+    return "Percakapan baru";
+  }, [activeMockThreadId, activeSession, messages, titleOverrides]);
+
+  useEffect(() => {
+    if (!shareHintOpen) return;
+    const timer = window.setTimeout(() => setShareHintOpen(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [shareHintOpen]);
+
   const composerElement = (
     <form
       onSubmit={handleSubmit}
@@ -1690,7 +1694,7 @@ export function AssistantWorkspace({
                 setContextChip(null);
               }}
               aria-label={`Lepas konteks ${contextChip.label}`}
-              className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
+              className="ws-interactive flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1833,7 +1837,7 @@ export function AssistantWorkspace({
           ) : (
             <Link
               href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
-              className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)]"
+              className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)]"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Masuk</span>
@@ -1844,7 +1848,7 @@ export function AssistantWorkspace({
 
       {/* Full-screen borderless main chat area */}
       <main
-        aria-label={activeTool === "compare" ? "Bandingkan versi" : "Percakapan Juris"}
+        aria-label={activeTool === "compare" ? "Cek Perubahan" : "Percakapan Juris"}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--ws-surface)]"
       >
         {/* Desktop top-left expand history trigger when collapsed */}
@@ -1855,7 +1859,7 @@ export function AssistantWorkspace({
               onClick={toggleHistoryCollapsed}
               aria-label="Buka panel riwayat"
               title="Buka panel riwayat"
-              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)] hover:bg-[var(--ws-bg)]"
+              className="ws-interactive flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)] hover:bg-[var(--ws-bg)]"
             >
               <PanelLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -1870,7 +1874,7 @@ export function AssistantWorkspace({
             aria-label="Buka riwayat percakapan"
             aria-expanded={mobileHistoryOpen}
             aria-controls="mobile-assistant-history"
-            className="ws-interactive flex h-10 w-10 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)]"
+            className="ws-interactive flex h-10 w-10 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)]/95 text-[var(--ws-ink)] shadow-[0_2px_8px_rgba(17,18,17,0.06)]"
           >
             <PanelLeft className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1883,7 +1887,7 @@ export function AssistantWorkspace({
             onClick={() => setDevPopoverOpen((prev) => !prev)}
             aria-expanded={devPopoverOpen}
             title="Pratinjau antarmuka dengan respons contoh lokal"
-            className="ws-interactive inline-flex items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
+            className="ws-interactive inline-flex items-center rounded-[8px] border border-[var(--ws-border)] bg-[var(--ws-surface-muted)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ws-ink-muted)] hover:border-[var(--ws-ink)] hover:text-[var(--ws-ink)]"
           >
             Pratinjau
           </button>
@@ -1909,14 +1913,13 @@ export function AssistantWorkspace({
         </div> : null}
 
         {activeTool === "compare" && resolvedUser ? (
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--ws-bg)] px-4 pb-10 pt-16 sm:px-8 lg:px-14 lg:py-8">
-            <div className="mx-auto w-full max-w-[1040px]">
-              <CompareWorkspace
-                user={resolvedUser}
-                autoSaveOnMount={compareAutoSave}
-                initialMode={compareInitialMode}
-              />
-            </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ws-surface)]">
+            <CompareWorkspace
+              user={resolvedUser}
+              autoSaveOnMount={compareAutoSave}
+              initialMode={compareInitialMode}
+              sidebarCollapsed={historyCollapsed}
+            />
           </div>
         ) : isNewChat ? (
           <div className="flex min-h-0 flex-1 flex-col justify-between lg:items-center lg:justify-center lg:overflow-y-auto lg:px-8 lg:py-8">
@@ -1947,15 +1950,44 @@ export function AssistantWorkspace({
                 onScroll={syncScrollBottomState}
                 className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
               >
-              {/* Sticky centered Muse-style character identity */}
-              <div className="sticky top-0 z-10 flex justify-center border-b border-[var(--ws-border)] bg-[var(--ws-surface)] py-2.5">
-                <div className="flex flex-col items-center">
-                  <JuriscopeAvatar size="sm" />
-                  <span className="-mt-1.5 rounded-full bg-[var(--ws-ink)] px-3 py-0.5 text-[11px] font-semibold leading-[1.3] text-[var(--ws-surface)] shadow-[0_2px_8px_rgba(17,18,17,0.18)]">
-                    Juris
-                  </span>
+              {/* Sticky chat navbar: pixel-aligned with sidebar topbar (h-[52px] on desktop) */}
+              <header
+                className={`sticky top-0 z-10 flex h-[56px] shrink-0 items-center justify-between gap-3 border-b border-[var(--ws-border)] bg-[var(--ws-surface)]/95 pr-4 backdrop-blur-xs sm:pr-6 lg:h-[52px] ${
+                  historyCollapsed ? "pl-16" : "pl-16 lg:pl-6"
+                }`}
+              >
+                <h1
+                  className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--ws-ink)] sm:text-[16px]"
+                  title={activeChatTitle}
+                >
+                  {activeChatTitle}
+                </h1>
+
+                <div className="group relative shrink-0">
+                  <button
+                    type="button"
+                    aria-disabled="true"
+                    aria-describedby="chat-share-unavailable-tooltip"
+                    onClick={() => setShareHintOpen((prev) => !prev)}
+                    onBlur={() => setShareHintOpen(false)}
+                    className="inline-flex min-h-[36px] cursor-not-allowed items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[13px] font-semibold text-[var(--ws-ink-muted)]"
+                  >
+                    <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Bagikan</span>
+                  </button>
+                  <div
+                    id="chat-share-unavailable-tooltip"
+                    role="tooltip"
+                    className={`pointer-events-none absolute right-0 top-full z-30 mt-2 w-max max-w-[240px] rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-ink)] px-3 py-1.5 text-[12px] font-medium text-[var(--ws-surface)] shadow-[0_8px_20px_rgba(17,18,17,0.18)] ${
+                      shareHintOpen
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                    }`}
+                  >
+                    Fitur bagikan belum tersedia
+                  </div>
                 </div>
-              </div>
+              </header>
 
               {/* Centered reading column */}
               <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 pb-6 pt-2 sm:px-6">
@@ -2091,7 +2123,7 @@ export function AssistantWorkspace({
                         <button
                           type="button"
                           onClick={handleRetry}
-                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
+                          className="ws-interactive mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] bg-[var(--ws-ink)] px-3.5 text-[12px] font-semibold text-[var(--ws-surface)] hover:bg-[var(--ws-ink)]/85"
                         >
                           <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Coba lagi</span>
@@ -2111,7 +2143,7 @@ export function AssistantWorkspace({
                     type="button"
                     onClick={scrollToBottom}
                     aria-label="Gulir ke bagian bawah percakapan"
-                    className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
+                    className="ws-interactive pointer-events-auto flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] text-[var(--ws-ink)] shadow-[0_4px_14px_rgba(17,18,17,0.12)] hover:border-[var(--ws-ink)]"
                   >
                     <ArrowDown className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -2123,7 +2155,7 @@ export function AssistantWorkspace({
           </div>
         )}
 
-        <footer className="ws-assistant-footer shrink-0 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 text-center">
+        <footer className="ws-assistant-footer shrink-0 border-t border-[var(--ws-border)] px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 text-center">
           <p className="text-[11.5px] leading-[1.35] text-[var(--ws-ink-muted)]">
             Jawaban dapat keliru, periksa sumbernya.
           </p>
@@ -2152,7 +2184,7 @@ export function AssistantWorkspace({
                 type="button"
                 onClick={() => setMobileHistoryOpen(false)}
                 aria-label="Tutup riwayat percakapan"
-                className="ws-interactive flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
+                className="ws-interactive flex h-[40px] w-[40px] items-center justify-center rounded-[10px] bg-[var(--ws-surface-muted)] text-[var(--ws-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -2201,7 +2233,7 @@ export function AssistantWorkspace({
                   <Link
                     href={`/masuk?callbackURL=${encodeURIComponent(loginCallbackURL)}`}
                     onClick={() => setMobileHistoryOpen(false)}
-                    className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-full bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)]"
+                    className="ws-interactive flex min-h-[36px] w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--ws-ink)] px-4 text-[12.5px] font-semibold text-[var(--ws-surface)]"
                   >
                     <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Masuk</span>

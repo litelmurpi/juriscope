@@ -24,22 +24,20 @@ export interface LoginPromptModalProps {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-// Self-contained styles: explicit light/dark values so the modal looks the same under
+// Self-contained styles: explicit light values so the modal looks the same under
 // .cnl-root, .ws-root and .shell without relying on page tokens or CSS modules.
 const CSS = `
 .lpm{--lpm-card:#fff;--lpm-ink:#141414;--lpm-mute:#555;--lpm-line:#e3e3e3;--lpm-line-strong:#c9c9c9;--lpm-soft:#efefef;--lpm-primary:#141414;--lpm-primary-ink:#fff;--lpm-primary-hover:#333;position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:20px 16px;background:rgba(12,12,12,.48);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);font-family:var(--font-sans),system-ui,sans-serif;-webkit-font-smoothing:antialiased;animation:lpm-fade .18s ease-out}
-:where(.dark) .lpm,[data-scheme="dark"] .lpm{--lpm-card:#181818;--lpm-ink:#f2f2f2;--lpm-mute:#a6a6a6;--lpm-line:rgba(255,255,255,.12);--lpm-line-strong:rgba(255,255,255,.24);--lpm-soft:#242424;--lpm-primary:#eee;--lpm-primary-ink:#111;--lpm-primary-hover:#d4d4d4;color-scheme:dark}
-[data-scheme="light"] .lpm{color-scheme:light}
 .lpm-card{box-sizing:border-box;width:100%;max-width:440px;padding:24px;border-radius:14px;border:1px solid var(--lpm-line);background:var(--lpm-card);color:var(--lpm-ink);box-shadow:0 24px 50px -24px rgba(0,0,0,.55);animation:lpm-pop .2s cubic-bezier(.22,1,.36,1)}
 .lpm-top{display:flex;align-items:center;justify-content:space-between;margin:-8px -8px 4px 0}
 .lpm-icon{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;background:var(--lpm-soft);color:var(--lpm-ink)}
-.lpm-close{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--lpm-mute);cursor:pointer;transition:background-color .2s,color .2s}
+.lpm-close{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--lpm-mute);cursor:pointer;transition:background-color .2s,color .2s}
 .lpm-close:hover{background:var(--lpm-soft);color:var(--lpm-ink)}
 .lpm-title{margin:0;font-family:var(--font-serif),Georgia,serif;font-weight:400;font-size:24px;line-height:1.18;letter-spacing:-.02em;color:var(--lpm-ink)}
 .lpm-desc{margin:10px 0 0;font-size:14.5px;line-height:1.6;color:var(--lpm-mute)}
 .lpm-desc strong{color:var(--lpm-ink);font-weight:600}
 .lpm-actions{margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.lpm-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;margin:0;border-radius:999px;font:inherit;font-size:13.5px;line-height:1;text-decoration:none;cursor:pointer;transition:background-color .2s,border-color .2s,color .2s}
+.lpm-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;margin:0;border-radius:10px;font:inherit;font-size:13.5px;line-height:1;text-decoration:none;cursor:pointer;transition:background-color .2s,border-color .2s,color .2s}
 .lpm-primary{padding:0 18px;border:1px solid var(--lpm-primary);background:var(--lpm-primary);color:var(--lpm-primary-ink);font-weight:600}
 .lpm-primary:hover{background:var(--lpm-primary-hover);border-color:var(--lpm-primary-hover);color:var(--lpm-primary-ink)}
 .lpm-cancel{padding:0 16px;border:1px solid var(--lpm-line);background:var(--lpm-card);color:var(--lpm-mute);font-weight:500}

@@ -206,7 +206,7 @@ export function CitationGraphPanel({
                         key={edge.key}
                         type="button"
                         onClick={() => onSelectArticle(edge.targetNumber!)}
-                        className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[var(--ws-ink)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:bg-[var(--ws-surface-muted)]"
+                        className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-ink)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:bg-[var(--ws-surface-muted)]"
                       >
                         <Link2 className="h-3 w-3" aria-hidden="true" />
                         <span>{edge.targetLabel}</span>
@@ -214,7 +214,7 @@ export function CitationGraphPanel({
                     ) : (
                       <span
                         key={edge.key}
-                        className="inline-flex min-h-[34px] items-center rounded-full border border-dashed border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[12px] font-medium text-[var(--ws-ink-muted)]"
+                        className="inline-flex min-h-[34px] items-center rounded-[10px] border border-dashed border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[12px] font-medium text-[var(--ws-ink-muted)]"
                       >
                         {edge.targetLabel}
                       </span>
@@ -236,7 +236,7 @@ export function CitationGraphPanel({
                       type="button"
                       disabled={!edge.targetNumber}
                       onClick={() => edge.targetNumber && onSelectArticle(edge.targetNumber)}
-                      className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
+                      className="ws-interactive inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[12px] font-semibold text-[var(--ws-ink)] hover:border-[var(--ws-ink)]"
                     >
                       <span>{edge.targetLabel}</span>
                       {typeof edge.score === "number" ? (
