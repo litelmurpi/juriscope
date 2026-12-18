@@ -1,4 +1,5 @@
 import {
+  normalizeDisplayDateLabel,
   REGULATION_CHANGES,
   type RegulationChangeStatus,
 } from "./regulation-catalog";
@@ -15,6 +16,7 @@ export type RegulationResult = {
   status?: RegulationChangeStatus;
   issuer?: string;
   dateLabel?: string;
+  updatedAt?: string;
   hasComparison?: boolean;
 };
 
@@ -107,7 +109,8 @@ export function findLocalResults(query: string, limit: number): RegulationResult
       kicker: item.kicker,
       status: item.status,
       issuer: item.issuer,
-      dateLabel: item.dateLabel,
+      dateLabel: normalizeDisplayDateLabel(item.dateLabel, item.updatedAt, parsedYear),
+      updatedAt: item.updatedAt,
       hasComparison: item.hasComparison,
     };
   });
@@ -120,10 +123,18 @@ export function findLocalResults(query: string, limit: number): RegulationResult
     perpres: "PERATURAN PRESIDEN",
   };
 
+  const exampleDates: Record<string, { updatedAt: string; dateLabel: string }> = {
+    umkm: { updatedAt: "2025-05-28", dateLabel: "28 Mei 2025" },
+    ite: { updatedAt: "2024-01-02", dateLabel: "2 Januari 2024" },
+    kerja: { updatedAt: "2025-03-29", dateLabel: "29 Maret 2025" },
+  };
+
   const exampleMatches: RegulationResult[] = findRegulations(query).map(
     ({ key, regulation, article }) => {
       const status: RegulationChangeStatus =
         regulation.status === "Rancangan" ? "Rancangan" : "Diubah";
+      const prefix = key.split("-")[0] ?? "";
+      const knownDate = exampleDates[prefix];
       return {
         id: `example-${key}`,
         href: "/pasal/" + key,
@@ -134,7 +145,8 @@ export function findLocalResults(query: string, limit: number): RegulationResult
         kicker: `${kindFullNames[regulation.kind] ?? regulation.kind.toUpperCase()} · PASAL ${article.number} · ${regulation.year}`,
         status,
         issuer: regulation.category === "Daerah" ? "Pemerintah Daerah" : "Pemerintah Republik Indonesia",
-        dateLabel: `Tahun ${regulation.year}`,
+        dateLabel: knownDate?.dateLabel ?? `Tahun ${regulation.year}`,
+        updatedAt: knownDate?.updatedAt,
         hasComparison: true,
       };
     },

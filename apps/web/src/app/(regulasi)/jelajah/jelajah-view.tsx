@@ -3,22 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bell, BellRing, Check, Loader2, Search, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Loader2, Search, X } from "lucide-react";
 import {
-  clearPendingIntent,
-  readPendingIntent,
-  savePendingIntent,
-} from "@/components/workspace/pending-intent";
-import { useSession } from "@/lib/auth-client";
-import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
-import {
+  extractFullIndonesianDate,
   mapSearchResultToChangeItem,
-  matchesRegulationTopic,
   normalizeRegulationHrefKey,
-  POPULAR_TOPICS,
   REGULATION_CATEGORIES,
   REGULATION_CHANGES,
-  TOPIC_SEARCH_QUERIES,
   type RegulationChangeItem,
   type RegulationChangeStatus,
   type RegulationKindCode,
@@ -33,28 +24,10 @@ import {
 } from "@/lib/regulation-search";
 import styles from "./jelajah.module.css";
 
-const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
-
-type WatchTarget = {
-  id: string;
-  title: string;
-};
-
-type AuthPromptState =
-  | { mode: "item"; item: WatchTarget }
-  | { mode: "filter" }
-  | null;
-
 type ToastState = {
   id: number;
   message: string;
-  tone: "success" | "info";
 } | null;
-
-export interface JelajahUser {
-  id: string;
-  name: string;
-}
 
 const STATUS_CLASS: Record<RegulationChangeStatus, string> = {
   Diubah: styles.statusDiubah,
@@ -71,64 +44,44 @@ const STATUS_LABEL: Record<RegulationChangeStatus, string> = {
   Rancangan: "Perlu Diwaspadai",
 };
 
+const KIND_SHORT_LABEL: Record<RegulationKindCode, string> = {
+  uu: "Undang-Undang",
+  pp: "Peraturan Pemerintah",
+  perpres: "Peraturan Presiden",
+  perppu: "Perppu",
+  permen: "Peraturan Menteri",
+  perda: "Peraturan Daerah",
+};
+
+const KIND_BADGE_CODE: Record<RegulationKindCode, string> = {
+  uu: "UU",
+  pp: "PP",
+  perpres: "Perpres",
+  perppu: "Perppu",
+  permen: "Permen",
+  perda: "Perda",
+};
+
 function StatusBadge({ status }: { status: RegulationChangeStatus }) {
   return (
-    <span className={`${styles.statusBadge} ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>
+    <span className={`${styles.statusBadge} ${STATUS_CLASS[status]}`}>
+      {STATUS_LABEL[status]}
+    </span>
   );
 }
 
-function readStoredNotifications(userId: string): string[] {
-  try {
-    const raw = window.localStorage.getItem(`${NOTIFICATIONS_KEY_PREFIX}${userId}`);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.every((entry) => typeof entry === "string")) {
-      return parsed;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return [];
-}
-
-function writeStoredNotifications(userId: string, ids: string[]): void {
-  try {
-    window.localStorage.setItem(`${NOTIFICATIONS_KEY_PREFIX}${userId}`, JSON.stringify(ids));
-  } catch {
-    // Ignore storage write errors
-  }
-}
-
 export function JelajahView({
-  initialUser = null,
   initialKind = null,
   initialQuery = "",
   initialSearch = null,
   initialChanges = REGULATION_CHANGES,
-  isLiveFeed = false,
-  liveUpdatedLabel = null,
 }: {
-  initialUser?: JelajahUser | null;
   initialKind?: RegulationKindCode | null;
   initialQuery?: string;
   initialSearch?: RegulationSearch | null;
   initialChanges?: RegulationChangeItem[];
-  isLiveFeed?: boolean;
-  liveUpdatedLabel?: string | null;
 }) {
   const router = useRouter();
-  const { data: session, isPending } = useSession();
-
-  const currentUser = React.useMemo<JelajahUser | null>(() => {
-    if (isPending) return initialUser;
-    if (!session?.user) return null;
-    return {
-      id: session.user.id,
-      name: session.user.name || session.user.email || "Pengguna Juriscope",
-    };
-  }, [initialUser, isPending, session]);
-
-  const isLoggedIn = Boolean(currentUser);
 
   const [query, setQuery] = React.useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = React.useState(
@@ -144,36 +97,28 @@ export function JelajahView({
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(-1);
 
-  const [selectedTopic, setSelectedTopic] = React.useState<string | null>(null);
   const [selectedKind, setSelectedKind] = React.useState<RegulationKindCode | null>(initialKind);
-  const [showSavedOnly, setShowSavedOnly] = React.useState(false);
   const [filterLiveItems, setFilterLiveItems] = React.useState<RegulationChangeItem[]>([]);
   const [isFilterLoading, setIsFilterLoading] = React.useState(false);
-  const [watchedIds, setWatchedIds] = React.useState<string[]>([]);
-  const [authPrompt, setAuthPrompt] = React.useState<AuthPromptState>(null);
   const [toast, setToast] = React.useState<ToastState>(null);
 
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const searchWrapRef = React.useRef<HTMLDivElement>(null);
-  const feedSectionRef = React.useRef<HTMLElement>(null);
-  const resumedIntentRef = React.useRef(false);
+  const workspaceRef = React.useRef<HTMLDivElement>(null);
   const searchAbortRef = React.useRef<AbortController | null>(null);
   const filterAbortRef = React.useRef<AbortController | null>(null);
   const toastTimerRef = React.useRef<number | null>(null);
 
-  const showToast = React.useCallback(
-    (message: string, tone: "success" | "info" = "info") => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-      setToast({ id: Date.now(), message, tone });
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast(null);
-        toastTimerRef.current = null;
-      }, 3200);
-    },
-    [],
-  );
+  const showToast = React.useCallback((message: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), message });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
 
   React.useEffect(() => {
     return () => {
@@ -249,41 +194,6 @@ export function JelajahView({
     }
   }, [fetchFilterLiveResults, initialKind, initialQuery]);
 
-  // Load notifications strictly for the authenticated user; clear when logged out
-  React.useEffect(() => {
-    if (!currentUser) {
-      setWatchedIds([]);
-      setShowSavedOnly(false);
-      return;
-    }
-    setWatchedIds(readStoredNotifications(currentUser.id));
-  }, [currentUser]);
-
-  // Resume pending notification action after returning from /masuk
-  React.useEffect(() => {
-    if (!currentUser || resumedIntentRef.current) return;
-    const pending = readPendingIntent();
-    if (!pending) return;
-
-    if (pending.kind === "enable_notification") {
-      resumedIntentRef.current = true;
-      clearPendingIntent();
-      const existing = readStoredNotifications(currentUser.id);
-      const next = existing.includes(pending.regulationId)
-        ? existing
-        : [...existing, pending.regulationId];
-      writeStoredNotifications(currentUser.id, next);
-      setWatchedIds(next);
-      showToast(`Notifikasi peraturan diaktifkan untuk “${pending.regulationTitle}”.`, "success");
-    } else if (pending.kind === "open_notifications_filter") {
-      resumedIntentRef.current = true;
-      clearPendingIntent();
-      setSelectedKind(null);
-      setSelectedTopic(null);
-      setShowSavedOnly(true);
-    }
-  }, [currentUser]);
-
   // Focus search input with "/" shortcut
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -347,12 +257,17 @@ export function JelajahView({
     };
   }, [query]);
 
-  const scrollToFeed = () => {
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    feedSectionRef.current?.scrollIntoView({
-      behavior: reduceMotion ? "auto" : "smooth",
-      block: "start",
-    });
+  const scrollWorkspaceTopIfNeeded = () => {
+    const node = workspaceRef.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.top < 80) {
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      node.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
   };
 
   const executeInlineSearch = async (rawQuery: string) => {
@@ -372,9 +287,7 @@ export function JelajahView({
     }
 
     setSubmittedQuery(clean);
-    setSelectedTopic(null);
     setSelectedKind(null);
-    setShowSavedOnly(false);
 
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `/jelajah?q=${encodeURIComponent(clean)}`);
@@ -384,7 +297,6 @@ export function JelajahView({
     const localPreview = findLocalResults(clean, 20);
     setSearchResponse({ state: "ready", results: localPreview });
     setIsSearching(true);
-    scrollToFeed();
 
     searchAbortRef.current?.abort();
     const controller = new AbortController();
@@ -449,78 +361,21 @@ export function JelajahView({
     }
   };
 
-  const handleNotificationToggle = (item: WatchTarget) => {
-    if (!currentUser) {
-      setAuthPrompt({ mode: "item", item });
-      return;
+  const resetAll = (notify = false) => {
+    if (submittedQuery || query) {
+      clearSearch();
     }
-
-    const wasActive = watchedIds.includes(item.id);
-    const next = wasActive
-      ? watchedIds.filter((id) => id !== item.id)
-      : [...watchedIds, item.id];
-    writeStoredNotifications(currentUser.id, next);
-    setWatchedIds(next);
-    showToast(
-      wasActive
-        ? `Notifikasi peraturan dinonaktifkan untuk “${item.title}”.`
-        : `Notifikasi peraturan diaktifkan untuk “${item.title}”.`,
-      wasActive ? "info" : "success",
-    );
-  };
-
-  const authReturnUrl = submittedQuery
-    ? `/jelajah?q=${encodeURIComponent(submittedQuery)}`
-    : "/jelajah";
-
-  // Saves the pending intent; LoginPromptModal's link then navigates to /masuk.
-  const handleAuthLogin = () => {
-    if (authPrompt?.mode === "item") {
-      savePendingIntent({
-        kind: "enable_notification",
-        regulationId: authPrompt.item.id,
-        regulationTitle: authPrompt.item.title,
-        returnUrl: authReturnUrl,
-      });
-    } else if (authPrompt?.mode === "filter") {
-      savePendingIntent({
-        kind: "open_notifications_filter",
-        returnUrl: authReturnUrl,
-      });
-    }
-    setAuthPrompt(null);
-  };
-
-  const resetFilters = (notify = false) => {
     filterAbortRef.current?.abort();
     setIsFilterLoading(false);
     setFilterLiveItems([]);
-    setSelectedTopic(null);
     setSelectedKind(null);
-    setShowSavedOnly(false);
-    if (typeof window !== "undefined" && !submittedQuery) {
+    if (typeof window !== "undefined") {
       window.history.replaceState(null, "", "/jelajah");
     }
+    scrollWorkspaceTopIfNeeded();
     if (notify) {
-      showToast("Menampilkan semua perubahan terbaru.", "info");
+      showToast("Menampilkan semua perubahan terbaru.");
     }
-  };
-
-  const handleTopicClick = (topic: string | null) => {
-    if (topic === null || selectedTopic === topic) {
-      resetFilters(true);
-      return;
-    }
-    setShowSavedOnly(false);
-    setSelectedKind(null);
-    setSelectedTopic(topic);
-    if (typeof window !== "undefined" && !submittedQuery) {
-      window.history.replaceState(null, "", "/jelajah");
-    }
-    const topicQuery =
-      TOPIC_SEARCH_QUERIES[topic as (typeof POPULAR_TOPICS)[number]] ?? topic;
-    showToast(`Menampilkan regulasi topik “${topic}”.`, "info");
-    void fetchFilterLiveResults(topicQuery);
   };
 
   const handleCategoryClick = (code: RegulationKindCode) => {
@@ -528,19 +383,16 @@ export function JelajahView({
       clearSearch();
     }
     if (!submittedQuery && selectedKind === code) {
-      resetFilters(true);
-      scrollToFeed();
+      resetAll(true);
       return;
     }
     const category = REGULATION_CATEGORIES.find((cat) => cat.code === code);
-    setShowSavedOnly(false);
-    setSelectedTopic(null);
     setSelectedKind(code);
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `/jelajah?jenis=${encodeURIComponent(code)}`);
     }
-    scrollToFeed();
-    showToast(`Menampilkan jenis ${category?.title ?? code.toUpperCase()}.`, "info");
+    scrollWorkspaceTopIfNeeded();
+    showToast(`Menampilkan jenis ${category?.title ?? code.toUpperCase()}.`);
     void fetchFilterLiveResults(category?.searchQuery ?? code, { kindCode: code });
   };
 
@@ -561,28 +413,7 @@ export function JelajahView({
     return pool;
   }, [sortedChanges]);
 
-  const activeWatchedIds = isLoggedIn ? watchedIds : [];
-
   const filteredChanges = React.useMemo(() => {
-    if (showSavedOnly) {
-      return combinedCatalogPool.filter((item) => activeWatchedIds.includes(item.id));
-    }
-
-    if (selectedTopic) {
-      const localMatches = combinedCatalogPool.filter((item) =>
-        matchesRegulationTopic(item, selectedTopic),
-      );
-      const seen = new Set<string>();
-      const merged: RegulationChangeItem[] = [];
-      for (const item of [...filterLiveItems, ...localMatches]) {
-        const key = normalizeRegulationHrefKey(item.href);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(item);
-      }
-      return merged;
-    }
-
     if (selectedKind) {
       const localMatches = combinedCatalogPool.filter((item) => item.kindCode === selectedKind);
       const seen = new Set<string>();
@@ -597,18 +428,9 @@ export function JelajahView({
     }
 
     return sortedChanges;
-  }, [
-    activeWatchedIds,
-    combinedCatalogPool,
-    filterLiveItems,
-    selectedKind,
-    selectedTopic,
-    showSavedOnly,
-    sortedChanges,
-  ]);
+  }, [combinedCatalogPool, filterLiveItems, selectedKind, sortedChanges]);
 
-  const hasActiveFilter = Boolean(selectedTopic || selectedKind || showSavedOnly);
-
+  const hasActiveFilter = Boolean(selectedKind);
   const selectedCategoryTitle = selectedKind
     ? REGULATION_CATEGORIES.find((cat) => cat.code === selectedKind)?.title
     : null;
@@ -618,198 +440,261 @@ export function JelajahView({
 
   return (
     <div className={styles.shell}>
-      {/* Hero Section — Centered Editorial Search */}
-      <section className={styles.hero} aria-labelledby="jelajah-hero-title">
-        <div className={styles.heroInner}>
-          <h1 id="jelajah-hero-title" className={styles.heroTitle}>
-            Pahami apa yang berubah dalam peraturan Indonesia.
-          </h1>
+      <header className={styles.hero} aria-labelledby="jelajah-title">
+        <h1 id="jelajah-title">Jelajah Regulasi</h1>
+        <p className={styles.lead}>
+          Cari peraturan Indonesia, pantau perubahan terbaru, dan bandingkan pasal secara langsung.
+        </p>
+      </header>
 
-          <p className={styles.heroSubtitle}>
-            Telusuri undang-undang dan peraturan terbaru, perbandingan pasal kata demi kata, dan
-            rujukan dokumen resmi.
-          </p>
-
-          <div className={styles.searchWrap} ref={searchWrapRef}>
-            <form
-              role="search"
-              className={styles.searchForm}
-              onSubmit={handleHeroSearchSubmit}
-            >
-              <Search className={styles.searchIcon} aria-hidden="true" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  setQuery(nextVal);
-                  setDropdownOpen(true);
-                  setActiveIndex(-1);
-                  if (nextVal.trim() === "" && submittedQuery) {
-                    clearSearch();
-                  }
-                }}
-                onFocus={() => {
-                  setSearchFocused(true);
-                  setDropdownOpen(true);
-                }}
-                onBlur={() => setSearchFocused(false)}
-                onKeyDown={handleSearchKeyDown}
-                placeholder={
-                  searchFocused
-                    ? "Contoh: izin usaha UMKM"
-                    : "Cari peraturan, topik, atau nomor pasal."
-                }
-                aria-label="Cari peraturan, topik, atau nomor pasal"
-                aria-expanded={dropdownOpen && suggestions.length > 0}
-                aria-controls="jelajah-search-listbox"
-                autoComplete="off"
-              />
-              <button type="submit" className={styles.searchSubmit}>
-                Cari Peraturan
-              </button>
-            </form>
-
-            {dropdownOpen && suggestions.length > 0 && (
-              <div className={styles.searchDropdown}>
-                <ul id="jelajah-search-listbox" role="listbox" aria-label="Saran peraturan">
-                  {suggestions.map((item, idx) => (
-                    <li
-                      key={item.href}
-                      role="option"
-                      aria-selected={activeIndex === idx}
-                      className={styles.searchOption}
-                      onPointerDown={(e) => e.preventDefault()}
-                      onClick={() => router.push(buildReadHref(item.href))}
+      {/* 2-Column Workspace (selaras /istilah) */}
+      <div className={styles.workspace} ref={workspaceRef}>
+        {/* Left Sticky Sidebar: Pilihan Jenis Peraturan */}
+        <aside className={styles.sidebar} aria-label="Filter jenis peraturan">
+          <nav aria-label="Pilihan jenis peraturan">
+            <p className={styles.tocLabel}>Jenis Peraturan</p>
+            <ul className={styles.tocList}>
+              {REGULATION_CATEGORIES.map((category) => {
+                const isSelected = !isShowingSearchResults && selectedKind === category.code;
+                return (
+                  <li key={category.code}>
+                    <button
+                      type="button"
+                      className={`${styles.tocBtn} ${isSelected ? styles.tocBtnActive : ""}`}
+                      aria-pressed={isSelected}
+                      onClick={() => handleCategoryClick(category.code)}
                     >
-                      <span className={styles.optionKind}>{item.kind}</span>
-                      <span className={styles.optionTitle}>{item.title}</span>
-                      <span className={styles.optionYear}>{item.year ?? ""}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+                      <span>{KIND_SHORT_LABEL[category.code]}</span>
+                      <span className={styles.tocCount}>{KIND_BADGE_CODE[category.code]}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <div className={styles.sidebarNote}>
+            <p>Bingung perbedaan peraturan? Lihat panduan ringkasnya.</p>
+            <Link href="/istilah">
+              <span>Kamus istilah &amp; singkatan</span>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
           </div>
-        </div>
-      </section>
+        </aside>
 
-      {/* Section 2: Hasil Pencarian (when searching) OR Perubahan Terbaru (default) */}
-      <section
-        id="perubahan-terbaru"
-        ref={feedSectionRef}
-        className={styles.section}
-        aria-labelledby="recent-changes-title"
-      >
-        {isShowingSearchResults ? (
-          <>
-            <div className={styles.sectionHeader}>
-              <div>
-                <h2 id="recent-changes-title" className={styles.sectionTitle}>
-                  Hasil pencarian untuk “{submittedQuery}”
-                </h2>
-                <p className={styles.sectionDesc} role="status">
-                  {isSearching ? (
-                    <span className={styles.searchingInline}>
-                      <Loader2 size={14} className={styles.spinIcon} aria-hidden="true" />
-                      Mencari peraturan yang relevan…
-                    </span>
-                  ) : searchResponse?.state === "busy" ? (
-                    "Pencarian katalog resmi sedang sibuk, jadi kami tampilkan hasil yang cocok dari data Juriscope."
-                  ) : displayedSearchResults.length > 0 ? (
-                    `Ditemukan ${displayedSearchResults.length} peraturan yang cocok.`
-                  ) : (
-                    "Tidak ditemukan peraturan yang cocok dengan kata kunci tersebut."
-                  )}
-                </p>
-              </div>
-
-              {(isSearching || displayedSearchResults.length > 0) && (
-                <div className={styles.sectionActions}>
-                  <button type="button" className={styles.filterReset} onClick={clearSearch}>
-                    Kembali ke perubahan terbaru
+        {/* Right Column: Pencarian + List Peraturan */}
+        <section
+          id="perubahan-terbaru"
+          className={styles.content}
+          aria-label={isShowingSearchResults ? "Hasil pencarian peraturan" : "Perubahan terbaru"}
+        >
+          {/* Kolom Pencarian di dalam kolom list peraturan */}
+          <div className={styles.searchBlock}>
+            <div className={styles.searchWrap} ref={searchWrapRef}>
+              <form
+                role="search"
+                className={styles.searchForm}
+                onSubmit={handleHeroSearchSubmit}
+              >
+                <Search size={18} className={styles.searchIcon} aria-hidden="true" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  className={styles.searchInput}
+                  value={query}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setQuery(nextVal);
+                    setDropdownOpen(true);
+                    setActiveIndex(-1);
+                    if (nextVal.trim() === "" && submittedQuery) {
+                      clearSearch();
+                    }
+                  }}
+                  onFocus={() => {
+                    setSearchFocused(true);
+                    setDropdownOpen(true);
+                  }}
+                  onBlur={() => setSearchFocused(false)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder={
+                    searchFocused
+                      ? "Contoh: izin usaha UMKM, UU ITE, atau Pasal 27"
+                      : "Cari peraturan, topik, atau nomor pasal..."
+                  }
+                  aria-label="Cari peraturan, topik, atau nomor pasal"
+                  aria-expanded={dropdownOpen && suggestions.length > 0}
+                  aria-controls="jelajah-search-listbox"
+                  autoComplete="off"
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    className={styles.clearIconBtn}
+                    onClick={clearSearch}
+                    aria-label="Hapus kata kunci pencarian"
+                  >
+                    <X size={16} aria-hidden="true" />
                   </button>
+                ) : (
+                  <kbd className={styles.kbdHint} aria-hidden="true">
+                    /
+                  </kbd>
+                )}
+                <button type="submit" className={styles.searchSubmit}>
+                  Cari Peraturan
+                </button>
+              </form>
+
+              {dropdownOpen && suggestions.length > 0 && (
+                <div className={styles.searchDropdown}>
+                  <ul id="jelajah-search-listbox" role="listbox" aria-label="Saran peraturan">
+                    {suggestions.map((item, idx) => (
+                      <li
+                        key={item.href}
+                        role="option"
+                        aria-selected={activeIndex === idx}
+                        className={styles.searchOption}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={() => router.push(buildReadHref(item.href))}
+                      >
+                        <span className={styles.optionKind}>{item.kind}</span>
+                        <span className={styles.optionTitle}>{item.title}</span>
+                        <span className={styles.optionYear}>{item.year ?? ""}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
 
-            {displayedSearchResults.length === 0 && !isSearching ? (
+            {/* Status ringkas di bawah kolom cari (muncul saat mencari / memfilter) */}
+            {(isShowingSearchResults || hasActiveFilter) && (
+              <div className={styles.searchStatusRow} role="status" aria-live="polite">
+                {isShowingSearchResults ? (
+                  <>
+                    <p className={styles.searchStatus}>
+                      {isSearching ? (
+                        <span className={styles.searchingInline}>
+                          <Loader2 size={14} className={styles.spinIcon} aria-hidden="true" />
+                          Mencari peraturan untuk “{submittedQuery}”…
+                        </span>
+                      ) : searchResponse?.state === "busy" ? (
+                        `Pencarian katalog resmi sedang sibuk — menampilkan ${displayedSearchResults.length} hasil lokal untuk “${submittedQuery}”.`
+                      ) : displayedSearchResults.length > 0 ? (
+                        `Menampilkan ${displayedSearchResults.length} peraturan untuk “${submittedQuery}”.`
+                      ) : (
+                        `Tidak ditemukan peraturan untuk “${submittedQuery}”.`
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      className={styles.statusResetBtn}
+                      onClick={clearSearch}
+                      aria-label="Hapus pencarian"
+                      title="Hapus pencarian"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className={styles.searchStatus}>
+                      {isFilterLoading ? (
+                        <span className={styles.searchingInline}>
+                          <Loader2 size={14} className={styles.spinIcon} aria-hidden="true" />
+                          Memuat peraturan
+                          {selectedCategoryTitle ? ` jenis ${selectedCategoryTitle}` : ""}…
+                        </span>
+                      ) : (
+                        <>
+                          Menampilkan <strong>{filteredChanges.length} peraturan</strong>
+                          {selectedCategoryTitle ? ` pada jenis ${selectedCategoryTitle}` : ""}.
+                        </>
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      className={styles.statusResetBtn}
+                      onClick={() => resetAll(true)}
+                      aria-label="Tampilkan semua"
+                      title="Tampilkan semua"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Mobile-only filter jenis peraturan (sidebar tersembunyi di < 1024px) */}
+          <div className={styles.mobileKinds} role="group" aria-label="Filter jenis peraturan">
+            {REGULATION_CATEGORIES.map((category) => {
+              const isSelected = !isShowingSearchResults && selectedKind === category.code;
+              return (
+                <button
+                  key={category.code}
+                  type="button"
+                  className={`${styles.mobileChip} ${isSelected ? styles.mobileChipActive : ""}`}
+                  aria-pressed={isSelected}
+                  onClick={() => handleCategoryClick(category.code)}
+                >
+                  {KIND_BADGE_CODE[category.code]}
+                </button>
+              );
+            })}
+          </div>
+
+          {isShowingSearchResults ? (
+            displayedSearchResults.length === 0 && !isSearching ? (
               <div className={styles.emptyState}>
                 <p>
                   Belum ada regulasi yang cocok untuk <strong>“{submittedQuery}”</strong>. Coba
                   gunakan kata kunci topik lain atau nomor peraturan.
                 </p>
-                <button type="button" className={styles.filterReset} onClick={clearSearch}>
-                  Kembali ke perubahan terbaru
-                </button>
+                <div className={styles.emptyActions}>
+                  <button type="button" className={styles.resetBtn} onClick={clearSearch}>
+                    Tampilkan semua peraturan
+                  </button>
+                  <Link href="/asisten?alat=bandingkan" className={styles.secondaryLink}>
+                    Bandingkan draf sendiri
+                  </Link>
+                </div>
               </div>
             ) : (
               <div className={styles.feedList}>
                 {displayedSearchResults.map((result) => {
-                  const itemId = result.id ?? result.href;
-                  const isWatched = activeWatchedIds.includes(itemId);
-                  const kicker =
+                  const regulationRef =
                     result.kicker ??
                     `${result.kind.toUpperCase()}${result.year ? ` · ${result.year}` : ""}`;
                   const status: RegulationChangeStatus = result.status ?? "Berlaku";
-                  const metaInfo = [
-                    result.issuer ?? "Pemerintah Republik Indonesia",
-                    result.dateLabel ?? (result.year ? `Tahun ${result.year}` : "Arsip Resmi"),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ");
+                  const fullDate = extractFullIndonesianDate(
+                    result.dateLabel,
+                    result.updatedAt,
+                  );
 
                   return (
                     <article key={result.href} className={styles.feedItem}>
-                      <div className={styles.feedTop}>
-                        <span className={styles.feedKicker}>{kicker}</span>
-                        <button
-                          type="button"
-                          className={`${styles.watchBtn} ${isWatched ? styles.watchBtnActive : ""}`}
-                          aria-pressed={isLoggedIn ? isWatched : undefined}
-                          aria-label={
-                            isWatched
-                              ? `Nonaktifkan notifikasi untuk ${result.title}`
-                              : `Aktifkan notifikasi untuk ${result.title}`
-                          }
-                          title={
-                            !isLoggedIn
-                              ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
-                              : isWatched
-                                ? "Notifikasi aktif — klik untuk menonaktifkan"
-                                : "Aktifkan notifikasi tentang peraturan ini"
-                          }
-                          onClick={() =>
-                            handleNotificationToggle({ id: itemId, title: result.title })
-                          }
-                        >
-                          {isWatched ? (
-                            <BellRing size={17} aria-hidden="true" />
-                          ) : (
-                            <Bell size={17} aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-
-                      <h3 className={styles.feedTitle}>
+                      <h2 className={styles.feedTitle}>
                         <Link
                           href={
-                            result.hasComparison !== false ? buildReadHref(result.href) : result.href
+                            result.hasComparison !== false
+                              ? buildReadHref(result.href)
+                              : result.href
                           }
                           prefetch={result.href.startsWith("/pasal/akn/") ? false : undefined}
                         >
                           {result.title}
                         </Link>
-                      </h3>
-
-                      {result.description && (
-                        <p className={styles.feedSummary}>{result.description}</p>
-                      )}
+                      </h2>
 
                       <div className={styles.feedMeta}>
-                        <StatusBadge status={status} />
-                        <span>{metaInfo}</span>
+                        <div className={styles.feedMetaLeft}>
+                          <StatusBadge status={status} />
+                          <span className={styles.feedRegulationRef}>{regulationRef}</span>
+                          {fullDate ? <span className={styles.feedDate}>· {fullDate}</span> : null}
+                        </div>
                         <Link
                           href={result.href}
                           className={styles.compareLink}
@@ -823,227 +708,57 @@ export function JelajahView({
                   );
                 })}
               </div>
-            )}
-          </>
-        ) : (
-          <>
-            <div className={styles.sectionHeader}>
-              <div>
-                <div className={styles.sectionTitleRow}>
-                  <h2 id="recent-changes-title" className={styles.sectionTitle}>
-                    {showSavedOnly ? "Notifikasi peraturan saya" : "Perubahan terbaru"}
-                  </h2>
-                  {!showSavedOnly && isLiveFeed && (
-                    <span className={styles.liveBadge}>
-                      <span className={styles.liveDot} aria-hidden="true" />
-                      Diperbarui langsung dari katalog regulasi
-                      {liveUpdatedLabel ? ` · ${liveUpdatedLabel}` : ""}
-                    </span>
-                  )}
-                </div>
-                <p className={styles.sectionDesc}>
-                  {showSavedOnly
-                    ? "Daftar peraturan yang kamu aktifkan notifikasinya untuk dipantau setiap ada perubahan."
-                    : "Peraturan yang baru diterbitkan atau mengubah ketentuan sebelumnya, diurutkan dari pembaruan paling akhir."}
-                </p>
-              </div>
-            </div>
-
-            {/* Quick Topic Filter Bar */}
-            <div className={styles.topicToolbar} role="group" aria-label="Filter topik peraturan">
+            )
+          ) : filteredChanges.length === 0 ? (
+            <div className={styles.emptyState}>
+              <p>Belum ada ringkasan perubahan untuk filter ini.</p>
               <button
                 type="button"
-                className={`${styles.topicChip} ${!hasActiveFilter ? styles.topicChipActive : ""}`}
-                aria-pressed={!hasActiveFilter}
-                onClick={() => resetFilters(true)}
+                className={styles.resetBtn}
+                onClick={() => resetAll(true)}
               >
-                Semua
+                Tampilkan semua peraturan
               </button>
-              {POPULAR_TOPICS.map((topic) => {
-                const isActive = selectedTopic === topic;
+            </div>
+          ) : (
+            <div className={styles.feedList}>
+              {filteredChanges.map((item) => {
+                const fullDate = extractFullIndonesianDate(item.dateLabel, item.updatedAt);
                 return (
-                  <button
-                    key={topic}
-                    type="button"
-                    className={`${styles.topicChip} ${isActive ? styles.topicChipActive : ""}`}
-                    aria-pressed={isActive}
-                    onClick={() => handleTopicClick(topic)}
-                  >
-                    {topic}
-                  </button>
+                  <article key={item.id} className={styles.feedItem}>
+                    <h2 className={styles.feedTitle}>
+                      <Link
+                        href={item.hasComparison ? buildReadHref(item.href) : item.href}
+                        prefetch={item.href.startsWith("/pasal/akn/") ? false : undefined}
+                      >
+                        {item.title}
+                      </Link>
+                    </h2>
+
+                    <div className={styles.feedMeta}>
+                      <div className={styles.feedMetaLeft}>
+                        <StatusBadge status={item.status} />
+                        <span className={styles.feedRegulationRef}>{item.kicker}</span>
+                        {fullDate ? <span className={styles.feedDate}>· {fullDate}</span> : null}
+                      </div>
+                      {item.hasComparison && (
+                        <Link
+                          href={item.href}
+                          className={styles.compareLink}
+                          prefetch={item.href.startsWith("/pasal/akn/") ? false : undefined}
+                        >
+                          Lihat Perubahan
+                          <ArrowRight size={14} aria-hidden="true" />
+                        </Link>
+                      )}
+                    </div>
+                  </article>
                 );
               })}
             </div>
-
-            {hasActiveFilter && (
-              <div className={styles.filterStrip} role="status">
-                <span>
-                  {isFilterLoading ? (
-                    <span className={styles.searchingInline}>
-                      <Loader2 size={14} className={styles.spinIcon} aria-hidden="true" />
-                      Memuat peraturan terbaru
-                      {selectedTopic ? ` untuk topik “${selectedTopic}”` : ""}
-                      {selectedCategoryTitle ? ` pada jenis ${selectedCategoryTitle}` : ""}…
-                    </span>
-                  ) : (
-                    <>
-                      Menampilkan <strong>{filteredChanges.length} peraturan</strong>
-                      {selectedTopic ? ` untuk topik “${selectedTopic}”` : ""}
-                      {selectedCategoryTitle ? ` pada jenis ${selectedCategoryTitle}` : ""}
-                      {showSavedOnly ? " dengan notifikasi aktif" : ""}
-                    </>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  className={styles.filterReset}
-                  onClick={() => resetFilters(true)}
-                >
-                  Tampilkan semua
-                </button>
-              </div>
-            )}
-
-            {filteredChanges.length === 0 ? (
-              <div className={styles.emptyState}>
-                <p>
-                  {showSavedOnly
-                    ? "Belum ada notifikasi peraturan yang aktif. Tekan ikon lonceng pada peraturan yang ingin kamu pantau."
-                    : "Belum ada ringkasan perubahan untuk filter ini."}
-                </p>
-                <button
-                  type="button"
-                  className={styles.filterReset}
-                  onClick={() => resetFilters(true)}
-                >
-                  Kembali ke perubahan terbaru
-                </button>
-              </div>
-            ) : (
-              <div className={styles.feedList}>
-                {filteredChanges.map((item) => {
-                  const isWatched = activeWatchedIds.includes(item.id);
-                  return (
-                    <article key={item.id} className={styles.feedItem}>
-                      <div className={styles.feedTop}>
-                        <span className={styles.feedKicker}>{item.kicker}</span>
-                        <button
-                          type="button"
-                          className={`${styles.watchBtn} ${isWatched ? styles.watchBtnActive : ""}`}
-                          aria-pressed={isLoggedIn ? isWatched : undefined}
-                          aria-label={
-                            isWatched
-                              ? `Nonaktifkan notifikasi untuk ${item.title}`
-                              : `Aktifkan notifikasi untuk ${item.title}`
-                          }
-                          title={
-                            !isLoggedIn
-                              ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
-                              : isWatched
-                                ? "Notifikasi aktif — klik untuk menonaktifkan"
-                                : "Aktifkan notifikasi tentang peraturan ini"
-                          }
-                          onClick={() => handleNotificationToggle(item)}
-                        >
-                          {isWatched ? (
-                            <BellRing size={17} aria-hidden="true" />
-                          ) : (
-                            <Bell size={17} aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-
-                      <h3 className={styles.feedTitle}>
-                        <Link
-                          href={item.hasComparison ? buildReadHref(item.href) : item.href}
-                          prefetch={item.href.startsWith("/pasal/akn/") ? false : undefined}
-                        >
-                          {item.title}
-                        </Link>
-                      </h3>
-
-                      <p className={styles.feedSummary}>{item.summary}</p>
-
-                      <div className={styles.feedMeta}>
-                        <StatusBadge status={item.status} />
-                        <span>
-                          {item.issuer} · {item.dateLabel}
-                        </span>
-                        {item.hasComparison && (
-                          <Link
-                            href={item.href}
-                            className={styles.compareLink}
-                            prefetch={item.href.startsWith("/pasal/akn/") ? false : undefined}
-                          >
-                            Lihat Perubahan
-                            <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* Section 3: Telusuri Berdasarkan Jenis Peraturan (3x2 Grid) */}
-      <section
-        className={`${styles.section} ${styles.sectionLast}`}
-        aria-labelledby="categories-title"
-      >
-        <div className={styles.sectionHeader}>
-          <h2 id="categories-title" className={styles.sectionTitle}>
-            Telusuri berdasarkan jenis peraturan
-          </h2>
-        </div>
-
-        <div className={styles.categoryGrid}>
-          {REGULATION_CATEGORIES.map((category) => {
-            const isSelected = !isShowingSearchResults && selectedKind === category.code;
-            return (
-              <button
-                key={category.code}
-                type="button"
-                className={`${styles.categoryCard} ${isSelected ? styles.categoryCardActive : ""}`}
-                aria-pressed={isSelected}
-                onClick={() => handleCategoryClick(category.code)}
-              >
-                <span className={styles.categoryTitle}>{category.title}</span>
-                <span className={styles.categoryMeta}>
-                  {category.count} · {category.subtitle}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Login Gate Dialog for Regulation Notifications */}
-      <LoginPromptModal
-        open={Boolean(authPrompt)}
-        title={
-          authPrompt?.mode === "item"
-            ? "Masuk untuk mengaktifkan notifikasi"
-            : "Masuk untuk melihat notifikasi aktif"
-        }
-        description={
-          authPrompt?.mode === "item" ? (
-            <>
-              Kamu perlu masuk ke akun Juriscope terlebih dahulu untuk mengaktifkan
-              notifikasi perubahan tentang{" "}
-              <strong>“{authPrompt.item.title}”</strong>.
-            </>
-          ) : (
-            "Kamu perlu masuk terlebih dahulu untuk melihat dan mengelola daftar peraturan yang notifikasinya diaktifkan."
-          )
-        }
-        loginHref={`/masuk?callbackURL=${encodeURIComponent(authReturnUrl)}`}
-        onLogin={handleAuthLogin}
-        onClose={() => setAuthPrompt(null)}
-      />
+          )}
+        </section>
+      </div>
 
       {/* Floating Accessible Toast Notification */}
       {toast && (
@@ -1056,7 +771,7 @@ export function JelajahView({
         >
           <div className={styles.toastCard}>
             <span className={styles.toastIcon} aria-hidden="true">
-              {toast.tone === "success" ? <Check size={15} /> : <BellRing size={15} />}
+              <Check size={15} />
             </span>
             <span className={styles.toastMessage}>{toast.message}</span>
             <button
