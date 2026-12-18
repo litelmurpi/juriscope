@@ -265,7 +265,9 @@ describe("POST /api/chat/sessions/[id]/messages", () => {
     expect(body.citations).toHaveLength(2);
     expect(dbSelectQueue).toHaveLength(0);
     const savedAnswer = JSON.stringify(dbExecuteMock.mock.calls[0]);
-    expect(savedAnswer).toContain("Dihapus:");
-    expect(savedAnswer).toContain("Ditambahkan:");
+    expect(savedAnswer).toContain("Sebelumnya:");
+    expect(savedAnswer).toContain("Setiap orang dilarang merusak.");
+    expect(savedAnswer).toContain("Sekarang:");
+    expect(savedAnswer).toContain("Setiap orang wajib menjaga.");
   });
 });

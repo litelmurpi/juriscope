@@ -6,7 +6,7 @@ export type RegulationKindCode =
   | "permen"
   | "perda";
 
-export type RegulationChangeStatus = "Diubah" | "Baru" | "Berlaku" | "Rancangan";
+export type RegulationChangeStatus = "Diubah" | "Baru" | "Berlaku" | "Rancangan" | "Dicabut";
 
 export interface RegulationChangeItem {
   id: string;

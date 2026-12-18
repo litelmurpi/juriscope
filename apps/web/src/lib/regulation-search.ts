@@ -29,6 +29,63 @@ export function normalizeRegulationQuery(value: string) {
   return value.trim().replace(/\s+/g, " ").slice(0, 120);
 }
 
+/** Common Indonesian function words that should never decide whether a regulation matches. */
+export const INDONESIAN_STOP_WORDS: ReadonlySet<string> = new Set([
+  "ada", "adalah", "agar", "akan", "apa", "apakah", "atas", "atau", "bagaimana", "bagi", "berapa", "bisa",
+  "dalam", "dan", "dapat", "dari", "di", "dengan", "hal", "ini", "itu", "juga", "ke", "kepada", "mana",
+  "oleh", "pada", "para", "saja", "sebagai", "secara", "serta", "tentang", "terhadap", "tidak", "untuk",
+  "yang",
+]);
+
+/** Vowel-less legal acronyms that must stay searchable. */
+const LEGAL_ACRONYMS: ReadonlySet<string> = new Set([
+  "apbd", "apbn", "bphtb", "bpjs", "dprd", "kpk", "kuhap", "kuhp", "kuhper", "kuhpt", "npwp", "pbb", "phk",
+  "pkwt", "pkwtt", "pnbp", "ppn", "ppnbm", "pph", "rpjmd", "rpjmn", "rtrw", "skck",
+]);
+
+// ponytail: vowel-less tokens are gibberish only when 6+ letters, or 5+ letters with q/x/z (rare in
+// Indonesian acronyms); known legal acronyms are always kept. Add to LEGAL_ACRONYMS if one misfires.
+const looksLikeGibberish = (term: string) =>
+  /^[a-z]{5,}$/.test(term) && !/[aiueo]/.test(term) && !LEGAL_ACRONYMS.has(term) &&
+  (term.length >= 6 || /[qxz]/.test(term));
+
+/** Search terms that carry meaning: lowercased, without stop-words or vowel-less gibberish. */
+export function meaningfulSearchTerms(query: string) {
+  return query
+    .toLocaleLowerCase("id-ID")
+    .split(/[\s-]+/)
+    .map((term) => term.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter((term) => term && !INDONESIAN_STOP_WORDS.has(term) && !looksLikeGibberish(term));
+}
+
+/** Drops function words (e.g. "agar", "tidak") from discussion cluster labels; keeps the originals if nothing else remains. */
+export function readableKeywords(keywords: string[]) {
+  const meaningful = keywords.filter((keyword) => !INDONESIAN_STOP_WORDS.has(keyword.toLocaleLowerCase("id-ID")));
+  return meaningful.length ? meaningful : keywords;
+}
+
+/** Query sent to the catalog search; empty when nothing meaningful remains. */
+export function meaningfulSearchQuery(query: string) {
+  return meaningfulSearchTerms(normalizeRegulationQuery(query)).join(" ");
+}
+
+/**
+ * Display-side cleanup for catalog titles whose source glued header words together, e.g.
+ * "… tentang UNDANG-UNDANG REPUBLIK INDONESIANOMOR 4 TAHUN 2026TENTANGPERUBAHAN ATAS …".
+ */
+export function tidyRegulationTitle(title: string) {
+  return title
+    .replace(/\s+/g, " ")
+    .replace(
+      /\btentang\s+(?:UNDANG-UNDANG|PERATURAN[A-Z\s-]*?)\s+REPUBLIK\s+INDONESIA\s*NOMOR\s*\d+\s*TAHUN\s*\d{4}\s*TENTANG\s*/i,
+      "tentang ",
+    )
+    .replace(/INDONESIA(?=NOMOR\b)/g, "INDONESIA ")
+    .replace(/(\d{4})(?=TENTANG)/g, "$1 ")
+    .replace(/\bTENTANG(?=[A-Z])/g, "TENTANG ")
+    .trim();
+}
+
 export function buildReadHref(href: string): string {
   if (!href.startsWith("/pasal/")) return href;
 
@@ -61,7 +118,7 @@ export function toUnifiedPasalHref(href: string): string {
 }
 
 export function findRegulations(query: string) {
-  const terms = query.toLocaleLowerCase("id-ID").split(/[\s-]+/).filter(Boolean);
+  const terms = meaningfulSearchTerms(query);
   const articleNumber = query.match(/\bpasal\s+(\d+)\b/i)?.[1];
   const types = { uu: "Undang Undang", perda: "Peraturan Daerah", permen: "Peraturan Menteri" };
 
@@ -81,7 +138,7 @@ export function findRegulations(query: string) {
 }
 
 export function findLocalResults(query: string, limit: number): RegulationResult[] {
-  const terms = query.toLocaleLowerCase("id-ID").split(/[\s-]+/).filter(Boolean);
+  const terms = meaningfulSearchTerms(query);
   if (!terms.length) return [];
 
   const catalogMatches: RegulationResult[] = REGULATION_CHANGES.filter((item) => {

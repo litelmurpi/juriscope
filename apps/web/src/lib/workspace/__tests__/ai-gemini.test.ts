@@ -440,8 +440,10 @@ describe("generateWithGeminiDetailed & generateWithGemini", () => {
     expect(compareFallback.metadata.mode).toBe("fallback");
     expect(compareFallback.metadata.reason).toBeUndefined();
     expect(compareFallback.metadata.citations).toHaveLength(2);
-    expect(compareFallback.answer).toContain("Dihapus:");
-    expect(compareFallback.answer).toContain("Ditambahkan:");
+    expect(compareFallback.answer).toMatch(/Rumusan .+ berubah antara kedua versi\./);
+    expect(compareFallback.answer).toContain("Sebelumnya:");
+    expect(compareFallback.answer).toContain("Sekarang:");
+    expect(compareFallback.answer).not.toContain("Dihapus:");
   });
 
   it("keeps valid AI points and repairs loose excerpt indices instead of dropping to fallback when one citation is bad", () => {

@@ -587,6 +587,45 @@ export function buildChatReply(params: {
   return { metadata, answer: noSourceMessage };
 }
 
+const flatten = (text: string) => text.replace(/\s+/g, " ").replace(/\/\s+(?=atau\b)/g, "/").trim();
+
+const quoteExcerpt = (text: string, max = 220) => {
+  const flat = flatten(text);
+  return flat.length > max ? flat.slice(0, max).replace(/\s+\S*$/, "") + "…" : flat;
+};
+
+/** Splits article text into ayat/huruf/angka segments so changes can be quoted whole. */
+export function articleSegments(text: string) {
+  return flatten(text)
+    .split(/\s+(?=\(\d+[a-z]?\)\s)|\s+(?=[a-z]\.\s)|\s+(?=\d+[a-z]?\.\s)/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+}
+
+const segmentKey = (segment: string) => segment.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * Plain-Indonesian, quote-based description of how an article changed. Used when AI is unavailable:
+ * it quotes whole changed segments instead of listing raw diff tokens.
+ */
+export function describeTextChange(label: string, beforeText: string, afterText: string) {
+  const beforeSegments = articleSegments(beforeText);
+  const afterSegments = articleSegments(afterText);
+  const beforeKeys = new Set(beforeSegments.map(segmentKey));
+  const afterKeys = new Set(afterSegments.map(segmentKey));
+  const removed = beforeSegments.filter((segment) => !afterKeys.has(segmentKey(segment)));
+  const added = afterSegments.filter((segment) => !beforeKeys.has(segmentKey(segment)));
+  if (!removed.length && !added.length) return `Teks ${label} sama pada kedua versi.`;
+  const quote = (segments: string[]) => {
+    const shown = segments.slice(0, 2).map((segment) => `"${quoteExcerpt(segment)}"`).join(" ");
+    return segments.length > 2 ? `${shown} (dan ${segments.length - 2} bagian lain)` : shown;
+  };
+  const parts = [`Rumusan ${label} berubah antara kedua versi.`];
+  if (removed.length) parts.push((added.length ? "Sebelumnya: " : "Bagian yang tidak lagi termuat: ") + quote(removed));
+  if (added.length) parts.push((removed.length ? "Sekarang: " : "Bagian yang ditambahkan: ") + quote(added));
+  return parts.join(" ");
+}
+
 export function summarizeSources(
   sources: GroundingSource[],
   compare = sources.length > 1,
@@ -605,23 +644,18 @@ export function summarizeSources(
       : [];
   const risks = scanArticleRisks(before?.text ?? "", after?.text ?? "")
     .filter(({ code }) => Boolean(before && after) || code === "AMBIGUOUS_PHRASE");
-  const addition = changes.filter(({ type }) => type === "add").map(({ value }) => value.trim()).filter(Boolean);
-  const removal = changes.filter(({ type }) => type === "del").map(({ value }) => value.trim()).filter(Boolean);
   let summary = "Tidak ada kutipan sumber yang tersedia untuk sesi ini.";
   if (diffStatus === "added" && after) {
-    const excerpt = after.text.replace(/\s+/g, " ").trim().slice(0, 270);
-    summary = `${after.label} ditambahkan pada versi pembanding: "${excerpt}${after.text.length > 270 ? "…" : ""}"`;
+    summary = `${after.label} ditambahkan pada versi ini. Bunyinya: "${quoteExcerpt(after.text, 270)}"`;
   } else if (diffStatus === "deleted" && before) {
-    const excerpt = before.text.replace(/\s+/g, " ").trim().slice(0, 270);
-    summary = `${before.label} tidak termuat / dihapus pada versi pembanding: "${excerpt}${before.text.length > 270 ? "…" : ""}"`;
+    summary = `${before.label} tidak lagi termuat pada versi pembanding. Bunyi sebelumnya: "${quoteExcerpt(before.text, 270)}"`;
   } else if (compare && sources.length) {
-    summary = changes.length
-      ? [removal.length ? "Dihapus: " + removal.join(", ").slice(0, 400) + "." : "",
-        addition.length ? "Ditambahkan: " + addition.join(", ").slice(0, 400) + "." : ""].filter(Boolean).join(" ")
-      : "Teks yang dipilih sama pada kedua versi.";
+    summary = before && after
+      ? describeTextChange(after.label, before.text, after.text)
+      : `${(before ?? after)!.label} hanya tersedia pada satu versi: "${quoteExcerpt((before ?? after)!.text, 270)}"`;
   } else if (before || after) {
     const source = before ?? after!;
-    summary = source.label + ' memuat kutipan berikut: "' + source.text.slice(0, 270) + '"';
+    summary = `${source.label} berbunyi: "${quoteExcerpt(source.text, 270)}"`;
   }
   return { summary, changes, risks };
 }

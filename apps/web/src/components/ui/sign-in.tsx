@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
+import JuriscopeMark from '@/components/juriscope-mark';
 
 const GoogleIcon = () => (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 48 48">
@@ -12,13 +14,11 @@ const GoogleIcon = () => (
     </svg>
 );
 
-export interface Testimonial { avatarSrc: string; name: string; handle: string; text: string; }
 
 interface SignInPageProps {
   title?: React.ReactNode;
   description?: React.ReactNode;
   heroImageSrc?: string;
-  testimonials?: Testimonial[];
   onSignIn?: (event: React.FormEvent<HTMLFormElement>) => void;
   onGoogleSignIn?: () => void;
   onResetPassword?: () => void;
@@ -44,22 +44,10 @@ export const GlassInputWrapper = ({ children }: { children: React.ReactNode }) =
   <div className="rounded-2xl border border-border bg-foreground/5 backdrop-blur-sm transition-colors focus-within:border-foreground focus-within:bg-card">{children}</div>
 );
 
-const TestimonialCard = ({ testimonial, delay }: { testimonial: Testimonial, delay: string }) => (
-  <div className={`animate-testimonial ${delay} flex items-start gap-3 rounded-3xl bg-card/40 backdrop-blur-xl border border-white/10 p-5 w-64 max-w-full`}>
-    <img src={testimonial.avatarSrc} className="h-10 w-10 object-cover rounded-2xl" alt="avatar" />
-    <div className="text-sm leading-snug">
-      <p className="flex items-center gap-1 font-medium">{testimonial.name}</p>
-      <p className="text-muted-foreground">{testimonial.handle}</p>
-      <p className="mt-1 text-foreground/80">{testimonial.text}</p>
-    </div>
-  </div>
-);
-
 export const SignInPage: React.FC<SignInPageProps> = ({
   title = <span className="font-light text-foreground tracking-tighter">Selamat datang</span>,
   description = "Akses akun Anda dan lanjutkan perjalanan bersama kami",
   heroImageSrc,
-  testimonials = [],
   onSignIn,
   onGoogleSignIn,
   onResetPassword,
@@ -86,6 +74,10 @@ export const SignInPage: React.FC<SignInPageProps> = ({
       <section className="flex-1 flex items-center justify-center p-8">
         <div className="w-full max-w-md">
           <div className="flex flex-col gap-6">
+            <Link href="/" className="inline-flex w-fit items-center gap-2 text-foreground hover:opacity-80" aria-label="Kembali ke beranda Juriscope">
+              <JuriscopeMark size={22} />
+              <span className="font-serif text-xl leading-none tracking-tight">Juriscope</span>
+            </Link>
             <h1 className="animate-element animate-delay-100 text-4xl md:text-5xl font-semibold leading-tight">{title}</h1>
             <p className="animate-element animate-delay-200 text-muted-foreground">{description}</p>
             <form className="space-y-5" onSubmit={onSignIn} noValidate>
@@ -130,13 +122,6 @@ export const SignInPage: React.FC<SignInPageProps> = ({
           <div className="animate-slide-right animate-delay-300 absolute inset-4 rounded-3xl overflow-hidden">
             <div className="h-full w-full bg-cover bg-center grayscale" style={{ backgroundImage: `url(${heroImageSrc})` }}></div>
           </div>
-          {testimonials.length > 0 && (
-            <div className="absolute inset-x-4 bottom-8 flex gap-4 px-4 justify-center">
-              <div className="flex flex-1 min-w-0 max-w-64"><TestimonialCard testimonial={testimonials[0]} delay="animate-delay-1000" /></div>
-              {testimonials[1] && <div className="hidden xl:flex flex-1 min-w-0 max-w-64"><TestimonialCard testimonial={testimonials[1]} delay="animate-delay-1200" /></div>}
-              {testimonials[2] && <div className="hidden 2xl:flex flex-1 min-w-0 max-w-64"><TestimonialCard testimonial={testimonials[2]} delay="animate-delay-1400" /></div>}
-            </div>
-          )}
         </section>
       )}
     </div>

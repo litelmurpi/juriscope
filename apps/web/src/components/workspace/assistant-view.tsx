@@ -874,7 +874,6 @@ export function AssistantWorkspace({
       : {},
   );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const [shareHintOpen, setShareHintOpen] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [authModal, setAuthModal] = useState<AuthModalMode | null>(null);
@@ -1662,11 +1661,9 @@ export function AssistantWorkspace({
     return "Percakapan baru";
   }, [activeMockThreadId, activeSession, messages, titleOverrides]);
 
-  useEffect(() => {
-    if (!shareHintOpen) return;
-    const timer = window.setTimeout(() => setShareHintOpen(false), 2600);
-    return () => window.clearTimeout(timer);
-  }, [shareHintOpen]);
+  const composerPlaceholder = contextChip
+    ? "Tanya tentang pasal ini"
+    : "Tanyakan aturan, pasal, atau situasi hukummu";
 
   const composerElement = (
     <form
@@ -1714,7 +1711,7 @@ export function AssistantWorkspace({
 
       <div className="ws-composer-box flex items-end gap-2 rounded-[14px] border border-[var(--ws-border)] bg-[var(--ws-surface)] py-2 pl-4 pr-2 shadow-[0_2px_12px_rgba(17,18,17,0.05)]">
         <label htmlFor="assistant-question-input" className="sr-only">
-          Tanya tentang pasal ini
+          {composerPlaceholder}
         </label>
         <textarea
           ref={textareaRef}
@@ -1726,7 +1723,7 @@ export function AssistantWorkspace({
           onInput={syncTextareaHeight}
           onKeyDown={handleTextareaKeyDown}
           disabled={sending}
-          placeholder="Tanya tentang pasal ini"
+          placeholder={composerPlaceholder}
           className="ws-composer-textarea min-h-[38px] min-w-0 flex-1 overflow-y-hidden bg-transparent py-1.5 text-[16px] leading-[1.45] text-[var(--ws-ink)] placeholder:text-[var(--ws-ink-muted)] focus-visible:outline-none lg:text-[14px]"
         />
         <button
@@ -1973,30 +1970,6 @@ export function AssistantWorkspace({
                   {activeChatTitle}
                 </h1>
 
-                <div className="group relative shrink-0">
-                  <button
-                    type="button"
-                    aria-disabled="true"
-                    aria-describedby="chat-share-unavailable-tooltip"
-                    onClick={() => setShareHintOpen((prev) => !prev)}
-                    onBlur={() => setShareHintOpen(false)}
-                    className="inline-flex min-h-[36px] cursor-not-allowed items-center gap-1.5 rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3 text-[13px] font-semibold text-[var(--ws-ink-muted)]"
-                  >
-                    <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Bagikan</span>
-                  </button>
-                  <div
-                    id="chat-share-unavailable-tooltip"
-                    role="tooltip"
-                    className={`pointer-events-none absolute right-0 top-full z-30 mt-2 w-max max-w-[240px] rounded-[10px] border border-[var(--ws-border)] bg-[var(--ws-ink)] px-3 py-1.5 text-[12px] font-medium text-[var(--ws-surface)] shadow-[0_8px_20px_rgba(17,18,17,0.18)] ${
-                      shareHintOpen
-                        ? "opacity-100"
-                        : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-                    }`}
-                  >
-                    Fitur bagikan belum tersedia
-                  </div>
-                </div>
               </header>
 
               {/* Centered reading column */}

@@ -70,7 +70,8 @@ export async function POST(request: Request) {
     if (cached.success && (row?.mode !== "fallback" || !process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim())) {
       const mode = row?.mode === "fallback" ? "fallback" : "cache";
       return workspaceJson<z.infer<typeof aiExplainResponseSchema>>({
-        ...cached.data, sourceKind, changes, risks, mode, notice: mode === "fallback" ? fallbackNotice + " " + notice : notice,
+        // Fallback rows may predate the current wording; always describe from the live sources.
+        ...cached.data, ...(mode === "fallback" ? { summary } : {}), sourceKind, changes, risks, mode, notice: mode === "fallback" ? fallbackNotice + " " + notice : notice,
       });
     }
   }
@@ -93,7 +94,8 @@ export async function POST(request: Request) {
     ? { summary: output.summary, impact: output.impact, watchOut: output.watchOut, citations, mode: "ai" }
     : {
       mode: "fallback", summary,
-      impact: perspective ?? "Dampak khusus bagi " + personas[persona] + " belum dapat disimpulkan dari ringkasan otomatis ini.",
+      impact: perspective ?? "Penjelasan rinci dampaknya bagi " + personas[persona] +
+        " belum tersedia saat ini. Bacalah kutipan pasal di atas dan cocokkan dengan naskah resmi.",
       watchOut: risks.map(({ message }) => message), citations: excerptCitations(sources),
     };
   if (db && (structuredExplanation.mode === "ai" || example && !process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim())) {
