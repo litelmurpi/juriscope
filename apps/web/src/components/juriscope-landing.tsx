@@ -723,7 +723,7 @@ function Nav({
   login?: CnlLink | null
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
 }) {
-  const { data: session } = useSession()
+  const { data: session, isPending: sessionPending } = useSession()
   const activeUser = session?.user ?? null
   const [scrolled, setScrolled] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
@@ -815,17 +815,29 @@ function Nav({
           <MessageSquare size={15} aria-hidden="true" />
           <span>Tanya Juris</span>
         </a>
-        <div className="cnl-profile-wrap" ref={menuWrapRef}>
-          <button
-            type="button"
-            className="cnl-burger"
-            aria-label={open ? "Tutup menu" : "Buka menu"}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            onClick={() => setOpen((prev) => !prev)}
+        {!activeUser && !sessionPending && login?.href ? (
+          <a
+            className="cnl-pill cnl-signin"
+            href={login.href}
+            aria-current={currentPage === login.href ? "page" : undefined}
+            onClick={() => setOpen(false)}
           >
-            <Icon name={open ? "x" : "menu"} size={18} />
-          </button>
+            <LogIn size={15} aria-hidden="true" />
+            <span>{login.label || "Masuk"}</span>
+          </a>
+        ) : null}
+        {activeUser ? (
+          <div className="cnl-profile-wrap" ref={menuWrapRef}>
+            <button
+              type="button"
+              className="cnl-burger"
+              aria-label={open ? "Tutup menu" : "Buka menu"}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              onClick={() => setOpen((prev) => !prev)}
+            >
+              <Icon name={open ? "x" : "menu"} size={18} />
+            </button>
 
           {open ? (
             <div role="menu" aria-label="Menu navigasi dan akun" className="cnl-profile-menu">
@@ -932,7 +944,8 @@ function Nav({
               ) : null}
             </div>
           ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
       {loginGate.modal}
     </header>
