@@ -1783,4 +1783,95 @@ describe("researchChat & researchStateMessage", () => {
     expect(withArticle.sources[0].unitId).not.toContain("akn/id/act/law/");
     expect(withArticle.sources[0].href).toBe("https://pasal.id/dokumen-khusus#pasal-9");
   });
+
+  describe("regional citations, topic articles and follow-ups", () => {
+    function cachedLibrary(library: Record<string, { number: string; anchor: string; text: string }[]>) {
+      readCachedDocumentMock.mockImplementation(async (path: string) =>
+        library[path] ? { state: "ready", document: { id: path, nodes: [] } } : undefined);
+      flattenArticlesMock.mockImplementation((document: { id: string }) => library[document.id] ?? []);
+    }
+
+    it("keeps the region of Perda/Perbup/Perwali citations", () => {
+      expect(buildDeterministicQueries("Pajak apa yang diatur Perda Kabupaten Nunukan Nomor 1 Tahun 2024?"))
+        .toContain("perda-kab-nunukan 1 tahun 2024");
+      expect(buildDeterministicQueries("perwali kota salatiga nomor 11 tahun 2026 isinya apa"))
+        .toEqual(["perwali-kota-salatiga 11 tahun 2026"]);
+      expect(buildDeterministicQueries("Perda Provinsi Jawa Timur No. 8/2024"))
+        .toContain("perda-prov-jawa-timur 8 tahun 2024");
+      expect(buildDeterministicQueries("Peraturan Bupati Kab. Tana Tidung Nomor 11 Tahun 2023"))
+        .toContain("perbup-kab-tana-tidung 11 tahun 2023");
+      expect(buildDeterministicQueries("Perda 3/2020 tentang retribusi")).toContain("perda 3 tahun 2020");
+    });
+
+    it("reads a regional Perda from its region FRBR in the cache", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({
+        "akn/id/act/perda-kab-nunukan/2024/1": [
+          { number: "1", anchor: "pasal-1", text: "Dalam Peraturan Daerah ini yang dimaksud dengan Daerah adalah Kabupaten Nunukan." },
+          { number: "2", anchor: "pasal-2", text: "Jenis Pajak yang dipungut oleh Pemerintah Daerah terdiri atas: a. PBB-P2; b. BPHTB; c. PBJT; d. Pajak Reklame." },
+        ],
+      });
+      const result = await researchChat("pajak daerah apa saja yang diatur Perda Kabupaten Nunukan Nomor 1 Tahun 2024?", [], new AbortController().signal);
+      expect(result.state).toBe("ready");
+      expect(readCachedDocumentMock).toHaveBeenCalledWith("akn/id/act/perda-kab-nunukan/2024/1");
+      expect(result.sources[0].unitId).toBe("akn/id/act/perda-kab-nunukan/2024/1#pasal-2");
+      expect(result.sources[0].label).toBe("Pasal 2 PERDA Kabupaten Nunukan 1/2024");
+    });
+
+    it("answers PKWT duration from the governing articles without MCP or Gemini", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({
+        "akn/id/act/uu/2026/27": [
+          { number: "73", anchor: "pasal-73", text: "Perjanjian Kerja dibuat secara tertulis atau lisan." },
+          { number: "82", anchor: "pasal-82", text: "(2) Jangka waktu ditentukan paling lama 2 (dua) tahun dan hanya dapat diperpanjang 2 (dua) kali." },
+          { number: "310", anchor: "pasal-310", text: "Peraturan pelaksanaan dinyatakan masih tetap berlaku sepanjang tidak bertentangan." },
+        ],
+        "akn/id/act/pp/2021/35": [
+          { number: "8", anchor: "pasal-8", text: "(1) PKWT berdasarkan jangka waktu dapat dibuat untuk paling lama 5 (lima) tahun." },
+        ],
+      });
+      const result = await researchChat("berapa lama PKWT paling lama?", [], new AbortController().signal);
+      expect(result.state).toBe("ready");
+      expect(result.sources.map((source) => source.unitId).sort()).toEqual([
+        "akn/id/act/pp/2021/35#pasal-8", "akn/id/act/uu/2026/27#pasal-310", "akn/id/act/uu/2026/27#pasal-82",
+      ]);
+      expect(generateWithGeminiDetailedMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the previous answer's penalty article and adds the recidivism rules on a follow-up", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({
+        "akn/id/act/uu/2024/1": [
+          { number: "27A", anchor: "pasal-i-angka-9-pasal-27a", text: "Setiap Orang dengan sengaja menyerang kehormatan atau nama baik orang lain." },
+          { number: "45", anchor: "pasal-i-angka-16-pasal-45", text: "(4) menyerang kehormatan atau nama baik orang lain dipidana dengan pidana penjara paling lama 2 (dua) tahun." },
+        ],
+        "akn/id/act/uu/2023/1": [
+          { number: "23", anchor: "pasal-23", text: "(1) Pengulangan Tindak Pidana terjadi jika Setiap Orang melakukan Tindak Pidana kembali dalam waktu 5 (lima) tahun. (2) pidana penjara 4 (empat) tahun atau lebih." },
+          { number: "58", anchor: "pasal-58", text: "Faktor yang memperberat pidana meliputi: c. pengulangan Tindak Pidana." },
+          { number: "59", anchor: "pasal-59", text: "Pemberatan dapat ditambah paling banyak 1/3 (satu per tiga) dari maksimum ancaman pidana." },
+          { number: "100", anchor: "pasal-100", text: "Pidana mati diancamkan secara alternatif." },
+        ],
+      });
+      const result = await researchChat(
+        "kalau pelakunya mengulang perbuatan itu, ancaman pidananya jadi berapa?",
+        ["apa sanksi pencemaran nama baik di UU ITE terbaru?"],
+        new AbortController().signal,
+        { previousCitations: ["akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45", "pasal-9988-9"] },
+      );
+      expect(result.state).toBe("ready");
+      expect(result.sources.map((source) => source.unitId).sort()).toEqual([
+        "akn/id/act/uu/2023/1#pasal-23", "akn/id/act/uu/2023/1#pasal-58", "akn/id/act/uu/2023/1#pasal-59",
+        "akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45",
+      ]);
+    });
+
+    it("does not carry previous citations into an unrelated or explicit question", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({ "akn/id/act/uu/2024/1": [{ number: "45", anchor: "pasal-45", text: "Pidana penjara." }] });
+      await researchChat("Apa isi UU 15/2019?", ["sanksi ITE?"], new AbortController().signal,
+        { previousCitations: ["akn/id/act/uu/2024/1#pasal-45"] });
+      expect(readCachedDocumentMock).not.toHaveBeenCalledWith("akn/id/act/uu/2024/1");
+    });
+  });
 });
+

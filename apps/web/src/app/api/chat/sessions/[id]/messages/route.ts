@@ -46,12 +46,14 @@ async function buildGeneralTurn(
   }
   const overallDeadline = Date.now() + GENERAL_CHAT_BUDGET_MS;
   const researchDeadline = Math.min(overallDeadline - 30_000, Date.now() + GENERAL_RESEARCH_BUDGET_MS);
-  const history = (await db.select({ content: chatMessages.content }).from(chatMessages)
-    .where(and(eq(chatMessages.sessionId, sessionId), eq(chatMessages.ownerId, ownerId), eq(chatMessages.role, "user")))
-    .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)).limit(4))
-    .reverse().map(({ content }) => content);
+  const recent = await db.select({ role: chatMessages.role, content: chatMessages.content, answer: chatMessages.answer }).from(chatMessages)
+    .where(and(eq(chatMessages.sessionId, sessionId), eq(chatMessages.ownerId, ownerId)))
+    .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)).limit(8);
+  const history = recent.filter(({ role }) => role === "user").slice(0, 4).reverse().map(({ content }) => content);
+  // Only regulation unit ids of the latest answer; researchChat keeps them for linked follow-ups.
+  const previousCitations = recent.find(({ role }) => role === "assistant")?.answer?.citations?.map(({ unitId }) => unitId) ?? [];
 
-  const research = await researchChat(question, history, signal, { deadlineMs: researchDeadline });
+  const research = await researchChat(question, history, signal, { deadlineMs: researchDeadline, previousCitations });
   const officeholderQuery = isOfficeholderQuestion(question);
   const sources = officeholderQuery ? filterLatestClosingSources(research.sources) : research.sources;
   const passages = sources.map(({ label, side, text, context }) => ({
@@ -88,6 +90,11 @@ async function buildGeneralTurn(
             "Pisahkan fakta pengguna dari aturan dan petakan tanggal kasus sebelum memakai suatu versi. " +
             "Untuk pertanyaan lanjutan, gunakan previousQuestions hanya sebagai konteks percakapan, bukan bukti hukum atau fakta yang sudah terverifikasi. " +
             "Jika pengguna mengganti nomor aturan atau topik, dahulukan pertanyaan terbaru. " +
+            "Jika pertanyaan lanjutan menanyakan angka (misalnya ancaman pidana bila perbuatan diulang), terapkan aturan umum di sumber pada ancaman pidana perbuatan yang dibahas sebelumnya bila keduanya ada di sumber: " +
+            "sebutkan ancaman asalnya, hasil pemberatannya, dan syarat penerapan yang tertulis (misalnya ambang ancaman pidana minimal); jika syarat itu tidak terpenuhi menurut sumber, katakan dengan jelas. " +
+            "Jangan menutup dengan pertanyaan balik bila jawabannya dapat diberikan dari sumber. " +
+            "Jika dua sumber mengatur angka berbeda dan sumber yang lebih baru memuat ketentuan bahwa peraturan pelaksanaan lama tetap berlaku hanya sepanjang tidak bertentangan, " +
+            "jawab dengan angka dari peraturan yang lebih baru dan jelaskan bahwa angka lama yang bertentangan tidak lagi menjadi acuan, dengan bukti ketentuan tersebut. " +
             "Jika ada beberapa isu seperti upah dan PHK, bahas masing-masing dengan bukti sendiri; jangan melewatkan salah satunya. " +
             "Jangan menegaskan dugaan pengguna sebagai fakta dan jangan mengasumsikan hubungan kerja dari label mitra, driver, atau freelancer. " +
             "Jangan mengisi tenggat, hak, status terkini, atau putusan yang tidak didukung sumber. " +

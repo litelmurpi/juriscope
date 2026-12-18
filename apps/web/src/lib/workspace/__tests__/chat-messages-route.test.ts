@@ -270,4 +270,23 @@ describe("POST /api/chat/sessions/[id]/messages", () => {
     expect(savedAnswer).toContain("Sekarang:");
     expect(savedAnswer).toContain("Setiap orang wajib menjaga.");
   });
+
+  it("passes the latest answer's citations and only user turns as history to research", async () => {
+    dbSelectQueue.push([{ id: sessionId, ownerId, title: "Tanya Juris", context: { kind: "general" } }]);
+    dbSelectQueue.push([
+      { role: "assistant", content: "Pidana penjara paling lama 2 tahun.", answer: { mode: "ai", citations: [{ unitId: "akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45" }] } },
+      { role: "user", content: "apa sanksi pencemaran nama baik di UU ITE terbaru?", answer: null },
+    ]);
+    queueSavedMessage("fallback", { mode: "fallback", citations: [], reason: "no-source" });
+    researchChatMock.mockResolvedValueOnce({ state: "no-source", sources: [] });
+    const req = makeRequest("kalau pelakunya mengulang, ancamannya berapa?");
+    await POST(req, { params: Promise.resolve({ id: sessionId }) });
+    expect(researchChatMock).toHaveBeenCalledWith(
+      "kalau pelakunya mengulang, ancamannya berapa?",
+      ["apa sanksi pencemaran nama baik di UU ITE terbaru?"],
+      req.signal,
+      expect.objectContaining({ previousCitations: ["akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45"] }),
+    );
+  });
 });
+

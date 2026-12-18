@@ -71,4 +71,18 @@ describe("chat source selection", () => {
     expect(sources).toHaveLength(6);
     expect(sources[0].context).toContain("relevansi topik khusus belum ditemukan");
   });
+
+  it("ranks the enumerating article first for 'apa saja' questions in a regional Perda", () => {
+    const regional = "akn/id/act/perda-kab-nunukan/2024/1";
+    const articles = [
+      { number: "1", anchor: "pasal-1", text: "Pajak Daerah adalah kontribusi wajib kepada Daerah. Pajak Reklame adalah Pajak atas penyelenggaraan reklame. Pajak Daerah dipungut Daerah." },
+      { number: "2", anchor: "pasal-2", text: "Jenis Pajak yang dipungut oleh Pemerintah Daerah terdiri atas: a. PBB-P2; b. BPHTB; c. Pajak Reklame." },
+      { number: "44", anchor: "pasal-44", text: "Tarif Pajak MBLB ditetapkan sebesar 20% (dua puluh persen)." },
+    ];
+    const sources = selectChatDocumentSources(articles, articles.map((item) => node(item.anchor, "Pasal " + item.number)), regional,
+      "pajak daerah apa saja yang diatur Perda Kabupaten Nunukan Nomor 1 Tahun 2024?");
+    expect(sources[0].unitId).toBe(regional + "#pasal-2");
+    expect(sources[0].label).toBe("Pasal 2 PERDA Kabupaten Nunukan 1/2024");
+  });
 });
+

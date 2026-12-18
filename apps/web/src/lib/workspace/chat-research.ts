@@ -487,15 +487,33 @@ function buildOfficeholderAllowlistQueries(question: string, now: Date = new Dat
   ];
 }
 
+/** "<type> <number> tahun <year>"; regional types carry their region slug, e.g. "perda-kab-nunukan 1 tahun 2024". */
+const exactCitationQuery = /^([a-z]+(?:-[a-z]+)*) (\d+) tahun (\d{4})$/i;
+const regionalTypes: Record<string, string> = { perda: "perda", "peraturan daerah": "perda", perbup: "perbup", "peraturan bupati": "perbup", perwali: "perwali", "peraturan wali kota": "perwali", "peraturan walikota": "perwali", pergub: "pergub", "peraturan gubernur": "pergub" };
+const regionalLevels: Record<string, string> = { kabupaten: "kab", kab: "kab", kota: "kota", provinsi: "prov", prov: "prov" };
+
+/** Regional citations name the region before the number; the catalog keeps it in the FRBR type (perda-kab-nunukan). */
+function regionalCitations(text: string): { query: string; key: string }[] {
+  return Array.from(text.matchAll(/\b(perda|perbup|perwali|pergub|peraturan\s+(?:daerah|bupati|wali\s*kota|gubernur))\s+(kabupaten|kab|kota|provinsi|prov)\.?\s+(\p{L}+(?:[\s-]+\p{L}+){0,3}?)\s+(?:no(?:mor)?\.?\s*)?(\d+)\s*(?:\/|tahun)\s*(\d{4})\b/giu), (match) => {
+    const type = regionalTypes[match[1].toLowerCase().replace(/\s+/g, " ")];
+    const region = match[3].toLowerCase().split(/[\s-]+/).join("-");
+    return { query: `${type}-${regionalLevels[match[2].toLowerCase()]}-${region} ${match[4]} tahun ${match[5]}`, key: `${match[4]}/${match[5]}` };
+  });
+}
+
 /** Builds deterministic search queries strictly from allowlisted legal topics, regulation citations, and office titles (never raw user tokens). */
 export function buildDeterministicQueries(question: string, history: string[] = [], now: Date = new Date()): string[] {
   const candidates: string[] = [];
   const collectFromText = (rawText: string) => {
+    // Matched before PII scrubbing, which removes "Kabupaten X"/"Kota X"; a full citation is public.
+    const regional = regionalCitations(rawText);
+    candidates.push(...regional.map(({ query }) => query));
     const scrubbed = stripPiiForMatching(rawText);
     if (/\b(?:uud\s*(?:1945|'45)?|undang-undang\s+dasar)\b/i.test(scrubbed)) {
       candidates.push("UUD 1945");
     }
     for (const match of scrubbed.matchAll(/\b(UU|PP|PERPPU|PERPRES|KEPPRES|INPRES|PERMEN[A-Z]*|PERDA|PERGUB|PERBUP|PERWALI|POJK|PBI)\s+(?:No(?:mor)?\.?\s*)?(\d+)\s*(?:\/|Tahun)\s*(\d{4})\b/gi)) {
+      if (/^PER(?:DA|GUB|BUP|WALI)$/i.test(match[1]) && regional.some(({ key }) => key === `${match[2]}/${match[3]}`)) continue;
       candidates.push(`${match[1]} ${match[2]} tahun ${match[3]}`);
     }
     for (const { pattern, queries } of LEGAL_TOPIC_ALLOWLIST) {
@@ -612,27 +630,66 @@ function collectClosingNodes(nodes: OfficialNode[], insideElucidation = false): 
   return closing;
 }
 
-/** Carry only public regulation citations into a clearly linked follow-up, never personal history. */
-export function resolveResearchQuestion(question: string, history: string[]): string {
-  const citations = (text: string) => buildDeterministicQueries(text).filter((query) => /^[a-z]+ \d+ tahun \d{4}$/i.test(query));
-  if (citations(question).length || isDeterministicOffTopic(question) ||
+const citationsIn = (text: string) => buildDeterministicQueries(text).filter((query) => exactCitationQuery.test(query));
+const researchTopics = (text: string) => [
+  /\b(?:pekerja|buruh|kerja|ketenagakerjaan|mitra|phk|gaji|upah|cuti)\b/i,
+  /\b(?:pajak|pph|ppn|npwp)\b/i,
+  /\b(?:umkm|izin usaha|perizinan|usaha mikro)\b/i,
+  /\b(?:pidana|penipuan|pencurian|korupsi)\b/i,
+].flatMap((pattern, index) => pattern.test(text) ? [index] : []);
+
+/** Earlier user questions this one continues, newest first; empty unless the question is a linked follow-up. */
+function linkedHistory(question: string, history: string[]): string[] {
+  if (citationsIn(question).length || isDeterministicOffTopic(question) ||
     /\b(?:ganti topik|topik baru|beralih|sekarang bahas|soal pajak|tentang pajak)\b/i.test(question) ||
-    !/\b(?:lalu|terus|tadi|tersebut|aturan ini|uu itu|kalau|bagaimana dengan|gimana kalau)\b/i.test(question)) return question;
-  const topics = (text: string) => [
-    /\b(?:pekerja|buruh|kerja|ketenagakerjaan|mitra|phk|gaji|upah|cuti)\b/i,
-    /\b(?:pajak|pph|ppn|npwp)\b/i,
-    /\b(?:umkm|izin usaha|perizinan|usaha mikro)\b/i,
-    /\b(?:pidana|penipuan|pencurian|korupsi)\b/i,
-  ].flatMap((pattern, index) => pattern.test(text) ? [index] : []);
-  const currentTopics = topics(question);
+    !/\b(?:lalu|terus|tadi|tersebut|aturan ini|uu itu|kalau|bagaimana dengan|gimana kalau)\b/i.test(question)) return [];
+  const currentTopics = researchTopics(question);
+  const linked: string[] = [];
   for (const previous of history.slice(-4).reverse()) {
     if (isDeterministicOffTopic(previous) || /\b(?:ganti topik|topik baru|beralih)\b/i.test(previous)) break;
-    const previousTopics = topics(previous);
+    const previousTopics = researchTopics(previous);
     if (currentTopics.length && previousTopics.length && !currentTopics.some((topic) => previousTopics.includes(topic))) break;
-    const refs = citations(previous);
+    linked.push(previous);
+  }
+  return linked;
+}
+
+/** Carry only public regulation citations into a clearly linked follow-up, never personal history. */
+export function resolveResearchQuestion(question: string, history: string[]): string {
+  for (const previous of linkedHistory(question, history)) {
+    const refs = citationsIn(previous);
     if (refs.length) return question + "\nRujukan percakapan sebelumnya: " + refs.join("; ") + ".";
   }
   return question;
+}
+
+type ArticleTarget = { path: string; articles: string[] };
+
+/** Topics whose governing articles are known; they are read from the cached official text. */
+const TOPIC_ARTICLE_TARGETS: { pattern: RegExp; requires?: RegExp; targets: ArticleTarget[] }[] = [
+  {
+    // UU 27/2026 Pasal 82 sets the PKWT term; Pasal 310 keeps older implementing rules (PP 35/2021) only where consistent.
+    pattern: /\b(?:pkwt|perjanjian kerja waktu tertentu|karyawan kontrak|pegawai kontrak|pekerja kontrak)\b/i,
+    targets: [{ path: "akn/id/act/uu/2026/27", articles: ["82", "310"] }, { path: "akn/id/act/pp/2021/35", articles: ["8"] }],
+  },
+  {
+    // KUHP: Pasal 23 defines repeat offending, Pasal 58-59 set the aggravation.
+    pattern: /\b(?:mengulang(?:i)?|pengulangan|residivis|diulang(?:i)?|berulang kali)\b/i,
+    requires: /\b(?:pidana(?:nya)?|pelaku(?:nya)?|penjara|hukuman(?:nya)?|sanksi(?:nya)?|dipidana)\b/i,
+    targets: [{ path: "akn/id/act/uu/2023/1", articles: ["23", "58", "59"] }],
+  },
+];
+
+/** Regulation articles the previous answer cited, e.g. "akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45". */
+function previousAnswerTargets(unitIds: string[]): ArticleTarget[] {
+  const byPath = new Map<string, Set<string>>();
+  for (const unitId of unitIds) {
+    const match = /^(akn\/id\/act\/[a-z0-9-]+\/\d{4}\/[a-z0-9-]+)#(?:.*-)?pasal-(\d{1,4}[a-z]?)$/i.exec(unitId);
+    if (!match) continue;
+    const articles = byPath.get(match[1]) ?? new Set<string>();
+    byPath.set(match[1], articles.add(match[2].toUpperCase()));
+  }
+  return [...byPath].slice(0, 2).map(([path, articles]) => ({ path, articles: [...articles].slice(0, 6) }));
 }
 
 function cachedCitationSources(document: OfficialDocument, path: string, question: string): GroundingSource[] {
@@ -643,7 +700,7 @@ export async function researchChat(
   question: string,
   history: string[],
   requestSignal: AbortSignal,
-  options?: { deadlineMs?: number; now?: Date },
+  options?: { deadlineMs?: number; now?: Date; previousCitations?: string[] },
 ) {
   const token = (process.env.PASAL_MCP_TOKEN || process.env.PASAL_ID_TOKEN)?.trim();
   const sources: GroundingSource[] = [];
@@ -654,21 +711,34 @@ export async function researchChat(
   try {
     const officeholderQuery = isOfficeholderQuestion(question);
     const retrievalQuestion = resolveResearchQuestion(question, history);
-    const exactQueries = buildDeterministicQueries(retrievalQuestion).filter((query) => /^[a-z]+ \d+ tahun \d{4}$/i.test(query));
+    const exactQueries = buildDeterministicQueries(retrievalQuestion).filter((query) => exactCitationQuery.test(query));
     if (!officeholderQuery && !enactmentQuestionPattern.test(question)) {
+      const linked = linkedHistory(question, history);
+      const withArticles = (text: string, articles: string[]) => [text, ...articles.map((article) => "pasal " + article)].join("\n");
+      // A follow-up keeps the articles the previous answer cited (e.g. the defamation penalty) in scope.
+      const carried = linked.length && !exactQueries.length ? previousAnswerTargets(options?.previousCitations ?? []) : [];
+      const topical = citationsIn(question).length ? [] : TOPIC_ARTICLE_TARGETS
+        .filter(({ pattern, requires }) => pattern.test(question) && (!requires || requires.test([question, ...linked].join(" "))))
+        .flatMap(({ targets }) => targets);
+      const targets = [
+        ...carried.map(({ path, articles }) => ({ path, question: withArticles([retrievalQuestion, ...linked.slice(0, 1)].join("\n"), articles) })),
+        ...topical.map(({ path, articles }) => ({ path, question: withArticles(retrievalQuestion, articles) })),
+        ...exactQueries.map((query) => {
+          const match = exactCitationQuery.exec(query)!;
+          return { path: `akn/id/act/${match[1].toLowerCase()}/${match[3]}/${match[2]}`, question: retrievalQuestion };
+        }),
+      ].filter((target, index, all) => all.findIndex(({ path }) => path === target.path) === index).slice(0, 3);
       const cachedGroups: GroundingSource[][] = [];
-      for (const query of exactQueries) {
-        const match = /^([a-z]+) (\d+) tahun (\d{4})$/i.exec(query)!;
-        const path = `akn/id/act/${match[1].toLowerCase()}/${match[3]}/${match[2]}`;
-        const cached = await raceWithAbort(readCachedDocument(path), signal);
+      for (const target of targets) {
+        const cached = await raceWithAbort(readCachedDocument(target.path), signal);
         if (cached) {
-          const grounded = cachedCitationSources(cached.document, path, retrievalQuestion);
+          const grounded = cachedCitationSources(cached.document, target.path, target.question);
           if (grounded.length) {
             cachedGroups.push(grounded);
           }
         }
       }
-      if (cachedGroups.length && cachedGroups.length === exactQueries.length) {
+      if (cachedGroups.length && cachedGroups.length === targets.length) {
         const selected: GroundingSource[] = [];
         for (let index = 0; index < 6 && selected.length < 6; index++) {
           for (const group of cachedGroups) if (group[index] && selected.length < 6) selected.push(group[index]);
@@ -715,7 +785,7 @@ export async function researchChat(
       ? planResult.data.queries
       : buildDeterministicQueries(question, history, options?.now);
     const citationQueries = buildDeterministicQueries(question)
-      .filter((query) => /^[a-z]+ \d+ tahun \d{4}$/i.test(query));
+      .filter((query) => exactCitationQuery.test(query));
     const yearQueries = officeholderQuery ? buildOfficeholderAllowlistQueries(question, options?.now) : [];
     const rawQueries = currentPerformanceCase
       ? ["UU 27 tahun 2026", "pemutusan hubungan kerja surat peringatan"]
@@ -733,7 +803,7 @@ export async function researchChat(
     const call = await connect(token, signal);
     const [results, knownEmploymentLaw] = await Promise.all([
       Promise.all(queries.map(async (query) =>
-        searchResults.parse(await call("search_legal", { query, limit: 5 })).results)),
+        searchResults.parse(await call("search_legal", { query: exactCitationQuery.test(query) ? query.replace(/-/g, " ") : query, limit: 5 })).results)),
       currentPerformanceCase
         ? call("get_law_context", { law: "UU 27 tahun 2026", detail: "summary" })
           .then((value) => lawContext.parse(value)).catch(() => undefined)

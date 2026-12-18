@@ -7,7 +7,9 @@ const filler = new Set("uu pp perppu perpres undang undangundang nomor no tahun 
 
 function topicalQuery(question: string) {
   const normalizedQuestion = question.replace(/\b(gaji|upah|phk|cuti|pesangon|pekerja|buruh)(?:nya|ku|mu)\b/gi, "$1");
-  const cleaned = normalizedQuestion.replace(/\bpasal\s+(\d+[a-z]?|[ivxlcdm]+)\b/gi, "");
+  const cleaned = normalizedQuestion.replace(/\bpasal\s+(\d+[a-z]?|[ivxlcdm]+)\b/gi, "")
+    // The region in a regional citation names the document, not the topic.
+    .replace(/\b(?:kabupaten|kab|kota|provinsi|prov)\.?\s+\p{L}+(?:[\s-]+\p{L}+){0,3}?\s+(?:no(?:mor)?\.?\s*)?\d+/giu, "");
   const terms = [...new Set((cleaned.toLowerCase().match(/\p{L}+/gu) ?? []).filter((word) => word.length > 2 && !filler.has(word)))];
   const expanded = [...terms];
   const aspects: string[][] = [];
@@ -15,6 +17,8 @@ function topicalQuery(question: string) {
     [/\b(?:phk|dipecat|pemecatan|pesangon|pemutusan)\b/i, ["pemutusan", "hubungan", "kerja", "pesangon"]],
     [/\b(?:gaji|upah|penghasilan|dibayar|bayaran)\b/i, ["upah", "pengupahan", "pembayaran"]],
     [/\b(?:cuti|libur|istirahat|lembur)\b/i, ["cuti", "istirahat", "lembur", "waktu", "kerja"]],
+    // "Apa saja ..." asks for an enumeration, usually stated as "jenis ... terdiri atas".
+    [/\b(?:apa saja|jenis apa|jenis-jenis|macam-macam)\b/i, ["jenis", "terdiri"]],
     [/\b(?:ojol|freelance|freelancer|gig|pekerja digital|mitra platform)\b/i, ["pekerja", "buruh", "hubungan", "kerja", "perjanjian"]],
   ];
   for (const [pattern, words] of aliases) {
@@ -69,6 +73,10 @@ export function selectChatDocumentSources(articles: Article[], nodes: OfficialNo
   }
   // Keep one overview passage for mixed questions; reserve the remaining slots for the topic.
   if (!requested.length && /\b(?:tentang apa|mengatur apa|gambaran|isinya apa)\b/i.test(question)) add(windows[0]);
+  // Every explicitly requested article gets its best window, even without topical overlap.
+  if (requested.length) {
+    for (const article of eligible) add(ranked.find((window) => window.article === article) ?? windows.find((window) => window.article === article)!);
+  }
   // Give each requested issue a source before filling the remaining slots.
   for (const aspect of aspects) {
     const relevant = ranked.find((window) => {
@@ -82,7 +90,12 @@ export function selectChatDocumentSources(articles: Article[], nodes: OfficialNo
   if (!ranked.length) {
     for (const article of eligible.slice(0, 6)) add(windows.find((window) => window.article === article)!);
   }
-  const [, , , type, year, number] = path.split("/");
+  const [, , , typeSlug, year, number] = path.split("/");
+  // "perda-kab-nunukan" reads as "PERDA Kabupaten Nunukan".
+  const regional = /^([a-z]+)-(kab|kota|prov)-(.+)$/.exec(typeSlug);
+  const type = regional
+    ? `${regional[1].toUpperCase()} ${({ kab: "Kabupaten", kota: "Kota", prov: "Provinsi" } as Record<string, string>)[regional[2]]} ${regional[3].split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")}`
+    : typeSlug.toUpperCase();
   return selected.map(({ article, text }) => {
     const location = locations.get(article.anchor);
     const nested = location?.labels.filter((label) => /^(?:LAMPIRAN|Pasal|Angka)\b/i.test(label)) ?? [];
@@ -90,7 +103,7 @@ export function selectChatDocumentSources(articles: Article[], nodes: OfficialNo
     return {
       unitId: path + "#" + article.anchor,
       href: "/pasal/" + path + "#" + article.anchor,
-      label: `Pasal ${article.number} ${type.toUpperCase()} ${number}/${year}${scope}`,
+      label: `Pasal ${article.number} ${type} ${number}/${year}${scope}`,
       side: "after" as const, text,
       context: "Cuplikan terpilih dari naskah asli resmi, bukan keseluruhan peraturan atau teks konsolidasi. " +
         (location?.heading ? "Bagian dokumen: " + location.heading + ". " : "") +
