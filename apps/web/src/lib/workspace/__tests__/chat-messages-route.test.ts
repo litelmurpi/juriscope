@@ -117,6 +117,17 @@ describe("POST /api/chat/sessions/[id]/messages", () => {
     }]);
   }
 
+  it("welcomes a greeting without querying legal sources or calling Gemini", async () => {
+    dbSelectQueue.push([{ id: sessionId, ownerId, context: { kind: "general" } }]);
+    queueSavedMessage("Halo! Aku Juris.", { mode: "fallback", citations: [] });
+    const response = await POST(makeRequest("halo"), { params: Promise.resolve({ id: sessionId }) });
+    expect(response.status).toBe(200);
+    expect(researchChatMock).not.toHaveBeenCalled();
+    expect(generateWithGeminiDetailedMock).not.toHaveBeenCalled();
+    const stored = JSON.stringify(dbExecuteMock.mock.calls[0]);
+    expect(stored).toContain("Kamu tidak harus tahu nomor pasalnya dulu");
+  });
+
   it("restores legacy 200 fallback on article session when resolveChatContext returns <500 without querying history", async () => {
     dbSelectQueue.push([{
       id: sessionId,

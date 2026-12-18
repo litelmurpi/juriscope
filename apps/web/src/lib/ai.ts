@@ -755,7 +755,7 @@ export async function generateWithGeminiDetailed<T>(
   const totalBudgetMs = Math.max(1, options?.timeoutMs ?? 30_000);
   const callDeadline = Date.now() + totalBudgetMs;
   const models = getGeminiModelChain(options?.enableFallback !== false);
-  const retriesPerModel = Math.max(0, options?.maxRetries ?? 1);
+  const retriesPerModel = Math.min(1, Math.max(0, options?.maxRetries ?? 1));
   const attemptCapMs = Math.max(1, options?.attemptTimeoutMs ?? Math.min(14_000, totalBudgetMs));
   const google = createGoogleGenerativeAI({ apiKey });
 
@@ -764,17 +764,18 @@ export async function generateWithGeminiDetailed<T>(
 
   for (let mIdx = 0; mIdx < models.length; mIdx++) {
     const modelId = models[mIdx];
+    // Reserve an equal share for every model, even if the primary keeps timing out.
+    const modelDeadline = Date.now() + Math.max(1, Math.floor((callDeadline - Date.now()) / (models.length - mIdx)));
     for (let attempt = 0; attempt <= retriesPerModel; attempt++) {
       if (options?.signal?.aborted) return { ok: false, reason: "ai-unavailable" };
-      const remaining = callDeadline - Date.now();
-      if (remaining <= 0) {
-        return { ok: false, reason: sawQuotaFailure && !sawNonQuotaFailure ? "ai-limited" : "ai-unavailable" };
-      }
+      const remaining = Math.min(callDeadline, modelDeadline) - Date.now();
+      if (remaining <= 0) break;
 
       const perAttemptMs = Math.max(1, Math.min(attemptCapMs, remaining));
       const timeoutSignal = AbortSignal.timeout(perAttemptMs);
       const abortSignal = options?.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
 
+      const attemptStarted = Date.now();
       try {
         const { object } = await generateObject({
           model: google(modelId),
@@ -786,6 +787,7 @@ export async function generateWithGeminiDetailed<T>(
           system,
           prompt: JSON.stringify(input),
         });
+        console.info("Gemini generation completed", { model: modelId, attempt: attempt + 1, elapsedMs: Date.now() - attemptStarted });
         return { ok: true, data: object };
       } catch (error) {
         const status = extractErrorStatus(error);
@@ -801,6 +803,7 @@ export async function generateWithGeminiDetailed<T>(
             name: error.name,
             status,
             reason: attemptReason,
+            elapsedMs: Date.now() - attemptStarted,
           });
         }
 
@@ -810,7 +813,7 @@ export async function generateWithGeminiDetailed<T>(
 
         const transient = isTransientGeminiFailure(error, status, false);
         if (transient && attempt < retriesPerModel) {
-          const backoffMs = Math.min(250 * (attempt + 1), Math.max(0, callDeadline - Date.now() - 500));
+          const backoffMs = Math.min(250 * (attempt + 1), Math.max(0, Math.min(callDeadline, modelDeadline) - Date.now() - 500));
           if (backoffMs > 0) {
             const okToContinue = await sleepWithAbort(backoffMs, options?.signal);
             if (!okToContinue) return { ok: false, reason: "ai-unavailable" };

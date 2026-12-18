@@ -78,6 +78,14 @@ export type AssistantSimulationMode = "loading" | "gagal" | "rujukan" | null;
 type FeedbackVote = "up" | "down" | null;
 type AuthModalMode = "chat" | "compare" | "account";
 
+class ChatRequestError extends Error {}
+
+function chatRequestError(status: number) {
+  return new ChatRequestError(status === 503
+    ? "Koneksi penyimpanan percakapan sedang terganggu. Coba lagi sebentar."
+    : "Jawaban belum bisa dimuat. Pertanyaanmu bisa dikirim ulang.");
+}
+
 const AUTH_MODAL_COPY: Record<
   AuthModalMode,
   {
@@ -1263,7 +1271,7 @@ export function AssistantWorkspace({
             setAuthModal("chat");
             return;
           }
-          if (!response.ok) throw new Error("Sesi belum bisa dibuat.");
+          if (!response.ok) throw chatRequestError(response.status);
           const session: ChatSession = await response.json();
           sessionIdRef.current = session.id;
         }
@@ -1279,7 +1287,7 @@ export function AssistantWorkspace({
           setAuthModal("chat");
           return;
         }
-        if (!response.ok) throw new Error("Jawaban belum bisa dimuat.");
+        if (!response.ok) throw chatRequestError(response.status);
         const data = (await response.json()) as {
           mode?: ChatMessage["mode"];
           reason?: ChatMessage["reason"];
@@ -1301,8 +1309,10 @@ export function AssistantWorkspace({
         setMessages((prev) => [...prev, assistantMessage]);
         setSourcesOpenByMessage((prev) => ({ ...prev, [msgId]: false }));
         if (!activeSession) router.replace(`/asisten/${id}`);
-      } catch {
-        setSendError("Jawaban belum bisa dimuat. Pertanyaanmu bisa dikirim ulang.");
+      } catch (error) {
+        setSendError(error instanceof ChatRequestError
+          ? error.message
+          : "Jawaban belum bisa dimuat. Pertanyaanmu bisa dikirim ulang.");
         setFailedRetryState({ question: trimmed, attempt });
       } finally {
         sendingRef.current = false;

@@ -6,7 +6,9 @@ import {
   type GroundingSource,
 } from "../ai";
 import { flattenArticles, getOfficialDocument } from "../official-document";
-import type { OfficialNode } from "../official-document/types";
+import { selectChatDocumentSources } from "./chat-source-selection";
+import { readCachedDocument } from "../official-document/cache";
+import type { OfficialDocument, OfficialNode } from "../official-document/types";
 import { regulationPath } from "../pasal-id";
 
 const endpoint = "https://mcp.pasal.id/mcp";
@@ -55,8 +57,15 @@ const readResult = z.object({
   law: lawContext.shape.law,
   sections: z.array(z.object({
     pasal_number: z.string().nullish(),
+    label: z.string().nullish(),
+    kind: z.string().optional(),
     content_text: z.string().nullish(),
-  })),
+  }).transform((section) => ({
+    ...section,
+    // Current MCP responses identify sections by label; keep legacy responses compatible.
+    pasal_number: section.kind && section.kind !== "pasal" ? undefined
+      : section.pasal_number ?? section.label?.trim().match(/^Pasal\s+(\d{1,4}[A-Z]?|[IVXLCDM]+)$/i)?.[1],
+  }))),
 });
 
 type McpFailureKind = "limited" | "unavailable" | "not-found";
@@ -407,6 +416,10 @@ function stripPiiForMatching(text: string): string {
 
 const LEGAL_TOPIC_ALLOWLIST: { pattern: RegExp; queries: string[] }[] = [
   {
+    pattern: /\b(?:perampasan|penyitaan|dirampas|disita)\s+(?:aset|harta|barang(?:\s+bukti)?)\b/i,
+    queries: ["perampasan aset", "penyitaan barang bukti"],
+  },
+  {
     pattern: /\b(?:phk|pemutusan hubungan kerja|dipecat|memecat|pesangon|surat peringatan|sp\s*[123]|kinerja|hubungan industrial)\b/i,
     queries: ["pemutusan hubungan kerja pesangon", "ketenagakerjaan"],
   },
@@ -599,6 +612,33 @@ function collectClosingNodes(nodes: OfficialNode[], insideElucidation = false): 
   return closing;
 }
 
+/** Carry only public regulation citations into a clearly linked follow-up, never personal history. */
+export function resolveResearchQuestion(question: string, history: string[]): string {
+  const citations = (text: string) => buildDeterministicQueries(text).filter((query) => /^[a-z]+ \d+ tahun \d{4}$/i.test(query));
+  if (citations(question).length || isDeterministicOffTopic(question) ||
+    /\b(?:ganti topik|topik baru|beralih|sekarang bahas|soal pajak|tentang pajak)\b/i.test(question) ||
+    !/\b(?:lalu|terus|tadi|tersebut|aturan ini|uu itu|kalau|bagaimana dengan|gimana kalau)\b/i.test(question)) return question;
+  const topics = (text: string) => [
+    /\b(?:pekerja|buruh|kerja|ketenagakerjaan|mitra|phk|gaji|upah|cuti)\b/i,
+    /\b(?:pajak|pph|ppn|npwp)\b/i,
+    /\b(?:umkm|izin usaha|perizinan|usaha mikro)\b/i,
+    /\b(?:pidana|penipuan|pencurian|korupsi)\b/i,
+  ].flatMap((pattern, index) => pattern.test(text) ? [index] : []);
+  const currentTopics = topics(question);
+  for (const previous of history.slice(-4).reverse()) {
+    if (isDeterministicOffTopic(previous) || /\b(?:ganti topik|topik baru|beralih)\b/i.test(previous)) break;
+    const previousTopics = topics(previous);
+    if (currentTopics.length && previousTopics.length && !currentTopics.some((topic) => previousTopics.includes(topic))) break;
+    const refs = citations(previous);
+    if (refs.length) return question + "\nRujukan percakapan sebelumnya: " + refs.join("; ") + ".";
+  }
+  return question;
+}
+
+function cachedCitationSources(document: OfficialDocument, path: string, question: string): GroundingSource[] {
+  return selectChatDocumentSources(flattenArticles(document), document.nodes, path, question);
+}
+
 export async function researchChat(
   question: string,
   history: string[],
@@ -607,14 +647,40 @@ export async function researchChat(
 ) {
   const token = (process.env.PASAL_MCP_TOKEN || process.env.PASAL_ID_TOKEN)?.trim();
   const sources: GroundingSource[] = [];
-  if (!token) return { sources, state: "unavailable" as const };
   const researchDeadline = options?.deadlineMs ?? Date.now() + 65_000;
   const remainingMs = () => Math.max(0, researchDeadline - Date.now());
   if (requestSignal.aborted || remainingMs() <= 0) return { sources, state: "unavailable" as const };
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(Math.max(1, remainingMs()))]);
   try {
     const officeholderQuery = isOfficeholderQuestion(question);
-    const planResult = await generateWithGeminiDetailed(queryPlan,
+    const retrievalQuestion = resolveResearchQuestion(question, history);
+    const exactQueries = buildDeterministicQueries(retrievalQuestion).filter((query) => /^[a-z]+ \d+ tahun \d{4}$/i.test(query));
+    if (!officeholderQuery && !enactmentQuestionPattern.test(question)) {
+      const cachedGroups: GroundingSource[][] = [];
+      for (const query of exactQueries) {
+        const match = /^([a-z]+) (\d+) tahun (\d{4})$/i.exec(query)!;
+        const path = `akn/id/act/${match[1].toLowerCase()}/${match[3]}/${match[2]}`;
+        const cached = await raceWithAbort(readCachedDocument(path), signal);
+        if (cached) {
+          const grounded = cachedCitationSources(cached.document, path, retrievalQuestion);
+          if (grounded.length) {
+            cachedGroups.push(grounded);
+          }
+        }
+      }
+      if (cachedGroups.length && cachedGroups.length === exactQueries.length) {
+        const selected: GroundingSource[] = [];
+        for (let index = 0; index < 6 && selected.length < 6; index++) {
+          for (const group of cachedGroups) if (group[index] && selected.length < 6) selected.push(group[index]);
+        }
+        console.info("Chat research", { stage: "cached-citation", sourceCount: selected.length });
+        return { sources: selected, state: "ready" as const };
+      }
+    }
+    if (!token) return { sources, state: "unavailable" as const };
+    const planResult = exactQueries.length && !officeholderQuery && !enactmentQuestionPattern.test(question)
+      ? { ok: true as const, data: { scope: "legal" as const, queries: exactQueries } }
+      : await generateWithGeminiDetailed(queryPlan,
       "Klasifikasikan pertanyaan terbaru pengguna (`question`) ke salah satu `scope`: " +
       "`legal` jika membahas hukum, peraturan perundang-undangan, pasal, hak atau kewajiban hukum, prosedur hukum, " +
       "aturan, syarat, dan kewenangan jabatan maupun lembaga negara menurut peraturan (misalnya kewenangan Presiden menurut UUD 1945), " +
@@ -645,9 +711,11 @@ export async function researchChat(
       /\b(?:kinerja(?:nya)?|target kerja|surat peringatan)\b/i.test(relatedQuestions);
     const currentPerformanceCase = performanceDismissal && !/\b20\d{2}\b/.test(relatedQuestions);
     const mentionsUud1945 = /\b(?:uud\s*(?:1945|'45)?|undang-undang\s+dasar)\b/i.test(question);
-    const plannedQueries = planResult.ok
+    const plannedQueries = planResult.ok && planResult.data.queries.length
       ? planResult.data.queries
       : buildDeterministicQueries(question, history, options?.now);
+    const citationQueries = buildDeterministicQueries(question)
+      .filter((query) => /^[a-z]+ \d+ tahun \d{4}$/i.test(query));
     const yearQueries = officeholderQuery ? buildOfficeholderAllowlistQueries(question, options?.now) : [];
     const rawQueries = currentPerformanceCase
       ? ["UU 27 tahun 2026", "pemutusan hubungan kerja surat peringatan"]
@@ -655,10 +723,12 @@ export async function researchChat(
         ? [...yearQueries, ...plannedQueries].slice(0, 4)
         : mentionsUud1945
           ? ["UUD 1945", ...plannedQueries].slice(0, 2)
-          : plannedQueries;
-    const queries = [...new Set(rawQueries.map((query) => query.trim().toLowerCase()))]
+          : [...citationQueries, ...plannedQueries].slice(0, 2);
+    const validQueries = (items: string[]) => [...new Set(items.map((query) => query.trim().toLowerCase()))]
       .filter((query) => /^\p{L}[\p{L}\d /.-]{2,99}$/u.test(query) && !/\d{5,}/.test(query));
-    if (!queries.length) return { sources, state: "no-source" as const };
+    const planned = validQueries(rawQueries);
+    const queries = planned.length ? planned : validQueries(buildDeterministicQueries(question, history, options?.now));
+    if (!queries.length) return { sources, state: !planResult.ok ? planResult.reason : "ai-unavailable" as const };
 
     const call = await connect(token, signal);
     const [results, knownEmploymentLaw] = await Promise.all([
@@ -749,8 +819,7 @@ export async function researchChat(
             "Kembalikan readings kosong jika tidak ada kandidat kredibel.",
             { question, history, choices },
             { signal, timeoutMs: Math.min(24_000, Math.max(1, remainingMs())), attemptTimeoutMs: 10_000, maxRetries: 1 });
-    const forceOfficeholderOrUud = officeholderQuery || mentionsUud1945;
-    let rawReadings = selectedResult.ok && (selectedResult.data.readings.length > 0 || !forceOfficeholderOrUud)
+    let rawReadings = selectedResult.ok && selectedResult.data.readings.length > 0
       ? selectedResult.data.readings
       : buildDeterministicReadings(question, found, choices, needsClosingBlock);
     if (officeholderQuery && asksSubstantivePowers && choices.length > 0) {
@@ -882,6 +951,25 @@ export async function researchChat(
       outcome.reason instanceof McpFailure && outcome.reason.kind === "limited");
     const allMcpFailed = outcomes.length > 0 && outcomes.every((outcome) =>
       outcome.status === "rejected" && outcome.reason instanceof McpFailure && outcome.reason.kind === "unavailable");
+    // An amendment may use Roman article numbers that selection or the catalog
+    // cannot resolve. Fall back to actual PDF articles for the explicitly named law.
+    if (!sources.length && !officeholderQuery && !limited && !allMcpFailed) {
+      const explicitQueries = buildDeterministicQueries(question);
+      const exactChoice = choices.find(({ context }) => {
+        const citation = /^([A-Z]+)\s+(\d+)\/(\d{4})$/i.exec(context.law.citation.trim());
+        return citation && explicitQueries.includes(`${citation[1]} ${citation[2]} tahun ${citation[3]}`.toLowerCase());
+      });
+      const path = exactChoice && canonicalPath(exactChoice.context.law);
+      if (exactChoice && path && remainingMs() > 0 && !signal.aborted) {
+        const official = await raceWithAbort(getOfficialDocument(path,
+          officialPdfMirrors[path] ?? exactChoice.context.law.source?.pdf_url ?? undefined), signal);
+        if (official.state !== "ready") {
+          return { sources, state: "unavailable" as const };
+        }
+        sources.push(...cachedCitationSources(official.document, path, question));
+        return { sources, state: sources.length ? "ready" as const : "no-source" as const };
+      }
+    }
     return {
       sources,
       state: sources.length ? "ready" as const
@@ -913,7 +1001,7 @@ export function researchStateMessage(state: ResearchChatState): string {
     case "limited":
       return "Kuota pembacaan katalog peraturan sedang tercapai. Coba lagi nanti atau buka pasal yang ingin ditanyakan.";
     case "no-source":
-      return "Saya belum menemukan teks resmi yang cukup untuk menjawab. Sebutkan topik atau nomor aturan jika kamu mengetahuinya.";
+      return "Aku belum mendapatkan kutipan pasal yang cukup untuk memastikan jawabannya. Ini belum berarti topik tersebut tidak diatur. Coba persempit konteks kasusnya, atau cari topiknya melalui Jelajahi regulasi.";
     case "unavailable":
     case "ready":
       return "Sumber hukum sedang tidak bisa diakses. Coba lagi nanti atau buka pasal yang ingin ditanyakan.";

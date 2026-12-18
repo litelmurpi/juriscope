@@ -122,6 +122,7 @@ try {
     const frbr = regulationPath(input)?.toLowerCase();
     if (!frbr) {
       console.error("Skip invalid FRBR:", input);
+      process.exitCode = 1;
       continue;
     }
 
@@ -129,6 +130,7 @@ try {
     const meta = await getRegulation(frbr);
     if (meta.state !== "ready") {
       console.error(JSON.stringify({ frbr, step: "metadata", status: meta.state }));
+      process.exitCode = 1;
       continue;
     }
     readyWorks.set(frbr, meta);
@@ -158,11 +160,13 @@ try {
       }
       if (!docResult) {
         console.error(JSON.stringify({ frbr, step: "extract", status: "failed" }));
+        process.exitCode = 1;
         continue;
       }
       await writeCachedDocument(docResult, true);
     }
 
+    if (docAction === "cached") await writeCachedDocument(docResult, true);
     readyDocs.set(frbr, docResult.document);
     await discoverVersionPair(frbr, meta.work).catch(() => undefined);
 

@@ -45,6 +45,45 @@ describe("getOfficialDocument candidate fallback", () => {
     writeCachedDocumentMock.mockResolvedValue(true);
   });
 
+  function cachedDocument(frbr: string, url: string) {
+    return {
+      state: "ready" as const,
+      document: { frbr, sources: [{ url, role: "body" as const, pages: 1 }], pageCount: 1,
+        extraction: { method: "text-layer" as const, parserVersion: "test", extractedAt: "2026-12-17T00:00:00Z", coverage: 1, issues: [] }, nodes: [] },
+      outline: [],
+    };
+  }
+
+  it("uses a matching explicit PDF cache without downloading or fetching metadata", async () => {
+    const url = "https://peraturan.go.id/files/cache-match.pdf";
+    const cached = cachedDocument("akn/id/act/uu/2019/15", url);
+    readCachedDocumentMock.mockResolvedValue(cached);
+    expect(await getOfficialDocument(cached.document.frbr, url)).toEqual(cached);
+    expect(extractOfficialDocumentMock).not.toHaveBeenCalled();
+    expect(getRegulationMock).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("does not reuse a different PDF and persists only metadata-confirmed sources (%s)", async (confirmed) => {
+    const frbr = confirmed ? "akn/id/act/uu/2019/16" : "akn/id/act/uu/2019/17";
+    const url = "https://peraturan.go.id/files/correct-source.pdf";
+    readCachedDocumentMock.mockResolvedValue(cachedDocument(frbr, "https://peraturan.go.id/files/other.pdf"));
+    const fresh = cachedDocument(frbr, url);
+    extractOfficialDocumentMock.mockResolvedValue(fresh);
+    getRegulationMock.mockResolvedValue({ state: "ready", sourceUrl: confirmed ? url : null, sourceCandidates: confirmed ? [url] : [] });
+    expect(await getOfficialDocument(frbr, url)).toEqual(fresh);
+    expect(extractOfficialDocumentMock).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(writeCachedDocumentMock).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+  });
+
+  it("rejects an untrusted explicit URL even if a document is cached", async () => {
+    readCachedDocumentMock.mockResolvedValue(cachedDocument("akn/id/act/uu/2019/18", "https://example.com/doc.pdf"));
+    const result = await getOfficialDocument("akn/id/act/uu/2019/18", "https://example.com/doc.pdf");
+    expect(result.state).toBe("failed");
+    expect(readCachedDocumentMock).not.toHaveBeenCalled();
+    expect(extractOfficialDocumentMock).not.toHaveBeenCalled();
+  });
+
   it("falls back to the next official candidate when the first candidate fails extraction", async () => {
     const primaryUrl = "https://peraturan.bpk.go.id/Download/1/uu-1-2026.pdf";
     const secondaryUrl = "https://peraturan.go.id/files/uu-1-2026.pdf";

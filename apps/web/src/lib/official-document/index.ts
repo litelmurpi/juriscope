@@ -96,9 +96,15 @@ export function getOfficialDocument(frbrPath: string, officialPdf?: string): Pro
 }
 
 async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise<OfficialDocumentResult> {
-  if (!officialPdf) {
-    const cached = await readCachedDocument(frbr);
-    if (cached) return cached;
+  if (officialPdf) {
+    try { validateSource(officialPdf); } catch {
+      return { state: "failed", reason: "no-source", sourceUrl: null };
+    }
+  }
+  const cached = await readCachedDocument(frbr);
+  if (cached && (!officialPdf || cached.document.sources.some(({ url }) => new URL(url).href === new URL(officialPdf).href))) {
+    console.info("Official document cache", { hit: true });
+    return cached;
   }
   const key = officialPdf ? frbr + " " + officialPdf : frbr;
   const failure = failures.get(key);
@@ -121,8 +127,11 @@ async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise
       failures.delete(key);
       failures.set(key, { expires: Date.now() + 5 * 60_000, result });
       if (failures.size > 128) failures.delete(failures.keys().next().value!);
-    } else if (!officialPdf) {
-      scheduleWriteCachedDocument(result);
+    } else {
+      const metadata = officialPdf ? await getRegulation(frbr).catch(() => undefined) : undefined;
+      const confirmed = !officialPdf || metadata?.state === "ready" &&
+        [metadata.sourceUrl, ...metadata.sourceCandidates].some((url) => url === officialPdf);
+      if (confirmed) scheduleWriteCachedDocument(result);
     }
     return result;
   } finally {
