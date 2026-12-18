@@ -91,7 +91,10 @@ async function buildGeneralTurn(
             "Untuk pertanyaan lanjutan, gunakan previousQuestions hanya sebagai konteks percakapan, bukan bukti hukum atau fakta yang sudah terverifikasi. " +
             "Jika pengguna mengganti nomor aturan atau topik, dahulukan pertanyaan terbaru. " +
             "Jika pertanyaan lanjutan menanyakan angka (misalnya ancaman pidana bila perbuatan diulang), terapkan aturan umum di sumber pada ancaman pidana perbuatan yang dibahas sebelumnya bila keduanya ada di sumber: " +
-            "sebutkan ancaman asalnya, hasil pemberatannya, dan syarat penerapan yang tertulis (misalnya ambang ancaman pidana minimal); jika syarat itu tidak terpenuhi menurut sumber, katakan dengan jelas. " +
+            "bandingkan sendiri ancaman asal dengan setiap alternatif syarat penerapan yang tertulis (misalnya ambang pidana penjara dan ambang kategori denda; gunakan nilai kategori dari sumber), cukup satu alternatif terpenuhi, dan buka summary dengan kesimpulan tegas dari perbandingan itu " +
+            "(misalnya '**Tidak otomatis diperberat.** Ancaman asalnya ... di bawah ambang ... sehingga ...' atau '**Bisa naik menjadi paling lama ...**'), lalu sebutkan angka hasil pemberatan bila syaratnya terpenuhi; " +
+            "letakkan pengecualian atau ketergantungan pada fakta sebagai satu catatan singkat setelah kesimpulan, jangan menggantikan kesimpulan dengan kata 'dapat' atau 'bergantung'. " +
+            "Untuk pertanyaan seperti ini followUp hanya merangkum kesimpulan dan catatannya, tanpa pertanyaan balik. " +
             "Jangan menutup dengan pertanyaan balik bila jawabannya dapat diberikan dari sumber. " +
             "Jika dua sumber mengatur angka berbeda dan sumber yang lebih baru memuat ketentuan bahwa peraturan pelaksanaan lama tetap berlaku hanya sepanjang tidak bertentangan, " +
             "jawab dengan angka dari peraturan yang lebih baru dan jelaskan bahwa angka lama yang bertentangan tidak lagi menjadi acuan, dengan bukti ketentuan tersebut. " +

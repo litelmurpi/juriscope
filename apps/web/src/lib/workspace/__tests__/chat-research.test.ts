@@ -1849,6 +1849,7 @@ describe("researchChat & researchStateMessage", () => {
           { number: "23", anchor: "pasal-23", text: "(1) Pengulangan Tindak Pidana terjadi jika Setiap Orang melakukan Tindak Pidana kembali dalam waktu 5 (lima) tahun. (2) pidana penjara 4 (empat) tahun atau lebih." },
           { number: "58", anchor: "pasal-58", text: "Faktor yang memperberat pidana meliputi: c. pengulangan Tindak Pidana." },
           { number: "59", anchor: "pasal-59", text: "Pemberatan dapat ditambah paling banyak 1/3 (satu per tiga) dari maksimum ancaman pidana." },
+          { number: "79", anchor: "pasal-79", text: "(1) Pidana denda paling banyak ditetapkan berdasarkan: c. kategori III, Rp50.000.000,00." },
           { number: "100", anchor: "pasal-100", text: "Pidana mati diancamkan secara alternatif." },
         ],
       });
@@ -1860,7 +1861,7 @@ describe("researchChat & researchStateMessage", () => {
       );
       expect(result.state).toBe("ready");
       expect(result.sources.map((source) => source.unitId).sort()).toEqual([
-        "akn/id/act/uu/2023/1#pasal-23", "akn/id/act/uu/2023/1#pasal-58", "akn/id/act/uu/2023/1#pasal-59",
+        "akn/id/act/uu/2023/1#pasal-23", "akn/id/act/uu/2023/1#pasal-58", "akn/id/act/uu/2023/1#pasal-59", "akn/id/act/uu/2023/1#pasal-79",
         "akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45",
       ]);
     });

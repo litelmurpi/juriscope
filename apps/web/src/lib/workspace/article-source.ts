@@ -96,19 +96,25 @@ export function relocatedArticleSources(
   articles: { number: string; anchor: string; text: string }[],
   explainedNumber: string,
   path: string,
+  explainedAnchor?: string,
 ): GroundingSource[] {
-  const base = /^(\d{1,4})[A-Z]*$/i.exec(explainedNumber.trim())?.[1];
+  // Only a plain article can lose content to inserted ones; 27B is a sibling of 27A, not its destination.
+  const base = /^(\d{1,4})$/.exec(explainedNumber.trim())?.[1];
   if (!base) return [];
-  const isInserted = (number: string) => new RegExp(`^${base}[A-Z]{1,2}$`, "i").test(number) &&
-    number.toUpperCase() !== explainedNumber.trim().toUpperCase();
-  const inserted = articles.filter((article) => isInserted(article.number) && article.text.trim()).slice(0, 4);
+  // Omnibus amendments nest each amended law under its own article ("pasal-81-angka-15-pasal-59"): stay inside it.
+  const container = (anchor: string) => anchor.toLowerCase().replace(/(?:-angka-\d+)?-?pasal-[0-9a-z]+$/, "");
+  const scope = explainedAnchor === undefined ? undefined : container(explainedAnchor);
+  const inScope = (article: { anchor: string }) => scope === undefined || container(article.anchor) === scope;
+  const isInserted = (number: string) => new RegExp(`^${base}[A-Z]{1,2}$`, "i").test(number);
+  const scoped = articles.filter(inScope);
+  const inserted = scoped.filter((article) => isInserted(article.number) && article.text.trim()).slice(0, 4);
   if (!inserted.length) return [];
   const cites = new RegExp(`\\bPasal\\s+(?:${inserted.map(({ number }) => number).join("|")})\\b`, "i");
   const source = (article: { number: string; anchor: string }, text: string, context: string): GroundingSource => ({
     unitId: path + "#" + article.anchor, label: "Pasal " + article.number, href: "/regulasi/" + path + "#" + article.anchor,
     side: "after", text: text.slice(0, 4800), context,
   });
-  const penalties = articles.filter((article) => !isInserted(article.number) && article.number !== explainedNumber && cites.test(article.text))
+  const penalties = scoped.filter((article) => !isInserted(article.number) && article.number !== explainedNumber && cites.test(article.text))
     .slice(0, 2).flatMap((article) => {
       const passages = article.text.split(/\n(?=\(\d{1,4}[a-z]?\)(?:\s|$))/i);
       const kept = new Set(passages.filter((passage) => cites.test(passage)));
@@ -132,11 +138,11 @@ export function relocatedArticleSources(
   ];
 }
 
-async function relocatedSources(path: string | null | undefined, label: string) {
+async function relocatedSources(path: string | null | undefined, label: string, anchor?: string) {
   const number = /^Pasal\s+(\S+)/i.exec(label)?.[1];
   if (!path || !number) return [];
   const document = await getOfficialDocument(path).catch(() => undefined);
-  return document?.state === "ready" ? relocatedArticleSources(flattenArticles(document.document), number, path) : [];
+  return document?.state === "ready" ? relocatedArticleSources(flattenArticles(document.document), number, path, anchor) : [];
 }
 
 export async function resolveArticleDiffContext(
@@ -222,6 +228,6 @@ export async function resolveArticleDiffContext(
   // Only when the amendment dropped ayat from this article: their content may now sit in inserted articles.
   const amended = options?.withRelocated && pair.before && pair.before.regulationRef !== pair.after.regulationRef &&
     [...ayat(pair.before.text)].some((number) => !afterAyat.has(number));
-  const related = amended ? await relocatedSources(regulationPath(pair.after.regulationRef), pair.after.label) : [];
+  const related = amended ? await relocatedSources(regulationPath(pair.after.regulationRef), pair.after.label, pair.after.href.split("#")[1]) : [];
   return { ...pair, related, opponentMeta };
 }

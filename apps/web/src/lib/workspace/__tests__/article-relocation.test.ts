@@ -48,6 +48,18 @@ describe("relocatedArticleSources", () => {
 
   it("adds nothing when the amendment inserted no sibling article", () => {
     expect(relocatedArticleSources(articles, "28", path)).toEqual([]);
-    expect(relocatedArticleSources(articles, "27A", path).map(({ label }) => label)).toEqual(["Pasal 27B", "Pasal 45"]);
+    expect(relocatedArticleSources(articles, "27A", path)).toEqual([]);
+  });
+
+  it("stays inside the amended law of an omnibus amendment", () => {
+    const omnibus = [
+      { number: "59", anchor: "pasal-81-angka-15-pasal-59", text: "(1) PKWT hanya dapat dibuat untuk pekerjaan tertentu." },
+      { number: "59A", anchor: "pasal-81-angka-16-pasal-59a", text: "PKWT berakhir demi hukum." },
+      { number: "59A", anchor: "pasal-82-angka-3-pasal-59a", text: "Ketentuan jaminan sosial lain." },
+      { number: "185", anchor: "pasal-81-angka-60-pasal-185", text: "(1) Pelanggaran Pasal 59A dipidana." },
+      { number: "90", anchor: "pasal-82-angka-9-pasal-90", text: "(1) Pelanggaran Pasal 59A dikenai denda." },
+    ];
+    const sources = relocatedArticleSources(omnibus, "59", "akn/id/act/uu/2023/6", "pasal-81-angka-15-pasal-59");
+    expect(sources.map(({ unitId }) => unitId.split("#")[1])).toEqual(["pasal-81-angka-16-pasal-59a", "pasal-81-angka-60-pasal-185"]);
   });
 });

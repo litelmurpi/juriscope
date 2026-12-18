@@ -96,7 +96,9 @@ export async function POST(request: Request) {
       "Jika muatan pasal lama tidak ada lagi di pasal ini tetapi termuat di sumber tersebut, jelaskan bahwa ketentuannya dipindahkan atau dirumuskan ulang ke pasal itu " +
       "(sebutkan nomornya), bukan dihapus atau tidak lagi dipidana, dan jangan menyebut penghapusan tanpa menyebut pemindahannya."
     : "";
-  const output = await generateGrounded(resultSchema, promptGuidance + relocationGuidance, groundingSources, { persona: personas[persona] });
+  const output = await generateGrounded(resultSchema, promptGuidance + relocationGuidance, groundingSources, { persona: personas[persona] },
+    // NoObjectGenerated/503/JSON parse are transient: one retry inside the same 18 s budget.
+    { timeoutMs: 18_000, attemptTimeoutMs: 12_000, maxRetries: 1 });
   const citations = output && checkedCitations(groundingSources, output.evidence);
   const structuredExplanation: CachedAiExplanation = output && citations
     ? { summary: output.summary, impact: output.impact, watchOut: output.watchOut, citations, mode: "ai" }

@@ -673,10 +673,10 @@ const TOPIC_ARTICLE_TARGETS: { pattern: RegExp; requires?: RegExp; targets: Arti
     targets: [{ path: "akn/id/act/uu/2026/27", articles: ["82", "310"] }, { path: "akn/id/act/pp/2021/35", articles: ["8"] }],
   },
   {
-    // KUHP: Pasal 23 defines repeat offending, Pasal 58-59 set the aggravation.
+    // KUHP: Pasal 23 defines repeat offending (prison or fine-category threshold), Pasal 58-59 set the aggravation, Pasal 79 the fine categories.
     pattern: /\b(?:mengulang(?:i)?|pengulangan|residivis|diulang(?:i)?|berulang kali)\b/i,
     requires: /\b(?:pidana(?:nya)?|pelaku(?:nya)?|penjara|hukuman(?:nya)?|sanksi(?:nya)?|dipidana)\b/i,
-    targets: [{ path: "akn/id/act/uu/2023/1", articles: ["23", "58", "59"] }],
+    targets: [{ path: "akn/id/act/uu/2023/1", articles: ["23", "58", "59", "79"] }],
   },
 ];
 
