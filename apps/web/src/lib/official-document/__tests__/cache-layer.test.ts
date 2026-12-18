@@ -100,6 +100,29 @@ describe("multi-tier official document, metadata, pairing, and diff caches", () 
     expect(readHit).toBe(hit);
   });
 
+  it("keeps a partial document briefly in memory and rejects durable partial rows and writes", async () => {
+    const partial = makeReadyDoc("akn/id/act/uu/2024/97");
+    partial.document.extraction.issues.push("Berkas PDF dari katalog tidak dapat dimuat: https://peraturan.go.id/lampiran.pdf");
+    const execute = vi.fn().mockResolvedValue([{
+      payload: gzipSync(JSON.stringify(partial.document)).toString("base64"),
+      outline: partial.outline,
+    }]);
+    getDbMock.mockReturnValue({ execute });
+
+    expect(await writeCachedDocument(partial, true)).toBe(false);
+    expect(execute).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      rememberCachedDocument(partial);
+      expect(await readCachedDocument(partial.document.frbr)).toBe(partial);
+      vi.advanceTimersByTime(15_001);
+      expect(await readCachedDocument(partial.document.frbr)).toBeUndefined();
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("enforces L1 LRU capacity of 24 documents", () => {
     for (let i = 1; i <= 26; i++) {
       rememberCachedDocument(makeReadyDoc(`akn/id/act/uu/2024/${i}`));

@@ -5,7 +5,7 @@ import { buildPageLayout, extractPageRawData, readLayout } from "../layout";
 
 const { getDocument, sourceResponses } = vi.hoisted(() => ({
   getDocument: vi.fn(),
-  sourceResponses: new Map<string, { body: string; type: string } | "hang" | "tls">(),
+  sourceResponses: new Map<string, { body: string; type: string; delayMs?: number } | "hang" | "tls">(),
 }));
 vi.mock("unpdf", () => ({ getResolvedPDFJS: async () => ({ getDocument }) }));
 vi.mock("../source", async (importOriginal) => ({
@@ -18,7 +18,11 @@ vi.mock("../source", async (importOriginal) => ({
         headers: { "content-type": "application/pdf" },
       }) };
     }
-    return { url, response: Object.assign(Readable.from([Buffer.from(source?.body ?? "%PDF-1.7")]),
+    const response = Readable.from((async function* () {
+      if (source?.delayMs) await new Promise((resolve) => setTimeout(resolve, source.delayMs));
+      yield Buffer.from(source?.body ?? "%PDF-1.7");
+    })());
+    return { url, response: Object.assign(response,
       { headers: source ? { "content-type": source.type } : {} }) };
   },
 }));
@@ -199,6 +203,29 @@ describe("official PDF extraction without OCR", () => {
         document: { pageCount: 1, extraction: { issues: [expect.stringContaining("/lampiran.pdf")] } },
         outline: [expect.objectContaining({ label: "Pasal 1" })],
       });
+    } finally {
+      timeout.mockRestore();
+      sourceResponses.clear();
+    }
+  });
+
+  it.each(["batang%20tubuh%202.pdf", "part-2.pdf", "part-2%20dan%20lampiran.pdf"])("lets a slow required PDF finish after optional links time out (%s)", async (filename) => {
+    const setTimer = globalThis.setTimeout;
+    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, ms) => setTimer(callback, ms === 10_000 ? 15 : ms));
+    sourceResponses.set("/catalogue", {
+      body: `<a href="/main.pdf">PDF</a><a href="/${filename}">Part 2</a><a href="/lampiran.pdf">Lampiran</a>`,
+      type: "text/html",
+    });
+    sourceResponses.set("/" + filename, { body: "%PDF-1.7 distinct part", type: "application/pdf", delayMs: 50 });
+    sourceResponses.set("/lampiran.pdf", "hang");
+    setPages([["Pasal 1", "Ketentuan pertama."]]);
+    try {
+      const result = await extractOfficialDocument(frbr, "https://peraturan.go.id/catalogue", undefined, AbortSignal.timeout(1000));
+      expect(result).toMatchObject({ state: "ready", document: {
+        pageCount: 2,
+        sources: [{ url: "https://peraturan.go.id/main.pdf" }, { url: "https://peraturan.go.id/" + filename }],
+        extraction: { issues: [expect.stringContaining("/lampiran.pdf")] },
+      } });
     } finally {
       timeout.mockRestore();
       sourceResponses.clear();

@@ -16,7 +16,7 @@ import {
 import type { OfficialDiffApiResponse } from "./diff-types";
 import { MAX_ON_DEMAND_PAGES, parserVersion } from "./extract";
 import { characterCount, garbledTextLayerLines, isGarbledTextLayerLine, isOfficialPdfArtifact, repairOcrLines } from "./layout";
-import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
+import { missingCatalogPdfs, type OfficialDocument, type OfficialDocumentResult, type OfficialNode } from "./types";
 
 type Ready = Extract<OfficialDocumentResult, { state: "ready" }>;
 export type ReadyDiffPayload = Extract<OfficialDiffApiResponse, { state: "ready" }>;
@@ -24,6 +24,7 @@ export type ReadyDiffPayload = Extract<OfficialDiffApiResponse, { state: "ready"
 export const DIFF_CACHE_VERSION = "official-diff-v7";
 export const legacyParserVersions = ["official-layout-6", "official-layout-5"] as const;
 const DOC_L1_TTL_MS = 30 * 60_000;
+const PARTIAL_DOC_L1_TTL_MS = 15_000;
 const DOC_L1_MAX_ENTRIES = 24;
 const DOC_L1_MAX_BYTES = 48 * 1024 * 1024;
 const META_L1_TTL_MS = 30 * 60_000;
@@ -181,11 +182,14 @@ export function peekMemoryCachedDocument(frbr: string, version = parserVersion):
 export function rememberCachedDocument(result: Ready): void {
   const key = result.document.frbr.replace(/^\//, "").toLowerCase();
   const store = getCacheStore();
+  const partial = missingCatalogPdfs(result.document).length > 0;
+  const existing = store.docs.get(key);
+  if (partial && existing && existing.expires > Date.now() && !missingCatalogPdfs(existing.result.document).length) return;
   deleteDocFromL1(store, key);
   const estimatedBytes = Buffer.byteLength(JSON.stringify(result.document), "utf8");
   store.docs.set(key, {
     result,
-    expires: Date.now() + DOC_L1_TTL_MS,
+    expires: Date.now() + (partial ? PARTIAL_DOC_L1_TTL_MS : DOC_L1_TTL_MS),
     bytes: estimatedBytes,
   });
   store.docBytes += estimatedBytes;
@@ -205,11 +209,13 @@ export async function readLocalDocument(frbr: string, version = parserVersion) {
   try {
     const result: Ready = JSON.parse(await readFile(localPath(frbr), "utf8"));
     if (result.state === "ready" && result.document.frbr === frbr &&
-        result.document.extraction.parserVersion === version) return cleanCachedDocument(result);
+        result.document.extraction.parserVersion === version &&
+        !missingCatalogPdfs(result.document).length) return cleanCachedDocument(result);
   } catch { /* Optional cache can be absent or stale. */ }
 }
 
 export async function writeLocalDocument(result: Ready) {
+  if (missingCatalogPdfs(result.document).length) return;
   const filename = localPath(result.document.frbr);
   const temporary = filename + "." + randomUUID();
   await mkdir(dirname(filename), { recursive: true });
@@ -252,7 +258,8 @@ export async function readCachedDocument(
       if (row) {
         const document: OfficialDocument = JSON.parse((await decompress(Buffer.from(row.payload, "base64"))).toString("utf8"));
         const result: Ready = { state: "ready", document, outline: row.outline };
-        if (versions.some((version) => document.extraction.parserVersion === version) && usable(result)) {
+        if (versions.some((version) => document.extraction.parserVersion === version) &&
+            !missingCatalogPdfs(document).length && usable(result)) {
           cleanCachedDocument(result);
           rememberCachedDocument(result);
           return result;
@@ -288,7 +295,7 @@ export function selectNodes(nodes: OfficialNode[], ids: string[]) {
 const parserVersionNumber = Number(/(\d+)$/.exec(parserVersion)?.[1] ?? 0);
 
 export async function writeCachedDocument(result: Ready, pinned = false) {
-  if (result.document.extraction.parserVersion !== parserVersion) return false;
+  if (result.document.extraction.parserVersion !== parserVersion || missingCatalogPdfs(result.document).length) return false;
   rememberCachedDocument(result);
   const db = getDb();
   if (!db) {

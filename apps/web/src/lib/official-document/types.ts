@@ -54,6 +54,15 @@ export interface OfficialDocument {
 
 export interface OfficialOutlineItem { id: string; kind: OfficialNodeKind; label: string | null; labelSource?: "normalized"; heading: string | null; depth: number; pageStart: number; }
 
+export const MISSING_CATALOG_PDF_PREFIX = "Berkas PDF dari katalog tidak dapat dimuat: ";
+
+export function missingCatalogPdfs(document: OfficialDocument): string[] {
+  // Existing persisted documents record missing PDFs in these extraction issues.
+  return document.extraction.issues
+    .filter((issue) => issue.startsWith(MISSING_CATALOG_PDF_PREFIX))
+    .map((issue) => issue.slice(MISSING_CATALOG_PDF_PREFIX.length));
+}
+
 export type OfficialDocumentResult =
   | { state: "ready"; document: OfficialDocument; outline: OfficialOutlineItem[] }
   | { state: "failed"; reason: "no-source" | "source-unreachable" | "not-pdf" | "scanned-needs-ocr" | "needs-ingestion" | "timeout" | "rate-limited" | "parse-error"; sourceUrl: string | null; detail?: string };

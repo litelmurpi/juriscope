@@ -17,7 +17,7 @@ import {
   textLayerCoverage,
 } from "./layout";
 import { openOfficial, pdfLinks, SourceFailure, validateSource } from "./source";
-import type { OfficialDocument, OfficialDocumentResult, OfficialLine, OfficialNode } from "./types";
+import { MISSING_CATALOG_PDF_PREFIX, type OfficialDocument, type OfficialDocumentResult, type OfficialLine, type OfficialNode } from "./types";
 
 export const parserVersion = "official-layout-7";
 export const MAX_ON_DEMAND_PAGES = 2500;
@@ -378,21 +378,27 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       const downloadedParts: Array<{ url: URL; role: Role; downloaded: DownloadedSource }> = [];
       const failedParts: Array<{ url: URL; role: Role; error: unknown }> = [];
       const isMain = ({ role }: { role: Role }) => role === "body" || role === "combined";
+      // A body PDF can include "lampiran" in its filename.
+      const isOptional = (candidate: (typeof candidates)[number]) => !isMain(candidate) &&
+        /^(?:lampiran|lmp|lamp|penjelasan|pjl)(?=[\W_\d]|$)/i.test(candidate.filename.trim());
       const extraDownloads = new AbortController();
       const catalogSignal = onDemand && candidates.length > 1
-        ? AbortSignal.any([onDemand, AbortSignal.timeout(ON_DEMAND_CATALOG_DOWNLOAD_MS), extraDownloads.signal])
+        ? AbortSignal.any([onDemand, AbortSignal.timeout(ON_DEMAND_CATALOG_DOWNLOAD_MS)])
         : onDemand;
+      const optionalSignal = catalogSignal && candidates.some(isOptional)
+        ? AbortSignal.any([catalogSignal, extraDownloads.signal])
+        : undefined;
       for (let i = 0; i < candidates.length; i += MULTI_PDF_DOWNLOAD_CONCURRENCY) {
         const batch = candidates.slice(i, i + MULTI_PDF_DOWNLOAD_CONCURRENCY);
         const results = await Promise.allSettled(
           batch.map(async (candidate) => {
-            const signal = catalogSignal ?? AbortSignal.timeout(90_000);
+            const signal = (isOptional(candidate) ? optionalSignal : catalogSignal) ?? AbortSignal.timeout(90_000);
             const part = await openOfficial(candidate.url, signal, keepAliveAgent);
             const downloaded = await download(part.response, signal);
             if (!downloaded.pdf) {
               throw new SourceFailure("not-pdf", part.url.href, "Tautan berkas tidak mengembalikan PDF.");
             }
-            if (onDemand && candidates.length > 1 && isMain(candidate) && !extraDownloadTimer) {
+            if (optionalSignal && isMain(candidate) && !extraDownloadTimer) {
               extraDownloadTimer = setTimeout(
                 () => extraDownloads.abort(new DOMException("Waktu unduh berkas tambahan habis.", "TimeoutError")),
                 ON_DEMAND_EXTRA_DOWNLOAD_MS,
@@ -418,7 +424,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
         throw failedParts[0]!.error;
       }
       for (const { url } of failedParts) {
-        issues.push(`Berkas PDF dari katalog tidak dapat dimuat: ${url.href}`);
+        issues.push(MISSING_CATALOG_PDF_PREFIX + url.href);
       }
 
       const parsedDigests = new Set<string>();

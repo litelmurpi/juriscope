@@ -10,7 +10,7 @@ import {
 } from "./cache";
 import { extractOfficialDocument, parserVersion } from "./extract";
 import { validateSource, SourceFailure } from "./source";
-import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
+import { missingCatalogPdfs, type OfficialDocument, type OfficialDocumentResult, type OfficialNode } from "./types";
 
 const MAX_CONCURRENT_EXTRACTIONS = 4;
 const MAX_QUEUED_EXTRACTIONS = 12;
@@ -78,6 +78,7 @@ function scheduleWriteCachedDocument(result: Extract<OfficialDocumentResult, { s
   if (typeof rememberCachedDocument === "function") {
     rememberCachedDocument(result);
   }
+  if (missingCatalogPdfs(result.document).length) return;
   const persist = () =>
     writeCachedDocument(result).catch(() => false);
   try {
@@ -222,7 +223,7 @@ export async function lookupOfficialNodes(frbrPath: string, nodeIds: string[]) {
     ? {
         state: "ready",
         nodes: selectNodes(result.document.nodes, nodeIds),
-        cacheable: result.document.extraction.parserVersion === parserVersion,
+        cacheable: result.document.extraction.parserVersion === parserVersion && !missingCatalogPdfs(result.document).length,
       } as const
     : result;
 }

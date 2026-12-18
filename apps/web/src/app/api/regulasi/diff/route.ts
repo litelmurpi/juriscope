@@ -12,7 +12,7 @@ import {
 import type { OfficialDiffApiResponse, OfficialDiffWorkSummary } from "@/lib/official-document/diff-types";
 import { parserVersion } from "../../../../lib/official-document/extract";
 import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
-import type { OfficialDocument, OfficialDocumentResult } from "@/lib/official-document/types";
+import { missingCatalogPdfs, type OfficialDocument, type OfficialDocumentResult } from "../../../../lib/official-document/types";
 import { officialSourceUrl } from "@/lib/official-document/source";
 import {
   diffOfficialDocumentChain,
@@ -556,7 +556,8 @@ export async function GET(request: Request) {
 
   const canCache = !freeComparison && !beforePdf && !afterPdf && payload.chainStatus !== "incomplete" &&
     Array.from(docResultByFrbr.values()).every(
-      (result) => result.state === "ready" && result.document.extraction.parserVersion === parserVersion,
+      (result) => result.state === "ready" && result.document.extraction.parserVersion === parserVersion &&
+        !missingCatalogPdfs(result.document).length,
     );
   if (canCache) {
     rememberCachedDiff(beforeFrbr, afterFrbr, payload);
