@@ -1,12 +1,66 @@
 import { describe, expect, it } from "vitest";
 import { resolveVerifiedOrdinals, VERIFIED_ORDINAL_CORRECTIONS } from "../corrections";
-import { characterCount, readLayout, textLayerCoverage } from "../layout";
+import { characterCount, garbledTextLayerLines, isGarbledTextLayerLine, readLayout, textLayerCoverage } from "../layout";
 import { officialNodesQuery } from "../query";
 import { pdfLinks, validateSource } from "../source";
 import type { OfficialLine } from "../types";
 import { articleRefPattern, findReferencedArticle } from "../../workspace/article-reference";
 
 describe("official document input validation", () => {
+  it.each([
+    `! " # $% & &' ( ) )' & * +, - ) . / 0 !1`,
+    "0 ! 2 23 4 $' ) ) ! 3 ) $",
+    "9# $ % 30 & 3( 6 3) ! & !",
+    "02 & $' 8 ;   7",
+    "f,r{rr:rftxlTrffif{Tff,",
+    "TIr:I+Tf.I{Il",
+    "rftxlTrffif{Tff{",
+  ])("rejects corrupt Nunukan PDF text %s", (line) => {
+    expect(isGarbledTextLayerLine(line)).toBe(true);
+  });
+
+  it.each([
+    "BUPATI NUNUKAN",
+    "Pasal 1",
+    "a.",
+    "(1)",
+    "Rp 1.000.000,00",
+    "17-12-2026 / 17.12.2026",
+    "I.   II.   III.   IV.",
+    '"(1)"   "(2)"',
+    "((1))   (2)   (3)",
+    "$ 1.000.000 $ 2.000.000",
+    "........................",
+    "— — — — — — — —",
+    "a) b) c)",
+    "3276-********-0001",
+    "****************1234",
+    "53. Baku l,{rrtu Emlsi",
+    "pertahanan keamanan, dan lingkung€rn hidup",
+    "Tarif € 50 dibayarkan kepada petugas.",
+    "Rujukan {Pasal 81} berlaku dalam hal ini.",
+    "AB{12345678}",
+    "Rp1.852.907.932.619,00",
+    "1.   2.500   8.750,00   0,5%   (12)   2/3",
+    "1   $7.00   $9.00   $12.50   $15.00",
+    "{5}   {6}",
+    "3 $7",
+  ])("preserves readable source lines %s", (line) => {
+    expect(isGarbledTextLayerLine(line)).toBe(false);
+  });
+
+  it.each([
+    "______________", "* * * * * * * *", "= = = =", "# # # #",
+    "|||", "(*) (*) (*)", "**********", "??????????",
+  ])("preserves decoration %s", (line) => {
+    expect(isGarbledTextLayerLine(line)).toBe(false);
+  });
+
+  it("uses adjacent garbled lines to detect an otherwise ambiguous glyph sequence", () => {
+    const lines: OfficialLine[] = ["Pasal 1", "3 $7", "9# $ % 30 & 3( 6 3) ! & !", "3 $7", "02 & $' 8 ;   7"]
+      .map((text) => ({ text, page: 1, indent: 0, align: "left" }));
+    expect(garbledTextLayerLines(lines)).toEqual(lines.slice(2));
+  });
   it.each([
     "http://peraturan.go.id/arsip.pdf", "https://peraturan.go.id:443/arsip.pdf",
     "https://peraturan.go.id:444/arsip.pdf", "https://user@peraturan.go.id/arsip.pdf",
@@ -96,6 +150,11 @@ describe("official document input validation", () => {
     expect(verified.get(line677)).toBe(12);
     expect(verified.has(wrongPage)).toBe(false);
     expect(resolveVerifiedOrdinals("akn/id/act/uu/2020/11", "https://peraturan.go.id/files/uu-no-6-tahun-2023.pdf", [line676]).size).toBe(0);
+    const line8 = { ...line676, page: 8, text: "lO. Ketentuan Pasal 4O diubah, sehingga Pasal 4O berbunyi" };
+    const wrongSource = { ...line8, page: 7 };
+    const pp6 = resolveVerifiedOrdinals("akn/id/act/pp/2025/6",
+      "https://peraturan.bpk.go.id/Download/375603/PP%20Nomor%206%20Tahun%202025.pdf", [line8, wrongSource]);
+    expect(pp6).toEqual(new Map([[line8, 10]]));
     expect(VERIFIED_ORDINAL_CORRECTIONS.every((entry) => entry.reason.length > 0)).toBe(true);
   });
 });

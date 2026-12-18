@@ -163,4 +163,34 @@ describe("getOfficialDocument candidate fallback", () => {
     });
     expect(extractOfficialDocumentMock).toHaveBeenCalledTimes(1);
   });
+
+  it("serves an offline-only legacy document without attempting request-time extraction", async () => {
+    const legacy = { state: "ready", document: { extraction: { parserVersion: "official-layout-4" } } };
+    readCachedDocumentMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce(legacy);
+
+    expect(await getOfficialDocument("akn/id/act/pp/2025/28")).toBe(legacy);
+    expect(readCachedDocumentMock).toHaveBeenLastCalledWith("akn/id/act/pp/2025/28", "legacy-offline");
+    expect(extractOfficialDocumentMock).not.toHaveBeenCalled();
+    expect(writeCachedDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("serves the legacy document after extraction fails only for requests without an explicit PDF", async () => {
+    const frbr = "akn/id/act/uu/2026/3";
+    const url = "https://peraturan.go.id/files/uu-3-2026.pdf";
+    const legacy = cachedDocument(frbr, url);
+    const failure = { state: "failed", reason: "source-unreachable", sourceUrl: url };
+    readCachedDocumentMock.mockImplementation(async (_frbr, strategy) =>
+      strategy === "legacy" ? legacy : undefined,
+    );
+    getRegulationMock.mockResolvedValue({ state: "ready", sourceUrl: url, sourceCandidates: [url] });
+    extractOfficialDocumentMock.mockResolvedValue(failure);
+
+    expect(await getOfficialDocument(frbr)).toBe(legacy);
+    expect(readCachedDocumentMock.mock.calls).toEqual([[frbr], [frbr, "legacy-offline"], [frbr, "legacy"]]);
+    readCachedDocumentMock.mockClear();
+
+    expect(await getOfficialDocument(frbr, url)).toBe(failure);
+    expect(readCachedDocumentMock.mock.calls).toEqual([[frbr]]);
+    expect(writeCachedDocumentMock).not.toHaveBeenCalled();
+  });
 });

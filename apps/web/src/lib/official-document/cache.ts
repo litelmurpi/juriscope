@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { gzip, gunzip } from "node:zlib";
 import { sql } from "drizzle-orm";
+import { isOfficialSignatureFooter } from "@juriscope/legal-engine";
 import { getDb } from "../../db/index";
 import {
   officialDiffCache,
@@ -13,13 +14,15 @@ import {
   type CachedPasalWorkPayload,
 } from "../../db/schema/official-documents";
 import type { OfficialDiffApiResponse } from "./diff-types";
-import { parserVersion } from "./extract";
+import { MAX_ON_DEMAND_PAGES, parserVersion } from "./extract";
+import { characterCount, garbledTextLayerLines, isGarbledTextLayerLine, isOfficialPdfArtifact, repairOcrLines } from "./layout";
 import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
 
 type Ready = Extract<OfficialDocumentResult, { state: "ready" }>;
 export type ReadyDiffPayload = Extract<OfficialDiffApiResponse, { state: "ready" }>;
 
-export const DIFF_CACHE_VERSION = "official-diff-v1";
+export const DIFF_CACHE_VERSION = "official-diff-v7";
+export const legacyParserVersions = ["official-layout-6", "official-layout-5"] as const;
 const DOC_L1_TTL_MS = 30 * 60_000;
 const DOC_L1_MAX_ENTRIES = 24;
 const DOC_L1_MAX_BYTES = 48 * 1024 * 1024;
@@ -76,7 +79,7 @@ interface GlobalCacheStore {
   diffLastEvictionAt: number;
 }
 
-const GLOBAL_CACHE_KEY = "__juriscopeOfficialCaches";
+const GLOBAL_CACHE_KEY = "__juriscopeOfficialCachesV4";
 
 function getCacheStore(): GlobalCacheStore {
   const g = globalThis as typeof globalThis & { [GLOBAL_CACHE_KEY]?: GlobalCacheStore };
@@ -113,6 +116,44 @@ function localPath(frbr: string) {
   return join(process.cwd(), ".cache", "official-documents", frbr.replaceAll("/", "_") + ".json");
 }
 
+function cleanCachedDocument(result: Ready): Ready {
+  const pages = new Set<number>();
+  let removed = 0;
+  let retained = 0;
+  const ocr = result.document.extraction.method === "ocr";
+  const visit = (nodes: OfficialNode[]) => {
+    for (const node of nodes) {
+      node.lines = node.lines.filter((line) => !isOfficialPdfArtifact(line.text));
+      if (ocr) repairOcrLines(node.lines);
+      const badLines = garbledTextLayerLines(node.lines);
+      if (badLines.length) {
+        const rejected = new Set(badLines);
+        node.lines = node.lines.filter((line) => !rejected.has(line));
+        for (const { page, text } of badLines) {
+          pages.add(page);
+          removed += characterCount(text);
+        }
+      }
+      for (const line of node.lines) {
+        if (!line.cells && isOfficialSignatureFooter(line.text)) line.furniture = "copy-mark";
+        retained += characterCount(line.text);
+      }
+      if (node.heading && isGarbledTextLayerLine(node.heading)) node.heading = null;
+      visit(node.children);
+    }
+  };
+  visit(result.document.nodes);
+  if (removed) {
+    const { extraction } = result.document;
+    if (extraction.method === "text-layer") extraction.coverage *= retained / (retained + removed);
+    extraction.issues.push(`Bagian teks yang rusak tidak ditampilkan pada halaman ${[...pages].sort((a, b) => a - b).join(", ")}.`);
+    for (const item of result.outline) {
+      if (item.heading && isGarbledTextLayerLine(item.heading)) item.heading = null;
+    }
+  }
+  return result;
+}
+
 function deleteDocFromL1(store: GlobalCacheStore, frbr: string) {
   const existing = store.docs.get(frbr);
   if (existing) {
@@ -121,18 +162,16 @@ function deleteDocFromL1(store: GlobalCacheStore, frbr: string) {
   }
 }
 
-export function peekMemoryCachedDocument(frbr: string): Ready | undefined {
+export function peekMemoryCachedDocument(frbr: string, version = parserVersion): Ready | undefined {
   const key = frbr.replace(/^\//, "").toLowerCase();
   const store = getCacheStore();
   const cached = store.docs.get(key);
   if (!cached) return undefined;
-  if (
-    cached.expires <= Date.now() ||
-    cached.result.document.extraction.parserVersion !== parserVersion
-  ) {
+  if (cached.expires <= Date.now()) {
     deleteDocFromL1(store, key);
     return undefined;
   }
+  if (cached.result.document.extraction.parserVersion !== version) return undefined;
   // Refresh LRU order
   store.docs.delete(key);
   store.docs.set(key, cached);
@@ -161,12 +200,12 @@ export function rememberCachedDocument(result: Ready): void {
   }
 }
 
-export async function readLocalDocument(frbr: string) {
+export async function readLocalDocument(frbr: string, version = parserVersion) {
   if (process.env.NODE_ENV === "production") return;
   try {
     const result: Ready = JSON.parse(await readFile(localPath(frbr), "utf8"));
     if (result.state === "ready" && result.document.frbr === frbr &&
-        result.document.extraction.parserVersion === parserVersion) return result;
+        result.document.extraction.parserVersion === version) return cleanCachedDocument(result);
   } catch { /* Optional cache can be absent or stale. */ }
 }
 
@@ -180,36 +219,56 @@ export async function writeLocalDocument(result: Ready) {
   } finally { await unlink(temporary).catch(() => undefined); }
 }
 
-export async function readCachedDocument(frbr: string): Promise<Ready | undefined> {
+export async function readCachedDocument(
+  frbr: string,
+  strategy: "current" | "legacy-offline" | "legacy" = "current",
+): Promise<Ready | undefined> {
   const normalized = frbr.replace(/^\//, "").toLowerCase();
-  const memHit = peekMemoryCachedDocument(normalized);
-  if (memHit) return memHit;
+  const offlineOnly = strategy === "legacy-offline";
+  const versions = strategy === "current" ? [parserVersion, ...legacyParserVersions] : legacyParserVersions;
+  const usable = ({ document }: Ready) => !offlineOnly || document.extraction.method === "ocr" ||
+    document.pageCount > MAX_ON_DEMAND_PAGES;
+  const memHit = peekMemoryCachedDocument(normalized, versions[0]);
+  if (memHit && usable(memHit)) return memHit;
 
   try {
     const db = getDb();
     if (db) {
+      const acceptedVersions = sql.join(versions.map((version) => sql`${version}`), sql`, `);
+      const offlineFilter = offlineOnly ? sql`and (method = 'ocr' or page_count > ${MAX_ON_DEMAND_PAGES})` : sql``;
       const data = await db.execute<{ payload: string; outline: Ready["outline"] }>(sql`
         with touched as (
           update ${officialDocuments} set last_read_at = now()
-          where frbr = ${normalized} and parser_version = ${parserVersion}
+          where frbr = ${normalized} and parser_version in (${acceptedVersions})
+            ${offlineFilter}
             and last_read_at <= now() - interval '1 hour'
         )
         select encode(bytes_compressed, 'base64') as payload, outline
         from ${officialDocuments}
-        where frbr = ${normalized} and parser_version = ${parserVersion}
+        where frbr = ${normalized} and parser_version in (${acceptedVersions})
+          ${offlineFilter}
       `);
       const [row] = "rows" in data ? data.rows : data;
       if (row) {
         const document: OfficialDocument = JSON.parse((await decompress(Buffer.from(row.payload, "base64"))).toString("utf8"));
         const result: Ready = { state: "ready", document, outline: row.outline };
-        rememberCachedDocument(result);
-        return result;
+        if (versions.some((version) => document.extraction.parserVersion === version) && usable(result)) {
+          cleanCachedDocument(result);
+          rememberCachedDocument(result);
+          return result;
+        }
       }
     }
   } catch { /* The optional database or migration may not be available. */ }
-  const local = await readLocalDocument(normalized);
-  if (local) rememberCachedDocument(local);
-  return local;
+  for (const version of versions) {
+    const memory = peekMemoryCachedDocument(normalized, version);
+    if (memory && usable(memory)) return memory;
+    const local = await readLocalDocument(normalized, version);
+    if (local && usable(local)) {
+      rememberCachedDocument(local);
+      return local;
+    }
+  }
 }
 
 export function selectNodes(nodes: OfficialNode[], ids: string[]) {
@@ -225,7 +284,11 @@ export function selectNodes(nodes: OfficialNode[], ids: string[]) {
   return ids.flatMap((id) => found.get(id) ?? []);
 }
 
+// An older deployment never overwrites a row that a newer parser wrote ("official-layout-8" over "-7").
+const parserVersionNumber = Number(/(\d+)$/.exec(parserVersion)?.[1] ?? 0);
+
 export async function writeCachedDocument(result: Ready, pinned = false) {
+  if (result.document.extraction.parserVersion !== parserVersion) return false;
   rememberCachedDocument(result);
   const db = getDb();
   if (!db) {
@@ -246,7 +309,9 @@ export async function writeCachedDocument(result: Ready, pinned = false) {
         parser_version = excluded.parser_version, method = excluded.method, page_count = excluded.page_count,
         bytes_compressed = excluded.bytes_compressed, outline = excluded.outline,
         pinned = official_documents.pinned or excluded.pinned, extracted_at = excluded.extracted_at, last_read_at = now()
-      where official_documents.extracted_at <= excluded.extracted_at
+      where coalesce(substring(official_documents.parser_version from '([0-9]+)$')::int, 0) < ${parserVersionNumber}
+        or (official_documents.parser_version = excluded.parser_version
+          and official_documents.extracted_at <= excluded.extracted_at)
     `);
   } catch {
     if (process.env.NODE_ENV !== "production") {
@@ -593,16 +658,19 @@ export async function writeCachedDiff(
     await db.execute(sql`
       with expired as (
         delete from official_diff_cache where expires_at <= now()
+          and parser_version = ${parserVersion} and diff_version = ${DIFF_CACHE_VERSION}
       ), excess as (
         select coalesce(sum(octet_length(bytes_compressed)::bigint), 0) - ${maxBytes} as bytes
         from official_diff_cache
+        where parser_version = ${parserVersion} and diff_version = ${DIFF_CACHE_VERSION}
       ), ranked as (
         select cache_key, last_read_at,
           coalesce(sum(octet_length(bytes_compressed)::bigint) over (
             order by last_read_at, cache_key rows between unbounded preceding and 1 preceding
           ), 0) as preceding_bytes
         from official_diff_cache
-        where (select bytes from excess) > 0
+        where parser_version = ${parserVersion} and diff_version = ${DIFF_CACHE_VERSION}
+          and (select bytes from excess) > 0
       )
       delete from official_diff_cache as target
       using ranked, excess

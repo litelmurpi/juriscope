@@ -8,7 +8,7 @@ import {
   selectNodes,
   writeCachedDocument,
 } from "./cache";
-import { extractOfficialDocument } from "./extract";
+import { extractOfficialDocument, parserVersion } from "./extract";
 import { validateSource, SourceFailure } from "./source";
 import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
 
@@ -102,18 +102,23 @@ async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise
     }
   }
   const cached = await readCachedDocument(frbr);
-  if (cached && (!officialPdf || cached.document.sources.some(({ url }) => new URL(url).href === new URL(officialPdf).href))) {
+  if (cached && (!officialPdf || cached.document.sources.some(({ url }) => url === officialPdf))) {
     console.info("Official document cache", { hit: true });
     return cached;
   }
+  if (!officialPdf) {
+    const offlineFallback = await readCachedDocument(frbr, "legacy-offline");
+    if (offlineFallback) return offlineFallback;
+  }
+  const legacyFallback = () => officialPdf ? undefined : readCachedDocument(frbr, "legacy");
   const key = officialPdf ? frbr + " " + officialPdf : frbr;
   const failure = failures.get(key);
-  if (failure && failure.expires > Date.now()) return failure.result;
+  if (failure && failure.expires > Date.now()) return (await legacyFallback()) ?? failure.result;
 
   const signal = AbortSignal.timeout(85_000);
   const release = await acquireExtractionSlot(signal);
   if (!release) {
-    return {
+    return (await legacyFallback()) ?? {
       state: "failed",
       reason: "rate-limited",
       sourceUrl: null,
@@ -127,12 +132,12 @@ async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise
       failures.delete(key);
       failures.set(key, { expires: Date.now() + 5 * 60_000, result });
       if (failures.size > 128) failures.delete(failures.keys().next().value!);
-    } else {
-      const metadata = officialPdf ? await getRegulation(frbr).catch(() => undefined) : undefined;
-      const confirmed = !officialPdf || metadata?.state === "ready" &&
-        [metadata.sourceUrl, ...metadata.sourceCandidates].some((url) => url === officialPdf);
-      if (confirmed) scheduleWriteCachedDocument(result);
+      return (await legacyFallback()) ?? result;
     }
+    const metadata = officialPdf ? await getRegulation(frbr).catch(() => undefined) : undefined;
+    const confirmed = !officialPdf || metadata?.state === "ready" &&
+      [metadata.sourceUrl, ...metadata.sourceCandidates].includes(officialPdf);
+    if (confirmed) scheduleWriteCachedDocument(result);
     return result;
   } finally {
     release();
@@ -192,7 +197,11 @@ export async function lookupOfficialNodes(frbrPath: string, nodeIds: string[]) {
   if (!frbr) return { state: "failed", reason: "no-source", sourceUrl: null } as const;
   const result = await getOfficialDocument(frbr);
   return result.state === "ready"
-    ? { state: "ready", nodes: selectNodes(result.document.nodes, nodeIds) } as const
+    ? {
+        state: "ready",
+        nodes: selectNodes(result.document.nodes, nodeIds),
+        cacheable: result.document.extraction.parserVersion === parserVersion,
+      } as const
     : result;
 }
 

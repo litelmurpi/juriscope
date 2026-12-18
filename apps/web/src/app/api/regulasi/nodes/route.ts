@@ -40,6 +40,6 @@ export async function GET(request: Request) {
   }).pipeThrough(new TextEncoderStream());
   return new Response(body, { headers: {
     "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+    "Cache-Control": result.cacheable ? "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400" : "no-store",
   } });
 }

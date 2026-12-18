@@ -1,5 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { Readable } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
+import { extractOfficialDocument } from "../extract";
 import { buildPageLayout, extractPageRawData, readLayout } from "../layout";
+
+const { getDocument, sourceResponses } = vi.hoisted(() => ({
+  getDocument: vi.fn(),
+  sourceResponses: new Map<string, { body: string; type: string }>(),
+}));
+vi.mock("unpdf", () => ({ getResolvedPDFJS: async () => ({ getDocument }) }));
+vi.mock("../source", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../source")>(),
+  openOfficial: async (url: URL) => {
+    const source = sourceResponses.get(url.pathname);
+    return { url, response: Object.assign(Readable.from([Buffer.from(source?.body ?? "%PDF-1.7")]),
+      { headers: source ? { "content-type": source.type } : {} }) };
+  },
+}));
 
 function makeMockPdfPage(options: {
   width?: number;
@@ -28,6 +44,7 @@ function makeMockPdfPage(options: {
       },
     }),
     getOperatorList: async () => ({ fnArray: [1] }),
+    cleanup: () => undefined,
   } as unknown as Parameters<typeof readLayout>[0];
 }
 
@@ -89,5 +106,108 @@ describe("parallel raw extraction + sequential buildPageLayout equivalence", () 
     expect(parallelResults[1]?.inAttachment).toBe(true);
     expect(parallelResults[1]?.lines[1]?.cells).toEqual(["Kolom A", "Kolom B"]);
     expect(parallelResults[2]?.inAttachment).toBe(false);
+  });
+});
+
+describe("official PDF extraction without OCR", () => {
+  const garbled = "0 ! 2 23 4 $' ) ) ! 3 ) $";
+  const source = "https://peraturan.go.id/files/example.pdf";
+  const frbr = "akn/id/act/uu/2024/1";
+  const setPages = (pages: string[][]) => {
+    getDocument.mockReturnValue({
+      promise: Promise.resolve({
+        numPages: pages.length,
+        getPage: async (number: number) => makeMockPdfPage({
+          items: pages[number - 1].map((str, index) => ({ str, x: 72, y: 180 + 30 * index })),
+        }),
+      }),
+      destroy: async () => undefined,
+    });
+  };
+  const readPages = (pages: string[][]) => {
+    setPages(pages);
+    return extractOfficialDocument(frbr, source, undefined, new AbortController().signal);
+  };
+
+  it("omits a fully corrupt page and preserves readable pages and decoration", async () => {
+    const result = await readPages([["Pasal 1", "Ketentuan pertama.", "______________"], [garbled], ["Pasal 2", "Ketentuan kedua."]]);
+    expect(result.state).toBe("ready");
+    if (result.state !== "ready") return;
+    expect(result.document.pageCount).toBe(3);
+    expect(result.outline.map(({ label }) => label)).toEqual(["Pasal 1", "Pasal 2"]);
+    expect(result.document.nodes.flatMap(({ lines }) => lines.map(({ text }) => text))).toContain("______________");
+    expect(result.document.extraction.issues).toContainEqual(expect.stringContaining("rusak pada halaman 2."));
+    expect(result.document.extraction.coverage).toBeLessThan(1);
+  });
+
+  it.each([[[]], [[garbled]]])("requires OCR when the document has no readable text", async (page) => {
+    const result = await readPages([page]);
+    expect(result).toMatchObject({ state: "failed", reason: "scanned-needs-ocr" });
+  });
+
+  it("serves a majority-text PDF like Karimun with an explicit omitted page and reduced coverage", async () => {
+    const result = await readPages([["Pasal 1", "Ketentuan pertama."], [], ["Pasal 2", "Ketentuan kedua."]]);
+    expect(result).toMatchObject({ state: "ready", document: { pageCount: 3, extraction: {
+      method: "text-layer", coverage: 2 / 3, issues: [expect.stringContaining("dilewati: 2.")],
+    } } });
+    if (result.state !== "ready") return;
+    expect(result.outline.map(({ pageStart }) => pageStart)).toEqual([1, 3]);
+    await expect(readPages([[], ["Pasal 1"], []])).resolves.toMatchObject({ state: "failed", reason: "scanned-needs-ocr" });
+  });
+
+  it("assembles identical Kediri PDF bytes once and keeps a distinct catalogue download", async () => {
+    const name = "/produk-hukum/kediri";
+    sourceResponses.set(name, {
+      body: '<a href="/storage/2024pw3530013.pdf">PDF</a><a href="/produk-hukum/download/1446">Unduh</a>' +
+        '<a href="/storage/lampiran.pdf">Lampiran</a>',
+      type: "text/html",
+    });
+    sourceResponses.set("/storage/lampiran.pdf", { body: "%PDF-1.7 different", type: "application/pdf" });
+    setPages([["Pasal 1", "Ketentuan pertama."]]);
+    getDocument.mockClear();
+    try {
+      const result = await extractOfficialDocument("akn/id/act/perwali/kota-kediri/2024/13", "https://jdih.kedirikota.go.id" + name);
+      expect(result).toMatchObject({ state: "ready", document: { pageCount: 2, sources: [
+        { url: "https://jdih.kedirikota.go.id/storage/2024pw3530013.pdf" },
+        { url: "https://jdih.kedirikota.go.id/storage/lampiran.pdf" },
+      ] } });
+      expect(getDocument).toHaveBeenCalledTimes(2);
+    } finally {
+      sourceResponses.clear();
+    }
+  });
+
+  it("normalizes confirmed ayat markers and preserves legitimate numbers and ordinary text", async () => {
+    const result = await readPages([
+      ["Pasal 19D", "(1) Direktorat Jenderal Pesantren", "(21 Sekretariat Direktorat Jenderal",
+        "(3) Dalam hal tugas dan fungsi", "(41 Bagian sebagaimana dimaksud", "(5) Dalam hal tugas",
+        "(21) Ayat yang bernomor dua puluh satu.", "(s) Simbol yang tidak berurutan."],
+      ["Pasal 39", "(l) Pengusaha wajib", "(2) Dalam hal BPJS", "(3) Pengusaha yang menunggak",
+        "(4) Dalam hal Pengusaha", "(s) Pengusaha mengajukan", "(6) BPJS membayar."],
+    ]);
+    expect(result.state).toBe("ready");
+    if (result.state !== "ready") return;
+    expect(result.document.nodes[0].lines.map(({ text }) => text)).toEqual([
+      "Pasal 19D", "(1) Direktorat Jenderal Pesantren", "(2) Sekretariat Direktorat Jenderal",
+      "(3) Dalam hal tugas dan fungsi", "(4) Bagian sebagaimana dimaksud", "(5) Dalam hal tugas",
+      "(21) Ayat yang bernomor dua puluh satu.", "(s) Simbol yang tidak berurutan.",
+    ]);
+    expect(result.document.nodes[1].lines.map(({ text }) => text)).toEqual([
+      "Pasal 39", "(1) Pengusaha wajib", "(2) Dalam hal BPJS", "(3) Pengusaha yang menunggak",
+      "(4) Dalam hal Pengusaha", "(5) Pengusaha mengajukan", "(6) BPJS membayar.",
+    ]);
+  });
+
+  it("removes the exact Nunukan PDF artifact before assembling article text", async () => {
+    const result = await readPages([
+      ["Pasal 1", "Negara Kesatuan", "----------ggfgfg"],
+      ["Republik Indonesia.", "Kode ggfgfg dicatat dalam lampiran.", "----------ggfgfg"],
+    ]);
+    expect(result.state).toBe("ready");
+    if (result.state !== "ready") return;
+    expect(result.document.nodes[0].lines.map(({ text }) => text)).toEqual([
+      "Pasal 1", "Negara Kesatuan", "Republik Indonesia.", "Kode ggfgfg dicatat dalam lampiran.",
+    ]);
+    expect(result.document.extraction.coverage).toBe(1);
   });
 });

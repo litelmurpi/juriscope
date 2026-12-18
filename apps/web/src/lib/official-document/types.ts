@@ -45,8 +45,9 @@ export interface OfficialDocument {
     method: "text-layer" | "ocr";
     parserVersion: string;
     extractedAt: string;              // ISO
-    coverage: number;                 // 0..1 rasio karakter text-layer sumber yang masuk ke nodes (target >= 0.995)
+    coverage: number;                 // 0..1 rasio karakter text-layer sumber yang masuk ke nodes, dikali porsi halaman ber-text layer (halaman OCR tidak terukur)
     issues: string[];                 // catatan jujur bila ada bagian yang meragukan
+    lowTextQuality?: boolean;         // text layer PDF berisi banyak glyph hasil OCR penerbit ("Da1am", "lndonesia", "FRESIDEN")
   };
   nodes: OfficialNode[];              // root berurutan sesuai sumber
 }
