@@ -31,6 +31,14 @@ export const VERIFIED_ORDINAL_CORRECTIONS: readonly VerifiedOrdinalCorrection[] 
     ordinal: 12,
     reason: "Citra halaman 677 PDF resmi menampilkan angka '12' yang terekstrak sebagai glif 'L2.'.",
   },
+  {
+    frbr: "akn/id/act/pp/2025/6",
+    sourceUrl: "https://peraturan.bpk.go.id/Download/375603/PP%20Nomor%206%20Tahun%202025.pdf",
+    page: 8,
+    pattern: /^lO\.\s+Ketentuan Pasal 4O diubah, sehingga Pasal 4O berbunyi$/,
+    ordinal: 10,
+    reason: "Citra halaman 8 PDF resmi menampilkan angka 10 untuk perubahan Pasal 40.",
+  },
 ];
 
 export function resolveVerifiedOrdinals(

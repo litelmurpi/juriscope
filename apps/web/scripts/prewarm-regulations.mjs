@@ -49,6 +49,9 @@ const DEFAULT_PREWARM_FRBRS = [
   "akn/id/act/pp/2021/35",
   "akn/id/act/pp/2021/36",
   "akn/id/act/uu/2003/20",
+  "akn/id/act/uu/2011/12",
+  "akn/id/act/perwali/kota-salatiga/2026/11",
+  "akn/id/act/perwali/kota-salatiga/2026/12",
 ];
 
 const DEFAULT_DIFF_PAIRS = [
@@ -94,7 +97,9 @@ const { values, positionals } = parseArgs({
 });
 
 const { getRegulation, regulationPath } = await import("../src/lib/pasal-id.ts");
-const { extractOfficialDocument } = await import("../src/lib/official-document/extract.ts");
+const { extractOfficialDocument, parserVersion } = await import("../src/lib/official-document/extract.ts");
+const { getDb } = await import("../src/db/index.ts");
+const { sql } = await import("drizzle-orm");
 const {
   readCachedDiff,
   readCachedDocument,
@@ -112,6 +117,8 @@ const { fitDiffPayloadWithinBudget } = await import(
 );
 
 const targets = positionals.length ? positionals : DEFAULT_PREWARM_FRBRS;
+const db = getDb();
+if (!db) throw new Error("DATABASE_URL is required to prewarm the shared cache.");
 const ocrModule = values["no-ocr"] ? undefined : await import("./official-document-ocr.mjs");
 let worker;
 const readyDocs = new Map();
@@ -122,20 +129,21 @@ try {
     const frbr = regulationPath(input)?.toLowerCase();
     if (!frbr) {
       console.error("Skip invalid FRBR:", input);
+      process.exitCode = 1;
       continue;
     }
 
     const start = performance.now();
-    const meta = await getRegulation(frbr);
-    if (meta.state !== "ready") {
-      console.error(JSON.stringify({ frbr, step: "metadata", status: meta.state }));
-      continue;
-    }
-    readyWorks.set(frbr, meta);
-
     let docResult = values.force ? undefined : await readCachedDocument(frbr);
+    const meta = !docResult || !values["no-diff"] ? await getRegulation(frbr) : null;
+    if (meta?.state === "ready") readyWorks.set(frbr, meta);
     let docAction = "cached";
     if (!docResult) {
+      if (meta?.state !== "ready") {
+        console.error(JSON.stringify({ frbr, step: "metadata", status: meta?.state, reason: meta?.reason }));
+        process.exitCode = 1;
+        continue;
+      }
       docAction = "extracted";
       const candidates = meta.sourceCandidates.length
         ? meta.sourceCandidates
@@ -149,29 +157,54 @@ try {
           return worker.recognize(page, number, attachment);
         },
       };
+      const failures = [];
       for (const candidateUrl of candidates) {
         const res = await extractOfficialDocument(frbr, candidateUrl, ocr);
         if (res.state === "ready") {
           docResult = res;
           break;
         }
+        failures.push({ reason: res.reason, source: res.sourceUrl, detail: res.detail });
       }
       if (!docResult) {
-        console.error(JSON.stringify({ frbr, step: "extract", status: "failed" }));
+        console.error(JSON.stringify({ frbr, step: "extract", status: "failed", reason: failures.length ? "extraction-failed" : "no-source", failures }));
+        process.exitCode = 1;
         continue;
       }
-      await writeCachedDocument(docResult, true);
     }
 
+    const version = docResult.document.extraction.parserVersion;
+    if (docAction === "extracted" || version === parserVersion) await writeCachedDocument(docResult, true);
+    let pinned;
+    try {
+      const data = await db.execute(sql`
+        update official_documents set pinned = true
+        where frbr = ${frbr} and parser_version = ${version}
+        returning page_count
+      `);
+      [pinned] = "rows" in data ? data.rows : data;
+    } catch (error) {
+      console.error(JSON.stringify({ frbr, step: "neon", status: "failed", reason: error.cause?.code ?? error.name }));
+      process.exitCode = 1;
+      continue;
+    }
+    if (!pinned) {
+      console.error(JSON.stringify({ frbr, step: "neon", status: "failed", reason: "cache-row-missing", pages: docResult.document.pageCount }));
+      process.exitCode = 1;
+      continue;
+    }
     readyDocs.set(frbr, docResult.document);
-    await discoverVersionPair(frbr, meta.work).catch(() => undefined);
+    if (!values["no-diff"] && meta?.state === "ready") {
+      await discoverVersionPair(frbr, meta.work).catch(() => undefined);
+    }
 
     const elapsedMs = Math.round(performance.now() - start);
     console.log(
       JSON.stringify({
         frbr,
         docAction,
-        pages: docResult.document.pageCount,
+        pages: pinned.page_count,
+        parserVersion: version,
         elapsedMs,
       }),
     );

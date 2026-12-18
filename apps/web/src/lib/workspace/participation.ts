@@ -3,6 +3,7 @@ import "server-only";
 import { clusterByTopic } from "@juriscope/legal-engine";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { comments } from "@/db/schema";
+import { readableKeywords } from "@/lib/regulation-search";
 import type { z } from "zod";
 import { commentThreadResponseSchema, commentUpdateRequestSchema } from "./contract";
 import { workspaceError } from "./http";
@@ -38,7 +39,7 @@ export async function getCommentThread(db: WorkspaceDb, target: string): Promise
     .orderBy(desc(comments.publishedAt), desc(comments.id)).limit(limit + 1);
   const items = rows.slice(0, limit).map((row) => ({ ...serializeComment(row), status: "published" as const }));
   const clusters = clusterByTopic(items.map(({ body }) => body)).map(({ keywords, members }) => ({
-    keywords, commentIds: members.map((index) => items[index].id), excerpt: items[members[0]].body.slice(0, 240),
+    keywords: readableKeywords(keywords), commentIds: members.map((index) => items[index].id), excerpt: items[members[0]].body.slice(0, 240),
   }));
   return { items, clusters, hasMore: rows.length > limit };
 }

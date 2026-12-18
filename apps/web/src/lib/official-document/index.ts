@@ -8,12 +8,16 @@ import {
   selectNodes,
   writeCachedDocument,
 } from "./cache";
-import { extractOfficialDocument } from "./extract";
+import { extractOfficialDocument, parserVersion } from "./extract";
 import { validateSource, SourceFailure } from "./source";
-import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
+import { missingCatalogPdfs, type OfficialDocument, type OfficialDocumentResult, type OfficialNode } from "./types";
 
 const MAX_CONCURRENT_EXTRACTIONS = 4;
 const MAX_QUEUED_EXTRACTIONS = 12;
+const EXTRACTION_TIMEOUT_MS = 85_000;
+const FIRST_SOURCE_TIMEOUT_MS = 40_000;
+
+const timedOut = { state: "failed", reason: "timeout", sourceUrl: null } as const;
 
 const pending = new Map<string, Promise<OfficialDocumentResult>>();
 const failures = new Map<string, { expires: number; result: Extract<OfficialDocumentResult, { state: "failed" }> }>();
@@ -74,6 +78,7 @@ function scheduleWriteCachedDocument(result: Extract<OfficialDocumentResult, { s
   if (typeof rememberCachedDocument === "function") {
     rememberCachedDocument(result);
   }
+  if (missingCatalogPdfs(result.document).length) return;
   const persist = () =>
     writeCachedDocument(result).catch(() => false);
   try {
@@ -90,24 +95,52 @@ export function getOfficialDocument(frbrPath: string, officialPdf?: string): Pro
   const active = pending.get(key);
   if (active) return active;
   if (pending.size >= 64) return Promise.resolve({ state: "failed", reason: "rate-limited", sourceUrl: null });
-  const result = loadOfficialDocument(frbr, officialPdf).finally(() => pending.delete(key));
+  const signal = AbortSignal.timeout(EXTRACTION_TIMEOUT_MS);
+  const result = untilExtractionDeadline(signal, loadOfficialDocument(frbr, officialPdf, signal))
+    .finally(() => pending.delete(key));
   pending.set(key, result);
   return result;
 }
 
-async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise<OfficialDocumentResult> {
-  if (!officialPdf) {
-    const cached = await readCachedDocument(frbr);
-    if (cached) return cached;
+async function untilExtractionDeadline(signal: AbortSignal, work: Promise<OfficialDocumentResult>): Promise<OfficialDocumentResult> {
+  let abort: () => void = () => {};
+  const deadline = new Promise<OfficialDocumentResult>((resolve) => {
+    abort = () => resolve(timedOut);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
+}
+
+async function loadOfficialDocument(frbr: string, officialPdf: string | undefined, signal: AbortSignal): Promise<OfficialDocumentResult> {
+  if (officialPdf) {
+    try { validateSource(officialPdf); } catch {
+      return { state: "failed", reason: "no-source", sourceUrl: null };
+    }
+  }
+  const cached = await readCachedDocument(frbr);
+  if (cached && (!officialPdf || cached.document.sources.some(({ url }) => url === officialPdf))) {
+    console.info("Official document cache", { hit: true });
+    return cached;
+  }
+  if (signal.aborted) return timedOut;
+  if (!officialPdf) {
+    const offlineFallback = await readCachedDocument(frbr, "legacy-offline");
+    if (offlineFallback) return offlineFallback;
+  }
+  const legacyFallback = () => officialPdf ? undefined : readCachedDocument(frbr, "legacy");
   const key = officialPdf ? frbr + " " + officialPdf : frbr;
   const failure = failures.get(key);
-  if (failure && failure.expires > Date.now()) return failure.result;
+  if (failure && failure.expires > Date.now()) return (await legacyFallback()) ?? failure.result;
 
-  const signal = AbortSignal.timeout(85_000);
   const release = await acquireExtractionSlot(signal);
   if (!release) {
-    return {
+    if (signal.aborted) return timedOut;
+    return (await legacyFallback()) ?? {
       state: "failed",
       reason: "rate-limited",
       sourceUrl: null,
@@ -115,31 +148,33 @@ async function loadOfficialDocument(frbr: string, officialPdf?: string): Promise
     };
   }
 
-  try {
-    const result = await fetchOfficialDocument(frbr, officialPdf, signal);
-    if (result.state === "failed") {
-      failures.delete(key);
-      failures.set(key, { expires: Date.now() + 5 * 60_000, result });
-      if (failures.size > 128) failures.delete(failures.keys().next().value!);
-    } else if (!officialPdf) {
-      scheduleWriteCachedDocument(result);
-    }
-    return result;
-  } finally {
-    release();
+  const result = await untilExtractionDeadline(signal, fetchOfficialDocument(frbr, officialPdf, signal))
+    .finally(release);
+  if (signal.aborted) return timedOut;
+  if (result.state === "failed") {
+    failures.delete(key);
+    failures.set(key, { expires: Date.now() + 5 * 60_000, result });
+    if (failures.size > 128) failures.delete(failures.keys().next().value!);
+    return (await legacyFallback()) ?? result;
   }
+  const metadata = officialPdf ? await getRegulation(frbr).catch(() => undefined) : undefined;
+  const confirmed = !officialPdf || metadata?.state === "ready" &&
+    [metadata.sourceUrl, ...metadata.sourceCandidates].includes(officialPdf);
+  if (confirmed && !signal.aborted) scheduleWriteCachedDocument(result);
+  return result;
 }
 
 async function fetchOfficialDocument(
   frbr: string,
-  officialPdf?: string,
-  signal: AbortSignal = AbortSignal.timeout(85_000),
+  officialPdf: string | undefined,
+  signal: AbortSignal,
 ): Promise<OfficialDocumentResult> {
   let candidates: string[] = [];
   if (officialPdf) {
     candidates = [officialPdf];
   } else {
     const metadata = await getRegulation(frbr);
+    if (signal.aborted) return timedOut;
     if (metadata.state !== "ready") {
       return { state: "failed", reason: metadata.state === "offline" ? metadata.reason : "no-source", sourceUrl: null };
     }
@@ -152,8 +187,10 @@ async function fetchOfficialDocument(
     }
   }
 
-  let lastFailure: Extract<OfficialDocumentResult, { state: "failed" }> | null = null;
-  for (const source of candidates) {
+  type Failure = Extract<OfficialDocumentResult, { state: "failed" }>;
+  let lastFailure: Failure | null = null;
+  let ingestionFailure: Failure | null = null;
+  for (const [index, source] of candidates.entries()) {
     try {
       validateSource(source);
     } catch (error) {
@@ -163,19 +200,19 @@ async function fetchOfficialDocument(
       }
       throw error;
     }
-    const result = await extractOfficialDocument(frbr, source, undefined, signal);
+    const sourceSignal = index < candidates.length - 1
+      ? AbortSignal.any([signal, AbortSignal.timeout(FIRST_SOURCE_TIMEOUT_MS)])
+      : signal;
+    const result = await extractOfficialDocument(frbr, source, undefined, sourceSignal);
+    if (signal.aborted) return timedOut;
     if (result.state === "ready") return result;
     lastFailure = result;
-    if (
-      result.reason === "scanned-needs-ocr" ||
-      result.reason === "needs-ingestion" ||
-      signal.aborted
-    ) {
-      return result;
+    if (result.reason === "scanned-needs-ocr" || result.reason === "needs-ingestion") {
+      ingestionFailure ??= result;
     }
   }
 
-  return lastFailure ?? { state: "failed", reason: "no-source", sourceUrl: null };
+  return ingestionFailure ?? lastFailure ?? { state: "failed", reason: "no-source", sourceUrl: null };
 }
 
 export async function lookupOfficialNodes(frbrPath: string, nodeIds: string[]) {
@@ -183,7 +220,11 @@ export async function lookupOfficialNodes(frbrPath: string, nodeIds: string[]) {
   if (!frbr) return { state: "failed", reason: "no-source", sourceUrl: null } as const;
   const result = await getOfficialDocument(frbr);
   return result.state === "ready"
-    ? { state: "ready", nodes: selectNodes(result.document.nodes, nodeIds) } as const
+    ? {
+        state: "ready",
+        nodes: selectNodes(result.document.nodes, nodeIds),
+        cacheable: result.document.extraction.parserVersion === parserVersion && !missingCatalogPdfs(result.document).length,
+      } as const
     : result;
 }
 

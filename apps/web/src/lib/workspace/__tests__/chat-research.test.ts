@@ -7,10 +7,12 @@ const {
   generateWithGeminiDetailedMock,
   getOfficialDocumentMock,
   flattenArticlesMock,
+  readCachedDocumentMock,
 } = vi.hoisted(() => ({
   generateWithGeminiDetailedMock: vi.fn(),
   getOfficialDocumentMock: vi.fn(),
   flattenArticlesMock: vi.fn(),
+  readCachedDocumentMock: vi.fn(),
 }));
 
 vi.mock("../../ai", async () => {
@@ -26,8 +28,10 @@ vi.mock("../../official-document", () => ({
   flattenArticles: flattenArticlesMock,
 }));
 
+vi.mock("../../official-document/cache", () => ({ readCachedDocument: readCachedDocumentMock }));
+
 import {
-  buildDeterministicQueries, isDeterministicOffTopic, researchChat, researchStateMessage,
+  buildDeterministicQueries, isDeterministicOffTopic, researchChat, researchStateMessage, resolveResearchQuestion,
 } from "../chat-research";
 import { chatMessageResponseSchema } from "../contract";
 
@@ -53,6 +57,7 @@ describe("researchChat & researchStateMessage", () => {
     generateWithGeminiDetailedMock.mockReset();
     getOfficialDocumentMock.mockReset();
     flattenArticlesMock.mockReset();
+    readCachedDocumentMock.mockReset().mockResolvedValue(undefined);
     process.env.PASAL_MCP_TOKEN = "test-mcp-token";
     process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-gemini-key";
   });
@@ -60,6 +65,96 @@ describe("researchChat & researchStateMessage", () => {
   afterEach(() => {
     process.env = { ...originalEnv };
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { ok: false, reason: "ai-unavailable" },
+    { ok: true, data: { scope: "legal", queries: [] } },
+    { ok: true, data: { scope: "legal", queries: ['"perampasan aset"'] } },
+  ])("actually searches the catalog for an asset-seizure topic when planning is unusable: %j", async (plan) => {
+    generateWithGeminiDetailedMock.mockResolvedValue(plan);
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.method === "initialize") return mcpResponse({ protocolVersion: "2025-03-26" });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      sent.push(body.params.arguments.query);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: mcpToolResult({ results: [] }) }), { headers: { "Content-Type": "application/json" } });
+    }));
+    const result = await researchChat("pasal mana yang membahas perampasan aset?", [], new AbortController().signal);
+    expect(sent).toEqual(["perampasan aset", "penyitaan barang bukti"]);
+    expect(result.state).toBe("no-source");
+  });
+
+  it("reports a planning failure rather than claiming a search found nothing", async () => {
+    generateWithGeminiDetailedMock.mockResolvedValue({ ok: false, reason: "ai-unavailable" });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await researchChat("Apa ketentuan xyzabc?", [], new AbortController().signal);
+    expect(result.state).toBe("ai-unavailable");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("inherits only public citations on a linked follow-up and honors topic changes", () => {
+    const history = ["Nama saya Budi, NIK 3201123456789001. UU 6/2023 untuk pekerja digital?"];
+    const inherited = resolveResearchQuestion("Kalau saya mitra, bagaimana dengan upah?", history);
+    expect(inherited).toContain("uu 6 tahun 2023");
+    expect(inherited).not.toContain("Budi");
+    expect(inherited).not.toContain("3201123456789001");
+    for (const question of ["Kalau PPN bagaimana?", "Kalau buatkan kode React?", "Bagaimana Pasal 27 UU 11/2008?", "Ganti topik, aturan lain apa?"]) {
+      expect(resolveResearchQuestion(question, history)).toBe(question);
+    }
+  });
+
+  it("keeps the most recent citation and never reaches past an explicit topic reset", () => {
+    expect(resolveResearchQuestion("Lalu upahnya?", ["UU 13/2003 untuk pekerja", "UU 6/2023 untuk pekerja"]))
+      .toContain("uu 6 tahun 2023");
+    expect(resolveResearchQuestion("Lalu upahnya?", ["UU 6/2023", "Ganti topik dulu"]))
+      .toBe("Lalu upahnya?");
+  });
+
+  it("can retrieve a cached law on follow-up without MCP or Gemini planning", async () => {
+    readCachedDocumentMock.mockResolvedValue({ state: "ready", document: { nodes: [] } });
+    flattenArticlesMock.mockReturnValue([{ number: "88A", anchor: "pasal-88a", text: "Hak pekerja atas upah timbul pada saat terjadi hubungan kerja." }]);
+    const result = await researchChat("Kalau gaji saya bagaimana?", ["UU 6/2023 tentang pekerja digital"], new AbortController().signal);
+    expect(result.state).toBe("ready");
+    expect(result.sources[0].unitId).toBe("akn/id/act/uu/2023/6#pasal-88a");
+    expect(generateWithGeminiDetailedMock).not.toHaveBeenCalled();
+  });
+
+  it("balances cached sources across two explicitly requested regulations", async () => {
+    readCachedDocumentMock.mockResolvedValue({ state: "ready", document: { nodes: [] } });
+    flattenArticlesMock.mockReturnValue([{ number: "1", anchor: "pasal-1", text: "Ketentuan upah pekerja." }]);
+    const result = await researchChat("Bandingkan upah dalam UU 13/2003 dan UU 6/2023", [], new AbortController().signal);
+    expect(new Set(result.sources.map((source) => source.unitId.split("#")[0]))).toEqual(new Set(["akn/id/act/uu/2003/13", "akn/id/act/uu/2023/6"]));
+  });
+
+  it("answers an explicit cached citation without MCP, a token, or Gemini planning", async () => {
+    delete process.env.PASAL_MCP_TOKEN;
+    delete process.env.PASAL_ID_TOKEN;
+    readCachedDocumentMock.mockResolvedValue({ state: "ready", document: { nodes: [] } });
+    flattenArticlesMock.mockReturnValue([
+      { number: "I", anchor: "pasal-i", text: "Ketentuan pembentukan peraturan diubah." },
+      { number: "II", anchor: "pasal-ii", text: "Mulai berlaku pada tanggal diundangkan." },
+    ]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await researchChat("UU No. 15 Tahun 2019 isinya apa?", [], new AbortController().signal);
+    expect(result.state).toBe("ready");
+    expect(result.sources[0].unitId).toBe("akn/id/act/uu/2019/15#pasal-i");
+    expect(result.sources[0].context).toContain("bukan keseluruhan peraturan");
+    expect(generateWithGeminiDetailedMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute other cached articles when the requested article is missing", async () => {
+    delete process.env.PASAL_MCP_TOKEN;
+    delete process.env.PASAL_ID_TOKEN;
+    readCachedDocumentMock.mockResolvedValue({ state: "ready", document: { nodes: [] } });
+    flattenArticlesMock.mockReturnValue([{ number: "I", anchor: "pasal-i", text: "Teks sumber." }]);
+    const result = await researchChat("Apa isi Pasal 99 UU 15/2019?", [], new AbortController().signal);
+    expect(result.sources).toEqual([]);
+    expect(result.state).toBe("unavailable");
   });
 
   it("returns out-of-scope without calling MCP for off-topic questions", async () => {
@@ -589,13 +684,13 @@ describe("researchChat & researchStateMessage", () => {
     expect(result).toEqual({ sources: [], state: "no-source" });
   });
 
-  it("falls back to deterministic candidate and pasal selection when selectionPlan fails", async () => {
+  it.each([false, true])("uses catalog article hints when selection fails or is empty (%s)", async (emptySelection) => {
     generateWithGeminiDetailedMock
       .mockResolvedValueOnce({
         ok: true,
         data: { scope: "legal", queries: ["informasi transaksi elektronik"] },
       })
-      .mockResolvedValueOnce({ ok: false, reason: "ai-unavailable" });
+      .mockResolvedValueOnce(emptySelection ? { ok: true, data: { readings: [] } } : { ok: false, reason: "ai-unavailable" });
 
     let capturedSelector = "";
     const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
@@ -636,7 +731,7 @@ describe("researchChat & researchStateMessage", () => {
         id: body.id,
         result: mcpToolResult({
           law: { law_id: 11, citation: "UU 11/2008", frbr_uri: "/akn/id/act/uu/2008/11", status: "berlaku" },
-          sections: [{ pasal_number: "27", content_text: "Teks Pasal 27." }],
+          sections: [{ kind: "pasal", label: "Pasal 27", content_text: "Teks Pasal 27." }],
         }),
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     });
@@ -655,6 +750,60 @@ describe("researchChat & researchStateMessage", () => {
     expect(capturedSelector).toContain("pasal 27");
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0].label).toBe("Pasal 27 UU 11/2008");
+  });
+
+  it.each([
+    ["UU No. 15 Tahun 2019 isinya apa?", true, true, "ready", false],
+    ["UU No. 16 Tahun 2019 isinya apa?", false, true, "no-source", false],
+    ["UU No. 15 Tahun 2019 isinya apa?", true, false, "unavailable", false],
+    ["UU No. 15 Tahun 2019 isinya apa?", true, true, "ready", true],
+  ])("reads real PDF article numbers for an exact citation without an outline: %s (%s, %s, %s, %s)", async (question, exact, available, state, hasSelection) => {
+    generateWithGeminiDetailedMock
+      .mockResolvedValue(hasSelection
+        ? { ok: true, data: { readings: [{ lawId: 2339, articles: ["1"] }] } }
+        : { ok: false, reason: "ai-unavailable" });
+    const law = {
+      law_id: 2339, citation: "UU 15/2019", law_title: "Pembentukan Peraturan Perundang-undangan",
+      frbr_uri: "/akn/id/act/uu/2019/15", status: "diubah",
+      source: { official_url: "https://peraturan.go.id/id/uu-no-15-tahun-2019", pdf_url: "https://peraturan.go.id/files/uu15-2019bt.pdf" },
+    };
+    const tools: string[] = [];
+    const searchedQueries: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.method === "initialize") return mcpResponse({ protocolVersion: "2025-03-26" });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      tools.push(body.params.name);
+      if (body.params.name === "search_legal") searchedQueries.push(body.params.arguments.query);
+      const payload = body.params.name === "search_legal"
+        ? { results: [law] }
+        : { law, outline_top: [] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: mcpToolResult(payload) }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }));
+    getOfficialDocumentMock.mockResolvedValue(available
+      ? { state: "ready", document: { nodes: [] } }
+      : { state: "failed", reason: "timeout", sourceUrl: law.source.pdf_url });
+    flattenArticlesMock.mockReturnValue([
+      { number: "I", anchor: "pasal-i", text: "Beberapa ketentuan dalam Undang-Undang Nomor 12 Tahun 2011 diubah." },
+      { number: "II", anchor: "pasal-ii", text: "Undang-Undang ini mulai berlaku pada tanggal diundangkan." },
+    ]);
+
+    const result = await researchChat(question, [], new AbortController().signal);
+
+    expect(result.state).toBe(state);
+    expect(tools.includes("read_law")).toBe(hasSelection);
+    expect(searchedQueries[0]).toBe(exact ? "uu 15 tahun 2019" : "uu 16 tahun 2019");
+    expect(getOfficialDocumentMock).toHaveBeenCalledTimes(exact ? (hasSelection ? 2 : 1) : 0);
+    if (state === "ready") {
+      expect(result.sources.map((source) => source.unitId)).toEqual([
+        "akn/id/act/uu/2019/15#pasal-i", "akn/id/act/uu/2019/15#pasal-ii",
+      ]);
+      expect(result.sources[0].context).toContain("bukan keseluruhan peraturan atau teks konsolidasi");
+    } else {
+      expect(result.sources).toEqual([]);
+    }
   });
 
   it("supports UUD 1945 and read_law fallback when official PDF cannot be extracted", async () => {
@@ -735,7 +884,7 @@ describe("researchChat & researchStateMessage", () => {
       "Kuota pembacaan katalog peraturan sedang tercapai. Coba lagi nanti atau buka pasal yang ingin ditanyakan.",
     );
     expect(researchStateMessage("no-source")).toBe(
-      "Saya belum menemukan teks resmi yang cukup untuk menjawab. Sebutkan topik atau nomor aturan jika kamu mengetahuinya.",
+      "Aku belum mendapatkan kutipan pasal yang cukup untuk memastikan jawabannya. Ini belum berarti topik tersebut tidak diatur. Coba persempit konteks kasusnya, atau cari topiknya melalui Jelajahi regulasi.",
     );
     expect(researchStateMessage("unavailable")).toBe(
       "Sumber hukum sedang tidak bisa diakses. Coba lagi nanti atau buka pasal yang ingin ditanyakan.",
@@ -1634,4 +1783,95 @@ describe("researchChat & researchStateMessage", () => {
     expect(withArticle.sources[0].unitId).not.toContain("akn/id/act/law/");
     expect(withArticle.sources[0].href).toBe("https://pasal.id/dokumen-khusus#pasal-9");
   });
+
+  describe("regional citations, topic articles and follow-ups", () => {
+    function cachedLibrary(library: Record<string, { number: string; anchor: string; text: string }[]>) {
+      readCachedDocumentMock.mockImplementation(async (path: string) =>
+        library[path] ? { state: "ready", document: { id: path, nodes: [] } } : undefined);
+      flattenArticlesMock.mockImplementation((document: { id: string }) => library[document.id] ?? []);
+    }
+
+    it("keeps the region of Perda/Perbup/Perwali citations", () => {
+      expect(buildDeterministicQueries("Pajak apa yang diatur Perda Kabupaten Nunukan Nomor 1 Tahun 2024?"))
+        .toContain("perda-kab-nunukan 1 tahun 2024");
+      expect(buildDeterministicQueries("perwali kota salatiga nomor 11 tahun 2026 isinya apa"))
+        .toEqual(["perwali-kota-salatiga 11 tahun 2026"]);
+      expect(buildDeterministicQueries("Perda Provinsi Jawa Timur No. 8/2024"))
+        .toContain("perda-prov-jawa-timur 8 tahun 2024");
+      expect(buildDeterministicQueries("Peraturan Bupati Kab. Tana Tidung Nomor 11 Tahun 2023"))
+        .toContain("perbup-kab-tana-tidung 11 tahun 2023");
+      expect(buildDeterministicQueries("Perda 3/2020 tentang retribusi")).toContain("perda 3 tahun 2020");
+    });
+
+    it("reads a regional Perda from its region FRBR in the cache", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({
+        "akn/id/act/perda-kab-nunukan/2024/1": [
+          { number: "1", anchor: "pasal-1", text: "Dalam Peraturan Daerah ini yang dimaksud dengan Daerah adalah Kabupaten Nunukan." },
+          { number: "2", anchor: "pasal-2", text: "Jenis Pajak yang dipungut oleh Pemerintah Daerah terdiri atas: a. PBB-P2; b. BPHTB; c. PBJT; d. Pajak Reklame." },
+        ],
+      });
+      const result = await researchChat("pajak daerah apa saja yang diatur Perda Kabupaten Nunukan Nomor 1 Tahun 2024?", [], new AbortController().signal);
+      expect(result.state).toBe("ready");
+      expect(readCachedDocumentMock).toHaveBeenCalledWith("akn/id/act/perda-kab-nunukan/2024/1");
+      expect(result.sources[0].unitId).toBe("akn/id/act/perda-kab-nunukan/2024/1#pasal-2");
+      expect(result.sources[0].label).toBe("Pasal 2 PERDA Kabupaten Nunukan 1/2024");
+    });
+
+    it("answers PKWT duration from the governing articles without MCP or Gemini", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({
+        "akn/id/act/uu/2026/27": [
+          { number: "73", anchor: "pasal-73", text: "Perjanjian Kerja dibuat secara tertulis atau lisan." },
+          { number: "82", anchor: "pasal-82", text: "(2) Jangka waktu ditentukan paling lama 2 (dua) tahun dan hanya dapat diperpanjang 2 (dua) kali." },
+          { number: "310", anchor: "pasal-310", text: "Peraturan pelaksanaan dinyatakan masih tetap berlaku sepanjang tidak bertentangan." },
+        ],
+        "akn/id/act/pp/2021/35": [
+          { number: "8", anchor: "pasal-8", text: "(1) PKWT berdasarkan jangka waktu dapat dibuat untuk paling lama 5 (lima) tahun." },
+        ],
+      });
+      const result = await researchChat("berapa lama PKWT paling lama?", [], new AbortController().signal);
+      expect(result.state).toBe("ready");
+      expect(result.sources.map((source) => source.unitId).sort()).toEqual([
+        "akn/id/act/pp/2021/35#pasal-8", "akn/id/act/uu/2026/27#pasal-310", "akn/id/act/uu/2026/27#pasal-82",
+      ]);
+      expect(generateWithGeminiDetailedMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the previous answer's penalty article and adds the recidivism rules on a follow-up", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({
+        "akn/id/act/uu/2024/1": [
+          { number: "27A", anchor: "pasal-i-angka-9-pasal-27a", text: "Setiap Orang dengan sengaja menyerang kehormatan atau nama baik orang lain." },
+          { number: "45", anchor: "pasal-i-angka-16-pasal-45", text: "(4) menyerang kehormatan atau nama baik orang lain dipidana dengan pidana penjara paling lama 2 (dua) tahun." },
+        ],
+        "akn/id/act/uu/2023/1": [
+          { number: "23", anchor: "pasal-23", text: "(1) Pengulangan Tindak Pidana terjadi jika Setiap Orang melakukan Tindak Pidana kembali dalam waktu 5 (lima) tahun. (2) pidana penjara 4 (empat) tahun atau lebih." },
+          { number: "58", anchor: "pasal-58", text: "Faktor yang memperberat pidana meliputi: c. pengulangan Tindak Pidana." },
+          { number: "59", anchor: "pasal-59", text: "Pemberatan dapat ditambah paling banyak 1/3 (satu per tiga) dari maksimum ancaman pidana." },
+          { number: "100", anchor: "pasal-100", text: "Pidana mati diancamkan secara alternatif." },
+        ],
+      });
+      const result = await researchChat(
+        "kalau pelakunya mengulang perbuatan itu, ancaman pidananya jadi berapa?",
+        ["apa sanksi pencemaran nama baik di UU ITE terbaru?"],
+        new AbortController().signal,
+        { previousCitations: ["akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45", "pasal-9988-9"] },
+      );
+      expect(result.state).toBe("ready");
+      expect(result.sources.map((source) => source.unitId).sort()).toEqual([
+        "akn/id/act/uu/2023/1#pasal-23", "akn/id/act/uu/2023/1#pasal-58", "akn/id/act/uu/2023/1#pasal-59",
+        "akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45",
+      ]);
+    });
+
+    it("does not carry previous citations into an unrelated or explicit question", async () => {
+      delete process.env.PASAL_MCP_TOKEN;
+      cachedLibrary({ "akn/id/act/uu/2024/1": [{ number: "45", anchor: "pasal-45", text: "Pidana penjara." }] });
+      await researchChat("Apa isi UU 15/2019?", ["sanksi ITE?"], new AbortController().signal,
+        { previousCitations: ["akn/id/act/uu/2024/1#pasal-45"] });
+      expect(readCachedDocumentMock).not.toHaveBeenCalledWith("akn/id/act/uu/2024/1");
+    });
+  });
 });
+

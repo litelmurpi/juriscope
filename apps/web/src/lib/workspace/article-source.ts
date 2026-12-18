@@ -88,11 +88,63 @@ export async function resolveArticlePair(ref: string, beforeRef?: string) {
   return { after, before, sources: [...(before ? [source(before, "before")] : []), source(after, "after")] };
 }
 
+/**
+ * Articles an amendment inserted beside the explained one (Pasal 27 -> 27A, 27B) and the ayat that cite them
+ * (the penalties in Pasal 45), so a rule moved out of the article is not described as removed.
+ */
+export function relocatedArticleSources(
+  articles: { number: string; anchor: string; text: string }[],
+  explainedNumber: string,
+  path: string,
+): GroundingSource[] {
+  const base = /^(\d{1,4})[A-Z]*$/i.exec(explainedNumber.trim())?.[1];
+  if (!base) return [];
+  const isInserted = (number: string) => new RegExp(`^${base}[A-Z]{1,2}$`, "i").test(number) &&
+    number.toUpperCase() !== explainedNumber.trim().toUpperCase();
+  const inserted = articles.filter((article) => isInserted(article.number) && article.text.trim()).slice(0, 4);
+  if (!inserted.length) return [];
+  const cites = new RegExp(`\\bPasal\\s+(?:${inserted.map(({ number }) => number).join("|")})\\b`, "i");
+  const source = (article: { number: string; anchor: string }, text: string, context: string): GroundingSource => ({
+    unitId: path + "#" + article.anchor, label: "Pasal " + article.number, href: "/regulasi/" + path + "#" + article.anchor,
+    side: "after", text: text.slice(0, 4800), context,
+  });
+  const penalties = articles.filter((article) => !isInserted(article.number) && article.number !== explainedNumber && cites.test(article.text))
+    .slice(0, 2).flatMap((article) => {
+      const passages = article.text.split(/\n(?=\(\d{1,4}[a-z]?\)(?:\s|$))/i);
+      const kept = new Set(passages.filter((passage) => cites.test(passage)));
+      // Keep ayat that point back to a kept ayat ("sebagaimana dimaksud pada ayat (4)").
+      for (let changed = true; changed;) {
+        changed = false;
+        const keptAyat = [...kept].map((passage) => /^\((\d{1,4}[a-z]?)\)/i.exec(passage)?.[1]).filter(Boolean);
+        for (const passage of passages) {
+          if (kept.has(passage) || !keptAyat.some((ayat) => new RegExp(`ayat\\s*\\(${ayat}\\)`, "i").test(passage))) continue;
+          kept.add(passage);
+          changed = true;
+        }
+      }
+      const text = passages.filter((passage) => kept.has(passage)).join("\n");
+      return text ? [source(article, text, `Ayat dalam peraturan perubahan yang sama yang merujuk pasal sisipan ${inserted.map(({ number }) => number).join(", ")}.`)] : [];
+    });
+  return [
+    ...inserted.map((article) => source(article, article.text,
+      `Pasal sisipan dalam peraturan perubahan yang sama dengan Pasal ${explainedNumber}; muatan yang tidak lagi ada di Pasal ${explainedNumber} dapat dipindahkan ke sini.`)),
+    ...penalties,
+  ];
+}
+
+async function relocatedSources(path: string | null | undefined, label: string) {
+  const number = /^Pasal\s+(\S+)/i.exec(label)?.[1];
+  if (!path || !number) return [];
+  const document = await getOfficialDocument(path).catch(() => undefined);
+  return document?.state === "ready" ? relocatedArticleSources(flattenArticles(document.document), number, path) : [];
+}
+
 export async function resolveArticleDiffContext(
   ref: string,
   beforeRef?: string,
   diffStatus?: "modified" | "added" | "deleted",
   opponentFrbr?: string,
+  options?: { withRelocated?: boolean },
 ) {
   let opponentMeta: { frbr: string; title: string } | null = null;
   if (diffStatus === "added" || diffStatus === "deleted") {
@@ -160,9 +212,16 @@ export async function resolveArticleDiffContext(
       side: "before",
       text: deletedBefore.text,
     };
-    return { after: null, before: deletedBefore, sources: [source], opponentMeta };
+    const related = options?.withRelocated ? await relocatedSources(opponentMeta?.frbr, deletedBefore.label) : [];
+    return { after: null, before: deletedBefore, sources: [source], related, opponentMeta };
   }
   const pair = await resolveArticlePair(ref, beforeRef);
   if (pair instanceof Response) return pair;
-  return { ...pair, opponentMeta };
+  const ayat = (text: string) => new Set(Array.from(text.matchAll(/(?:^|\n)\((\d{1,3})\)/g), (match) => match[1]));
+  const afterAyat = ayat(pair.after.text);
+  // Only when the amendment dropped ayat from this article: their content may now sit in inserted articles.
+  const amended = options?.withRelocated && pair.before && pair.before.regulationRef !== pair.after.regulationRef &&
+    [...ayat(pair.before.text)].some((number) => !afterAyat.has(number));
+  const related = amended ? await relocatedSources(regulationPath(pair.after.regulationRef), pair.after.label) : [];
+  return { ...pair, related, opponentMeta };
 }

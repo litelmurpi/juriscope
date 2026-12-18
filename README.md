@@ -111,3 +111,25 @@ pnpm dev
 - [DESIGN.md](DESIGN.md) — Sistem desain *Ember Window*, palet warna, tipografi (`Newsreader` + `Instrument Sans`), & aturan komponen.
 - [AGENTS.md](AGENTS.md) — Aturan kerja tim (3 orang) dan AI Agent.
 - [CHANGELOG_DOCS.md](CHANGELOG_DOCS.md) — Catatan seluruh perubahan dokumen proyek.
+
+### Ketahanan chat Juris
+
+Chat mendahulukan cache dokumen resmi saat pertanyaan menyebut nomor dan tahun peraturan secara lengkap. Jalur ini tidak memerlukan pencarian MCP atau perencanaan kueri oleh Gemini. Pemilihan pasal mempertahankan nomor aslinya, termasuk Romawi pada undang-undang perubahan. Cuplikan awal selalu dibatasi sebagai cuplikan naskah asli, bukan ringkasan seluruh peraturan atau kepastian hukum terkini.
+
+Untuk pertanyaan bertopik khusus, pemilihan sumber memakai TF-IDF dari legal-engine untuk memeringkat cuplikan seluruh dokumen, termasuk pasal dalam lampiran. Cuplikan dipilih dari bagian relevan pasal panjang dan tetap merupakan potongan teks asli. Kutipan menyimpan anchor lengkap beserta konteks lampiran/pasal induk/angka perubahan. Kemiripan topik hanya membantu pencarian, bukan membuktikan status hubungan kerja atau keberlakuan aturan bagi pengguna. Jika sumber terbatas, jawaban harus menyebut keterbatasan cuplikan, bukan menyimpulkan seluruh undang-undang tidak mengatur topik tersebut.
+
+Pertanyaan lanjutan yang jelas merujuk pembahasan sebelumnya dapat memakai nomor aturan dari maksimal empat pertanyaan terakhir. Yang diteruskan ke pencarian hanya rujukan publik, bukan identitas atau kronologi pribadi; nomor aturan baru, pergantian topik, dan pertanyaan nonhukum tidak diwarisi otomatis. Bila dua aturan disebut secara eksplisit dan keduanya tersedia di cache, sumber dibagi di antara kedua dokumen. Untuk pertanyaan beberapa isu seperti gaji dan PHK, pemilihan cuplikan menyediakan sumber tiap isu sebelum mengisi slot lainnya. Padanan istilah membantu pencarian, bukan menetapkan status atau hak hukum pengguna.
+
+Sapaan singkat dijawab langsung tanpa pencarian hukum. Pertanyaan berbasis topik tidak mensyaratkan nomor pasal: pencarian cadangan mencakup perampasan aset/penyitaan barang bukti, termasuk saat kueri AI kosong atau tidak valid. Kegagalan menyusun pencarian dibedakan dari pencarian yang benar-benar tidak menemukan teks. Respons tanpa kutipan tidak boleh ditafsirkan sebagai kesimpulan bahwa suatu topik tidak diatur. Pembaca MCP mendukung identitas pasal melalui `label` pada format baru maupun `pasal_number` pada format lama; bagian penjelasan tidak diperlakukan sebagai teks pasal normatif.
+
+Untuk menyiapkan sumber sebelum demo, jalankan dari root repositori:
+
+```bash
+pnpm --filter web db:prewarm-regulations --no-diff akn/id/act/uu/2019/15 akn/id/act/uu/2008/11 akn/id/act/uu/2003/13 akn/id/act/pp/2021/7
+```
+
+Skrip memerlukan environment server di `apps/web/.env.local`; jangan membagikan nilainya. Dokumen yang berhasil disiapkan ditandai `pinned` agar tidak terkena eviction otomatis. Skrip mengembalikan exit code gagal jika ada target yang gagal diambil atau diekstrak. OCR diproses lewat prewarm/ingestion, bukan saat pengguna mengirim chat.
+
+`GEMINI_MODEL` dan `GEMINI_FALLBACK_MODEL` tetap dikonfigurasi di server. Setiap tahap membagi anggaran waktu antara kedua model; retry maksimal satu kali untuk kegagalan sementara, sedangkan 429 langsung beralih ke model berikutnya. Jika AI gagal tetapi teks tersedia, chat menampilkan ringkasan deterministik dengan kutipan. Jika sumber juga gagal, aplikasi menyampaikan keterbatasannya tanpa mengarang jawaban.
+
+Gangguan koneksi saat membaca sesi dicoba ulang sekali. Operasi penyimpanan pesan tidak diputar ulang otomatis. Gangguan penyimpanan mengembalikan `503 storage_unavailable`, berbeda dari fallback AI yang tetap `200`. Log server mencatat model, durasi, tahap, dan hit cache tanpa isi pertanyaan, SQL, cookie, atau API key. Jangan menilai uji chat hanya dari status HTTP: pastikan jawaban AI maupun fallback menyertakan kutipan sumber yang relevan.

@@ -37,16 +37,16 @@ export interface AssistantMockThread {
 
 export const ASSISTANT_STARTER_PROMPTS: AssistantStarterPrompt[] = [
   {
-    id: "umkm-pasal-4",
-    label: "Apa dampak perubahan Pasal 4 untuk pedagang kecil?",
+    id: "pkwt-durasi",
+    label: "Berapa lama PKWT paling lama menurut PP 35 Tahun 2021?",
   },
   {
-    id: "umkm-modal-shift",
-    label: "Mengapa kata wajib menjadi dapat perlu diwaspadai?",
+    id: "ite-pencemaran",
+    label: "Apa ancaman pidana pencemaran nama baik dalam UU ITE terbaru?",
   },
   {
-    id: "umkm-pasal-7",
-    label: "Bagaimana aturan tarif kios pada Pasal 7?",
+    id: "pasal-karet",
+    label: "Mengapa perubahan kata \"wajib\" menjadi \"dapat\" perlu diwaspadai?",
   },
 ];
 

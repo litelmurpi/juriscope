@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { gzipSync } from "node:zlib";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 vi.mock("server-only", () => ({}));
 
@@ -98,6 +100,29 @@ describe("multi-tier official document, metadata, pairing, and diff caches", () 
     expect(readHit).toBe(hit);
   });
 
+  it("keeps a partial document briefly in memory and rejects durable partial rows and writes", async () => {
+    const partial = makeReadyDoc("akn/id/act/uu/2024/97");
+    partial.document.extraction.issues.push("Berkas PDF dari katalog tidak dapat dimuat: https://peraturan.go.id/lampiran.pdf");
+    const execute = vi.fn().mockResolvedValue([{
+      payload: gzipSync(JSON.stringify(partial.document)).toString("base64"),
+      outline: partial.outline,
+    }]);
+    getDbMock.mockReturnValue({ execute });
+
+    expect(await writeCachedDocument(partial, true)).toBe(false);
+    expect(execute).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      rememberCachedDocument(partial);
+      expect(await readCachedDocument(partial.document.frbr)).toBe(partial);
+      vi.advanceTimersByTime(15_001);
+      expect(await readCachedDocument(partial.document.frbr)).toBeUndefined();
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("enforces L1 LRU capacity of 24 documents", () => {
     for (let i = 1; i <= 26; i++) {
       rememberCachedDocument(makeReadyDoc(`akn/id/act/uu/2024/${i}`));
@@ -106,6 +131,55 @@ describe("multi-tier official document, metadata, pairing, and diff caches", () 
     expect(peekMemoryCachedDocument("akn/id/act/uu/2024/2")).toBeUndefined();
     expect(peekMemoryCachedDocument("akn/id/act/uu/2024/3")).toBeDefined();
     expect(peekMemoryCachedDocument("akn/id/act/uu/2024/26")).toBeDefined();
+  });
+
+  it.each(["official-layout-5", "official-layout-6"])("serves fallback %s without promoting it to the current version", async (version) => {
+    const frbr = "akn/id/act/perda-kab-barito-kuala/2026/3";
+    const legacy = makeReadyDoc(frbr);
+    legacy.document.extraction.parserVersion = version;
+    legacy.document.extraction.method = "ocr";
+    rememberCachedDocument(legacy);
+
+    expect(await readCachedDocument(frbr)).toBe(legacy);
+    expect(await readCachedDocument(frbr, "legacy-offline")).toBe(legacy);
+    expect(peekMemoryCachedDocument(frbr)).toBeUndefined();
+  });
+
+  it("hides corrupt segments in persisted documents without discarding readable lines", async () => {
+    const ready = makeReadyDoc("akn/id/act/perda-kab-nunukan/2024/1");
+    ready.document.nodes[0].lines.push({
+      text: "0 ! 2 23 4 $' ) ) ! 3 ) $", page: 1, indent: 0, align: "left",
+    }, {
+      text: "f,r{rr:rftxlTrffif{Tff,", page: 17, indent: 0, align: "left",
+    });
+    getDbMock.mockReturnValue({ execute: vi.fn().mockResolvedValue([{
+      payload: gzipSync(JSON.stringify(ready.document)).toString("base64"),
+      outline: ready.outline,
+    }]) });
+
+    const cached = await readCachedDocument(ready.document.frbr);
+    expect(cached?.document.nodes[0].lines.map(({ text }) => text))
+      .toEqual(["Pasal 1", "Ketentuan umum."]);
+    expect(cached?.document.extraction.issues[0]).toContain("halaman 1, 17");
+    expect(cached?.document.extraction.coverage).toBeLessThan(1);
+  });
+
+  it("normalizes existing official-document rows before exposing official legal text", async () => {
+    const ready = makeReadyDoc("akn/id/act/perda-kab-nunukan/2024/1");
+    const footer = "Dokumen ini telah ditandatangani secara elektronik yang diterbitkan oleh Balai Sertifikasi Elektronik (BSrE), BSSN";
+    ready.document.nodes[0].lines.push(
+      { text: "----------ggfgfg", page: 1, indent: 0, align: "left" },
+      { text: footer, page: 1, indent: 0, align: "center" },
+    );
+    getDbMock.mockReturnValue({ execute: vi.fn().mockResolvedValue([{
+      payload: gzipSync(JSON.stringify(ready.document)).toString("base64"),
+      outline: ready.outline,
+    }]) });
+
+    const cached = await readCachedDocument(ready.document.frbr);
+    const lines = cached?.document.nodes[0].lines ?? [];
+    expect(lines.filter((line) => !line.furniture).map(({ text }) => text)).toEqual(["Pasal 1", "Ketentuan umum."]);
+    expect(lines.at(-1)).toMatchObject({ text: footer, furniture: "copy-mark" });
   });
 
   it("stores and retrieves metadata, pairing, and diff payloads in L1 cache", async () => {
@@ -233,5 +307,23 @@ describe("multi-tier official document, metadata, pairing, and diff caches", () 
     expect(search1.state).toBe("ready");
     expect(search2.state).toBe("ready");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("emits a parser-version guard that never lets an older parser overwrite a newer row", async () => {
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+    getDbMock.mockReturnValue({ execute });
+    await writeCachedDocument(makeReadyDoc("akn/id/act/uu/2024/1"));
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    // A JS template literal turns "\\d" into "d"; the emitted SQL must carry a real digit class.
+    const pattern = /substring\(official_documents\.parser_version from '([^']+)'\)::int, 0\) < \$(\d+)/.exec(text);
+    expect(pattern?.[1]).toBe("([0-9]+)$");
+    const current = Number(params[Number(pattern![2]) - 1]);
+    expect(current).toBe(Number(/([0-9]+)$/.exec(parserVersion)![1]));
+    // Postgres substring(... from regex) returns the first capture group; mirror the predicate.
+    const storedNumber = (stored: string) => Number(new RegExp(pattern![1]).exec(stored)?.[1] ?? 0);
+    expect(storedNumber(`official-layout-${current - 1}`) < current).toBe(true);
+    expect(storedNumber(`official-layout-${current + 1}`) < current).toBe(false);
+    expect(storedNumber(parserVersion) < current).toBe(false);
+    expect(text).toContain("official_documents.extracted_at <= excluded.extracted_at");
+    getDbMock.mockReset();
   });
 });

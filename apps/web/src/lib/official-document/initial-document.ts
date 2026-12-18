@@ -6,8 +6,8 @@ export type FailedReason = Extract<OfficialDocumentResult, { state: "failed" }>[
 
 export const FAILED_REASON_COPY: Record<FailedReason, { heading: string; message: string }> = {
   "scanned-needs-ocr": {
-    heading: "Naskah pindaian sedang disiapkan",
-    message: "Naskah resmi berupa hasil pindaian; teks sedang disiapkan.",
+    heading: "Teks pindaian belum tersedia",
+    message: "Buka PDF resmi untuk membaca naskah ini.",
   },
   "needs-ingestion": {
     heading: "Naskah sangat panjang",

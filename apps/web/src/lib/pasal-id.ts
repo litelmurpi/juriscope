@@ -10,7 +10,7 @@ import {
   formatIsoToFullIndonesianDate,
   type RegulationChangeStatus,
 } from "./regulation-catalog";
-import { findLocalResults, type RegulationSearch } from "./regulation-search";
+import { findLocalResults, meaningfulSearchQuery, tidyRegulationTitle, type RegulationSearch } from "./regulation-search";
 
 const requestCache =
   typeof React.cache === "function"
@@ -176,7 +176,7 @@ async function searchRegulationsUncached(query: string, limit: number): Promise<
         work.status === "diubah"
           ? "Diubah"
           : work.status === "dicabut"
-            ? "Rancangan"
+            ? "Dicabut"
             : "Berlaku";
 
       const rawWorkDate =
@@ -202,7 +202,7 @@ async function searchRegulationsUncached(query: string, limit: number): Promise<
       return [{
         id: path,
         href: "/pasal/" + path + anchor,
-        title: work.title,
+        title: tidyRegulationTitle(work.title),
         kind: work.type,
         year: work.year ?? null,
         description: best_passage ? "Cocok dengan Pasal " + best_passage.pasal : work.type_name ?? "",
@@ -217,7 +217,9 @@ async function searchRegulationsUncached(query: string, limit: number): Promise<
   };
 }
 
-export async function searchRegulations(query: string, limit = 5): Promise<RegulationSearch> {
+export async function searchRegulations(rawQuery: string, limit = 5): Promise<RegulationSearch> {
+  // Stop-words and gibberish must not produce matches; nothing meaningful left means the empty state.
+  const query = meaningfulSearchQuery(rawQuery);
   if (query.length < 2) return { state: "ready", results: [] };
   if (!shouldUsePasalIdCache()) {
     return searchRegulationsUncached(query, limit);

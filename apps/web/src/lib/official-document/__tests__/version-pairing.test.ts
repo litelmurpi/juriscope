@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { getRegulationMock, searchRegulationsMock } = vi.hoisted(() => ({
+const { getRegulationMock, searchRegulationsMock, readCachedDocumentMock } = vi.hoisted(() => ({
   getRegulationMock: vi.fn(),
   searchRegulationsMock: vi.fn(),
+  readCachedDocumentMock: vi.fn(),
 }));
+
+vi.mock("../cache", async () => {
+  const actual = await vi.importActual<typeof import("../cache")>("../cache");
+  return { ...actual, readCachedDocument: readCachedDocumentMock };
+});
 
 vi.mock("../../pasal-id", async () => {
   const actual = await vi.importActual<typeof import("../../pasal-id")>("../../pasal-id");
@@ -19,6 +25,7 @@ vi.mock("../../pasal-id", async () => {
 import {
   discoverVersionPair,
   formatVersionShortCode,
+  isLegalAmendmentRelationship,
   parseAmendmentTarget,
   parseFrbrParts,
 } from "../version-pairing";
@@ -362,5 +369,66 @@ describe("discoverVersionPair", () => {
     expect(pairing.status).toBe("unpaired");
     expect(pairing.searchStatus).toBe("busy");
     expect(pairing.pairingReason).toContain("rate limit");
+  });
+});
+  it("keeps Nunukan's amendment chain within its jurisdiction", async () => {
+    const base = "akn/id/act/perda-kab-nunukan/2024/1";
+    const nunukan = "akn/id/act/perda/kab-nunukan/2025/1";
+    const barito = "akn/id/act/perda-kab-barito-kuala/2026/3";
+    const title = "Peraturan Daerah Nomor 1 Tahun 2024 tentang Pajak Daerah dan Retribusi Daerah";
+    const amendment = "Perubahan atas " + title;
+    const otherAmendment = "Perubahan Kedua atas " + title;
+    searchRegulationsMock.mockResolvedValue({
+      state: "ready",
+      results: [
+        { id: barito, title: otherAmendment, kind: "PERDA", year: 2026 },
+        { id: nunukan, title: amendment, kind: "PERDA", year: 2025 },
+      ],
+    });
+    const pairing = await discoverVersionPair(base, { title, type: "perda", year: 2024, number: "1" });
+    expect(pairing.chainFrbrs).toEqual([base, nunukan]);
+    expect(pairing.afterFrbr).toBe(nunukan);
+    expect(isLegalAmendmentRelationship(base, title, nunukan, amendment)).toBe(true);
+    expect(isLegalAmendmentRelationship(base, title, barito, otherAmendment)).toBe(false);
+  });
+
+describe("intermediate amendment recovery", () => {
+  it("recovers an intermediate amendment the search missed from the newest amendment's preamble (UU 15/2019)", async () => {
+    readCachedDocumentMock.mockImplementation(async (frbr: string) => frbr === "akn/id/act/uu/2022/13" ? {
+      state: "ready",
+      document: { nodes: [{ kind: "approval", label: null, lines: [
+        { text: "Beberapa ketentuan dalam Undang-Undang Nomor 12 Tahun 2011 sebagaimana telah diubah dengan Undang-" },
+        { text: "Undang Nomor 15 Tahun 2019 tentang Perubahan atas Undang-Undang Nomor 12 Tahun 2011, diubah sebagai berikut:" },
+      ], children: [] }] },
+    } : undefined);
+    getRegulationMock.mockImplementation(async (frbr: string) => ({
+      state: "ready",
+      work: frbr === "akn/id/act/uu/2019/15"
+        ? { title: "Undang-Undang Nomor 15 Tahun 2019 tentang Perubahan atas Undang-Undang Nomor 12 Tahun 2011", type: "uu", number: "15", year: 2019 }
+        : { title: "Undang-Undang Nomor 12 Tahun 2011 tentang Pembentukan Peraturan Perundang-undangan", type: "uu", number: "12", year: 2011 },
+      sourceUrl: null,
+      sourceCandidates: [],
+    }));
+    searchRegulationsMock.mockResolvedValue({
+      state: "ready",
+      results: [{
+        id: "akn/id/act/uu/2022/13",
+        title: "Undang-Undang Nomor 13 Tahun 2022 tentang Perubahan Kedua atas Undang-Undang Nomor 12 Tahun 2011",
+        kind: "uu",
+        year: 2022,
+      }],
+    });
+
+    const pairing = await discoverVersionPair("akn/id/act/uu/2011/12", {
+      title: "Undang-Undang Nomor 12 Tahun 2011 tentang Pembentukan Peraturan Perundang-undangan",
+      type: "uu",
+      number: "12",
+      year: 2011,
+    });
+
+    expect(pairing.chainStatus).toBe("complete");
+    expect(pairing.chainFrbrs).toEqual(["akn/id/act/uu/2011/12", "akn/id/act/uu/2019/15", "akn/id/act/uu/2022/13"]);
+    readCachedDocumentMock.mockReset();
+    getRegulationMock.mockReset();
   });
 });

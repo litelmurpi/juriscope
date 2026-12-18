@@ -44,9 +44,12 @@ export async function POST(request: Request) {
   const preview = example ? exampleSources(articleRef) : undefined;
   const resolved =
     preview ??
-    (await resolveArticleDiffContext(articleRef, beforeArticleRef, diffStatus, opponentFrbr));
+    (await resolveArticleDiffContext(articleRef, beforeArticleRef, diffStatus, opponentFrbr, { withRelocated: true }));
   if (resolved instanceof Response) return resolved;
   const { sources } = resolved;
+  // Inserted articles of the same amendment (Pasal 27A/27B, penalties in Pasal 45) ground "moved, not removed".
+  const related = "related" in resolved ? resolved.related : [];
+  const groundingSources = [...sources, ...related];
   const opponentTitle =
     "opponentMeta" in resolved && resolved.opponentMeta ? resolved.opponentMeta.title : null;
   const { summary, changes, risks } = summarizeSources(sources, undefined, diffStatus);
@@ -54,7 +57,7 @@ export async function POST(request: Request) {
   const notice = (example ? "Ini contoh simulasi. " : "") + readingNotice;
   const perspective = preview && !(preview instanceof Response) ? preview.perspectives[persona] : undefined;
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify({ sources, perspective, diffStatus, opponentFrbr, beforeVersion, afterVersion }))
+    .update(JSON.stringify({ sources: groundingSources, perspective, diffStatus, opponentFrbr, beforeVersion, afterVersion }))
     .digest("hex");
   const cacheArticleId = (beforeArticleRef || diffStatus || opponentFrbr)
     ? `${articleRef}::${diffStatus ?? "compare"}::${beforeArticleRef ?? ""}::${opponentFrbr ?? ""}`
@@ -70,7 +73,8 @@ export async function POST(request: Request) {
     if (cached.success && (row?.mode !== "fallback" || !process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim())) {
       const mode = row?.mode === "fallback" ? "fallback" : "cache";
       return workspaceJson<z.infer<typeof aiExplainResponseSchema>>({
-        ...cached.data, sourceKind, changes, risks, mode, notice: mode === "fallback" ? fallbackNotice + " " + notice : notice,
+        // Fallback rows may predate the current wording; always describe from the live sources.
+        ...cached.data, ...(mode === "fallback" ? { summary } : {}), sourceKind, changes, risks, mode, notice: mode === "fallback" ? fallbackNotice + " " + notice : notice,
       });
     }
   }
@@ -87,13 +91,19 @@ export async function POST(request: Request) {
         "watchOut dengan hal yang perlu diwaspadai, dan evidence dengan kutipan pendukung. " +
         "Jika hanya ada satu versi, jangan menyimpulkan ada perubahan.";
 
-  const output = await generateGrounded(resultSchema, promptGuidance, sources, { persona: personas[persona] });
-  const citations = output && checkedCitations(sources, output.evidence);
+  const relocationGuidance = related.length
+    ? " Sumber sisi after setelah sumber utama berasal dari peraturan perubahan yang sama (pasal sisipan dan ayat yang merujuknya). " +
+      "Jika muatan pasal lama tidak ada lagi di pasal ini tetapi termuat di sumber tersebut, jelaskan bahwa ketentuannya dipindahkan atau dirumuskan ulang ke pasal itu " +
+      "(sebutkan nomornya), bukan dihapus atau tidak lagi dipidana, dan jangan menyebut penghapusan tanpa menyebut pemindahannya."
+    : "";
+  const output = await generateGrounded(resultSchema, promptGuidance + relocationGuidance, groundingSources, { persona: personas[persona] });
+  const citations = output && checkedCitations(groundingSources, output.evidence);
   const structuredExplanation: CachedAiExplanation = output && citations
     ? { summary: output.summary, impact: output.impact, watchOut: output.watchOut, citations, mode: "ai" }
     : {
       mode: "fallback", summary,
-      impact: perspective ?? "Dampak khusus bagi " + personas[persona] + " belum dapat disimpulkan dari ringkasan otomatis ini.",
+      impact: perspective ?? "Penjelasan rinci dampaknya bagi " + personas[persona] +
+        " belum tersedia saat ini. Bacalah kutipan pasal di atas dan cocokkan dengan naskah resmi.",
       watchOut: risks.map(({ message }) => message), citations: excerptCitations(sources),
     };
   if (db && (structuredExplanation.mode === "ai" || example && !process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim())) {
