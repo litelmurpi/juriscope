@@ -2,7 +2,7 @@ import "server-only";
 
 import { getRegulation, regulationPath, searchRegulations } from "../pasal-id";
 import type { RegulationKindCode } from "../regulation-catalog";
-import { readCachedPairing, writeCachedPairing } from "./cache";
+import { readCachedDocument, readCachedPairing, writeCachedPairing } from "./cache";
 
 export type SupportedPairingKind = RegulationKindCode;
 
@@ -133,11 +133,32 @@ export const isJudicialDecisionWork = isJudicialReviewCandidate;
 function isCompatibleAmendmentCandidate(
   candidate: { frbr: string; title: string; type?: string | null },
   expectedType: string,
+  referenceFrbr: string,
 ): boolean {
   if (isJudicialReviewCandidate(candidate)) return false;
   const parts = parseFrbrParts(candidate.frbr);
   const candidateType = (candidate.type || parts.type).toLowerCase();
-  return candidateType === expectedType.toLowerCase();
+  return candidateType === expectedType.toLowerCase() &&
+    perdaJurisdiction(candidate.frbr) === perdaJurisdiction(referenceFrbr);
+}
+
+function perdaJurisdiction(frbr: string) {
+  return /\/perda-((?:kab|kota|prov)-[a-z0-9-]+)\//.exec(normalizePerdaFrbr(frbr))?.[1];
+}
+
+function normalizePerdaFrbr(frbr: string) {
+  return frbr
+    .replace(/\/perda\/(?=(?:kab|kota|prov))/, "/perda-")
+    .replace("/perda-kabupaten-", "/perda-kab-")
+    .replace("/perda-provinsi-", "/perda-prov-");
+}
+
+function pairingKindName(type: SupportedPairingKind, frbr: string) {
+  const jurisdiction = perdaJurisdiction(frbr);
+  if (!jurisdiction) return KIND_FULL_NAME_MAP[type];
+  const [level, ...name] = jurisdiction.split("-");
+  const issuer = { kab: "Kabupaten", kota: "Kota", prov: "Provinsi" }[level];
+  return `Peraturan Daerah ${issuer} ${name.join(" ")}`;
 }
 
 export function isLegalAmendmentRelationship(
@@ -146,10 +167,10 @@ export function isLegalAmendmentRelationship(
   frbrB: string,
   titleB: string,
 ): boolean {
-  const normA = frbrA.replace(/^\//, "").toLowerCase();
-  const normB = frbrB.replace(/^\//, "").toLowerCase();
-  const targetA = parseAmendmentTarget(titleA);
-  const targetB = parseAmendmentTarget(titleB);
+  const normA = normalizePerdaFrbr(frbrA.replace(/^\//, "").toLowerCase());
+  const normB = normalizePerdaFrbr(frbrB.replace(/^\//, "").toLowerCase());
+  const targetA = parseAmendmentTarget(titleA, normA);
+  const targetB = parseAmendmentTarget(titleB, normB);
   if (targetB?.parentFrbr === normA || targetA?.parentFrbr === normB) {
     return true;
   }
@@ -174,12 +195,49 @@ function findMissingIntermediateOrders(
   return missing;
 }
 
+// The search index can miss an intermediate amendment (UU 15/2019 between UU 12/2011 and UU 13/2022), but the
+// newest amendment's own preamble cites it: "sebagaimana telah diubah dengan Undang-Undang Nomor 15 Tahun 2019".
+// Only an already cached document is read; each cited work is confirmed through its own title.
+const CITED_AMENDMENT_RE =
+  /diubah(?:\s+terakhir)?\s+dengan\s+(Undang-Undang|Peraturan Pemerintah Pengganti Undang-Undang|Peraturan Pemerintah|Peraturan Presiden)\s+Nomor\s+(\d+)\s+Tahun\s+(\d{4})/gi;
+
+async function citedEarlierAmendments(
+  candidates: VersionCandidate[],
+  parent: { parentType: SupportedPairingKind; parentNumber: string; parentYear: number },
+): Promise<VersionCandidate[]> {
+  const latest = [...candidates].sort((a, b) => b.amendmentOrder - a.amendmentOrder)[0];
+  if (!latest || latest.amendmentOrder < 2) return [];
+  const cached = await readCachedDocument(latest.frbr);
+  if (!cached) return [];
+  const text = cached.document.nodes
+    .filter((node) => node.kind === "approval" || node.kind === "considering" || node.label === "Pasal I")
+    .flatMap((node) => node.lines.filter((line) => !line.furniture).map((line) => line.text))
+    .join(" ")
+    .replace(/Undang-\s+Undang/g, "Undang-Undang")
+    .replace(/\s+/g, " ");
+  const known = new Set(candidates.map((c) => c.frbr));
+  const found: VersionCandidate[] = [];
+  for (const [, phrase, number, year] of text.matchAll(CITED_AMENDMENT_RE)) {
+    const type = normalizeKindFromPhrase(phrase);
+    const frbr = `akn/id/act/${type}/${year}/${number}`;
+    if (!type || known.has(frbr)) continue;
+    known.add(frbr);
+    const meta = await getRegulation(frbr);
+    const title = meta.state === "ready" ? meta.work.title : "";
+    if (title && matchesParentReference(title, parent)) {
+      found.push(toCandidate({ frbr, title, type, year: Number(year), status: meta.state === "ready" ? meta.work.status : null }));
+    }
+  }
+  return found;
+}
+
 async function resolveMissingIntermediateCandidates(params: {
   candidates: VersionCandidate[];
   maxOrder: number;
   parentType: SupportedPairingKind;
   parentNumber: string;
   parentYear: number;
+  referenceFrbr: string;
 }): Promise<{
   candidates: VersionCandidate[];
   chainStatus: "complete" | "incomplete";
@@ -189,7 +247,7 @@ async function resolveMissingIntermediateCandidates(params: {
   let missingOrders = findMissingIntermediateOrders(current, params.maxOrder);
 
   if (missingOrders.length > 0) {
-    const kindName = KIND_FULL_NAME_MAP[params.parentType];
+    const kindName = pairingKindName(params.parentType, params.referenceFrbr);
     const baseCite = `${kindName} Nomor ${params.parentNumber} Tahun ${params.parentYear}`;
     const targetedQueries = missingOrders.slice(0, 3).map((order) => {
       const ordWord = ORDINAL_WORD_BY_ORDER[order];
@@ -216,6 +274,7 @@ async function resolveMissingIntermediateCandidates(params: {
           !isCompatibleAmendmentCandidate(
             { frbr: validId, title: hit.title, type: hit.kind },
             params.parentType,
+            params.referenceFrbr,
           )
         ) {
           continue;
@@ -242,6 +301,14 @@ async function resolveMissingIntermediateCandidates(params: {
 
     if (extra.length > 0) {
       current = mergeCandidates([...current, ...extra]);
+      missingOrders = findMissingIntermediateOrders(current, params.maxOrder);
+    }
+  }
+
+  if (missingOrders.length > 0 && params.parentType !== "perda") {
+    const cited = await withBudget(citedEarlierAmendments(current, params), []);
+    if (cited.length > 0) {
+      current = mergeCandidates([...current, ...cited]);
       missingOrders = findMissingIntermediateOrders(current, params.maxOrder);
     }
   }
@@ -293,8 +360,8 @@ export function parseFrbrParts(frbrPath: string): {
   number: string | null;
 } {
   const normalized = frbrPath.replace(/^\//, "").toLowerCase();
-  const parts = normalized.split("/");
-  const type = parts[3] ?? "";
+  const parts = normalizePerdaFrbr(normalized).split("/");
+  const type = perdaJurisdiction(normalized) ? "perda" : parts[3] ?? "";
   const year = parts[4] && /^\d{4}$/.test(parts[4]) ? Number(parts[4]) : null;
   const number = parts[5] ?? null;
   return { frbr: normalized, type, year, number };
@@ -344,7 +411,7 @@ function normalizeKindFromPhrase(phrase: string): SupportedPairingKind | null {
 const AMENDMENT_TARGET_RE =
   /\bperubahan(?:\s+(pertama|kesatu|kedua|ketiga|keempat|kelima|keenam|ketujuh|kedelapan|kesembilan|kesepuluh|ke-?\d{1,2}))?\s+atas\s+(peraturan\s+pemerintah\s+pengganti\s+undang-undang|peraturan\s+pemerintah|peraturan\s+presiden|peraturan\s+menteri(?:\s+(?!nomor\b|no\b)[a-z][a-z,&/-]*){0,8}|peraturan\s+daerah(?:\s+(?!nomor\b|no\b)[a-z][a-z,&/-]*){0,8}|undang[\s-]+undang|perppu|perpres|permen[a-z]*|perda|pp|uu)(?:\s+republik\s+indonesia)?\s+(?:nomor|no\.?)\s+([0-9]+(?:[a-z]+)?)\s+tahun\s+(\d{4})\b/i;
 
-export function parseAmendmentTarget(title: string): AmendmentTargetInfo | null {
+export function parseAmendmentTarget(title: string, frbr?: string): AmendmentTargetInfo | null {
   if (!title) return null;
   const normalized = title.replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
   const match = AMENDMENT_TARGET_RE.exec(normalized);
@@ -374,7 +441,10 @@ export function parseAmendmentTarget(title: string): AmendmentTargetInfo | null 
   }
 
   const parentNumber = rawNumber.replace(/^0+(?=\d)/, "").toLowerCase();
-  const parentFrbr = `akn/id/act/${parentType}/${parentYear}/${parentNumber}`;
+  const parentId = `${parentYear}/${parentNumber}`;
+  const parentFrbr = parentType === "perda" && frbr && perdaJurisdiction(frbr)
+    ? frbr.replace(/\/\d{4}\/[^/]+$/, `/${parentId}`)
+    : `akn/id/act/${parentType}/${parentId}`;
 
   return {
     parentType,
@@ -517,7 +587,8 @@ export function resetVersionPairingCacheForTest(enableInTest = false) {
 }
 
 function isDeterministicPairing(result: VersionPairingDiscovery): boolean {
-  if (result.status === "paired") return true;
+  // An incomplete chain depends on search coverage; retry it instead of pinning the gap for 24 hours.
+  if (result.status === "paired") return result.chainStatus !== "incomplete";
   if (result.unsupportedReason === "unsupported_document_type") return true;
   return result.metadataStatus === "ready" && result.searchStatus === "ready";
 }
@@ -540,7 +611,11 @@ export async function discoverVersionPair(
 
   const promise = (async () => {
     const cached = await readCachedPairing(normalizedFrbr);
-    if (cached) return cached;
+    const jurisdiction = perdaJurisdiction(normalizedFrbr);
+    const needsRegionalLookup = jurisdiction && cached?.status === "unpaired" &&
+      (providedWork?.status ?? cached.currentWork?.status)?.toLowerCase() === "diubah";
+    if (cached && !needsRegionalLookup && cached.chainStatus !== "incomplete" && cached.candidates.every(({ frbr }) =>
+      perdaJurisdiction(frbr) === jurisdiction)) return cached;
 
     const result = await discoverVersionPairInternal(
       frbrPath,
@@ -683,9 +758,11 @@ async function discoverVersionPairInternal(
   });
 
   // Case A: Current regulation title declares "Perubahan ... atas <Jenis> Nomor <N> Tahun <Y>"
-  const amendmentTarget = parseAmendmentTarget(work.title);
+  const amendmentTarget = parseAmendmentTarget(work.title, normalizedFrbr);
   if (amendmentTarget) {
-    const parentKindName = KIND_FULL_NAME_MAP[amendmentTarget.parentType];
+    const isParent = (frbr: string) =>
+      normalizePerdaFrbr(frbr) === normalizePerdaFrbr(amendmentTarget.parentFrbr);
+    const parentKindName = pairingKindName(amendmentTarget.parentType, normalizedFrbr);
     const parentQuery = `${parentKindName} Nomor ${amendmentTarget.parentNumber} Tahun ${amendmentTarget.parentYear}`;
     const subjectHint = stripSubjectForSearch(work.title);
     const amendmentQuery = subjectHint
@@ -714,16 +791,6 @@ async function discoverVersionPairInternal(
           status: parentRegResult.work.status,
         }),
       );
-    } else {
-      discovered.push(
-        toCandidate({
-          frbr: amendmentTarget.parentFrbr,
-          title: parentQuery,
-          type: amendmentTarget.parentType,
-          number: amendmentTarget.parentNumber,
-          year: amendmentTarget.parentYear,
-        }),
-      );
     }
 
     for (const hit of [...searchA.results, ...searchB.results]) {
@@ -732,7 +799,8 @@ async function discoverVersionPairInternal(
       if (isJudicialReviewCandidate({ frbr: validId, title: hit.title, type: hit.kind })) {
         continue;
       }
-      if (validId === amendmentTarget.parentFrbr) {
+      if (isParent(validId)) {
+        if (discovered.some((candidate) => isParent(candidate.frbr) && candidate.frbr !== validId)) continue;
         discovered.push(
           toCandidate({
             frbr: validId,
@@ -748,6 +816,7 @@ async function discoverVersionPairInternal(
         isCompatibleAmendmentCandidate(
           { frbr: validId, title: hit.title, type: hit.kind },
           amendmentTarget.parentType,
+          normalizedFrbr,
         ) &&
         matchesParentReference(hit.title, amendmentTarget)
       ) {
@@ -763,6 +832,16 @@ async function discoverVersionPairInternal(
       }
     }
 
+    if (!discovered.some(({ frbr }) => isParent(frbr))) {
+      discovered.push(toCandidate({
+        frbr: amendmentTarget.parentFrbr,
+        title: parentQuery,
+        type: amendmentTarget.parentType,
+        number: amendmentTarget.parentNumber,
+        year: amendmentTarget.parentYear,
+      }));
+    }
+
     const merged = mergeCandidates(discovered);
     const maxOrder = Math.max(
       amendmentTarget.amendmentOrder,
@@ -774,13 +853,14 @@ async function discoverVersionPairInternal(
       parentType: amendmentTarget.parentType,
       parentNumber: amendmentTarget.parentNumber,
       parentYear: amendmentTarget.parentYear,
+      referenceFrbr: normalizedFrbr,
     });
 
     const currentIdx = candidates.findIndex((c) => c.frbr === normalizedFrbr);
     const predecessor =
       currentIdx > 0
         ? candidates[currentIdx - 1]
-        : candidates.find((c) => c.frbr === amendmentTarget.parentFrbr) ?? null;
+        : candidates.find((c) => isParent(c.frbr)) ?? null;
 
     if (predecessor && predecessor.frbr !== normalizedFrbr) {
       return {
@@ -795,7 +875,7 @@ async function discoverVersionPairInternal(
         pairingReason:
           chainStatus === "incomplete" && chainWarning
             ? chainWarning
-            : predecessor.frbr === amendmentTarget.parentFrbr
+            : isParent(predecessor.frbr)
               ? `Dipasangkan otomatis dengan peraturan induk (${predecessor.shortCode}) berdasarkan judul perubahan.`
               : `Dipasangkan otomatis dengan versi perubahan sebelumnya (${predecessor.shortCode}).`,
         currentWork,
@@ -823,11 +903,15 @@ async function discoverVersionPairInternal(
   let searchStatus: "ready" | "busy" | "offline" = "ready";
 
   if (VALID_KINDS.has(baseType) && baseNumber && baseYear) {
-    const kindName = KIND_FULL_NAME_MAP[baseType];
+    const kindName = pairingKindName(baseType, normalizedFrbr);
     const baseCite = `${kindName} Nomor ${baseNumber} Tahun ${baseYear}`;
     const subjectHint = stripSubjectForSearch(work.title);
     const query1 = `Perubahan atas ${baseCite}`.slice(0, 120);
-    const query2 = subjectHint ? `${baseCite} ${subjectHint}`.slice(0, 120) : baseCite;
+    const jurisdiction = perdaJurisdiction(normalizedFrbr);
+    const region = jurisdiction?.split("-").slice(1).join(" ");
+    const query2 = region && subjectHint
+      ? `${subjectHint} ${region}`.slice(0, 120)
+      : subjectHint ? `${baseCite} ${subjectHint}`.slice(0, 120) : baseCite;
 
     const [search1, search2] = await Promise.all([
       withBudget(searchRegulations(query1, 10), { state: "offline", results: [] }),
@@ -848,6 +932,7 @@ async function discoverVersionPairInternal(
         isCompatibleAmendmentCandidate(
           { frbr: validId, title: hit.title, type: hit.kind },
           baseType,
+          normalizedFrbr,
         ) &&
         matchesParentReference(hit.title, {
           parentType: baseType,
@@ -875,6 +960,7 @@ async function discoverVersionPairInternal(
       parentType: baseType,
       parentNumber: baseNumber,
       parentYear: baseYear,
+      referenceFrbr: normalizedFrbr,
     });
     const amendmentCandidates = candidates.filter((c) => c.frbr !== normalizedFrbr);
     const latestAmendment = amendmentCandidates.at(-1) ?? null;

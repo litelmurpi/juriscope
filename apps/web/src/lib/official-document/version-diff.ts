@@ -25,6 +25,7 @@ export interface OfficialVersionDiffResult {
   comparisonMode: "amendment" | "consolidated";
   summary: OfficialDiffSummaryStats;
   units: OfficialDiffUnit[];
+  unparsedAmendmentFrbrs?: string[];
 }
 
 interface ExtractedArticleEntry {
@@ -53,9 +54,28 @@ interface ExtractedAmendmentItem {
   articles: ExtractedArticleEntry[];
 }
 
+// "Pasal" only opens a logical line as a bare heading; "Pasal 101 ayat (1) ..." is a wrapped reference.
+// Structure words open a line only when capitalised: "...yang merupakan" + "bagian tidak terpisahkan" is a wrap.
 const NEW_LOGICAL_LINE_RE =
-  /^(?:\(\d+[a-z]?\)\s|[a-z]{1,2}\.\s|\d{1,3}[a-z]?\.\s|[-•]\s|Pasal\s|BAB\s|Bagian\s|Paragraf\s)/i;
+  /^(?:\(\d+[a-z]?\)\s|[A-Za-z]{1,2}\.\s|\d{1,3}[a-z]?\.\s|[-•]\s|[Pp]asal\s+\d+[A-Z]?\s*$|BAB\s|Bagian\s|Paragraf\s)/;
 const ABBREV_END_RE = /\b(?:No|a\.l|dkk|dsb|dst|ayat|Pasal|Huruf|s\.d|UU|PP)\.$/i;
+// "...dimaksud dalam Pasal 7 ayat" + "(7) huruf b" is a cross-reference wrapped onto the next line, not a new ayat.
+const AYAT_REFERENCE_END_RE = /\bayat(?:\s*\(\d+[a-z]?\)\s*(?:,|dan|atau|sampai dengan))?$/i;
+const PASAL_HEADING_LINE_RE = /^[.'’\s]*Pas[a-z1I]{1,2}[\s-]*[0-9OLIT](?:\s*[0-9OLIT]){0,4}\s*(?:[A-Z]|El)?[.'’\s]*$/;
+
+/**
+ * Comparison key for a line or article text. Display text is never changed; only equality uses this.
+ * Whitespace never carries wording in legal text ("dan/ atau", "perundang- undangan", "12.Pengundangan",
+ * "Ketenagakerj aan"), and "(l)" / "(21 " are OCR glyphs of the ayat markers "(1)" / "(2)".
+ * Punctuation and capitalization are kept, because those can be real amendments.
+ */
+export function comparisonKey(text: string): string {
+  return text
+    .replace(/\((?:l|I)\)/g, "(1)")
+    .replace(/(^|\n)\((\d)1(?=\s)/g, "$1($2)")
+    .replace(/\s+/g, "");
+}
+
 const AMENDMENT_PAIR_MAX_CELLS = 90_000;
 const SEGMENT_GAP_MAX_LINES = 60;
 
@@ -127,11 +147,12 @@ function formatArticleLabel(numberKey: string, originalLabel?: string | null): s
 }
 
 export function extractArticleLogicalLines(node: OfficialNode): string[] {
+  // The first line of an article node is its heading; the source may print it as "Pasal24" or "Pasa1 6".
+  const first = node.lines[0]?.text.trim() ?? "";
   const startIndex =
-    node.lines.length > 0 &&
     node.label &&
-    node.lines[0].text.trim().replace(/\s+/g, " ").toLowerCase() ===
-      node.label.trim().replace(/\s+/g, " ").toLowerCase()
+    (comparisonKey(first).toLowerCase() === comparisonKey(node.label).toLowerCase() ||
+      PASAL_HEADING_LINE_RE.test(first))
       ? 1
       : 0;
 
@@ -151,9 +172,12 @@ export function extractArticleLogicalLines(node: OfficialNode): string[] {
       continue;
     }
 
-    const startsNew = NEW_LOGICAL_LINE_RE.test(text);
+    const startsNew = NEW_LOGICAL_LINE_RE.test(text) &&
+      !(/^\(\d+[a-z]?\)/.test(text) && AYAT_REFERENCE_END_RE.test(prev));
     const prevComplete = /[.;:!?…]$/.test(prev) && !ABBREV_END_RE.test(prev);
-    if (startsNew || prevComplete) {
+    // "pembayaran;" + "dan" is the list conjunction wrapped alone onto the next line, not a new clause.
+    const wrappedConjunction = /^(?:dan|atau|dan\/\s?atau)$/i.test(text);
+    if ((startsNew || prevComplete) && !wrappedConjunction) {
       logical.push(text);
       continue;
     }
@@ -403,6 +427,8 @@ export function buildLineDiff(oldLines: string[], newLines: string[]): {
 } {
   const m = oldLines.length;
   const n = newLines.length;
+  const oldKeys = oldLines.map(comparisonKey);
+  const newKeys = newLines.map(comparisonKey);
 
   type Op = { kind: "equal"; oldIdx: number; newIdx: number } | { kind: "del"; oldIdx: number } | { kind: "add"; newIdx: number };
   const ops: Op[] = [];
@@ -413,13 +439,13 @@ export function buildLineDiff(oldLines: string[], newLines: string[]): {
     for (let i = 0; i < m; i++) ops.push({ kind: "del", oldIdx: i });
   } else if (m * n > AMENDMENT_PAIR_MAX_CELLS) {
     let prefix = 0;
-    while (prefix < m && prefix < n && oldLines[prefix] === newLines[prefix]) {
+    while (prefix < m && prefix < n && oldKeys[prefix] === newKeys[prefix]) {
       ops.push({ kind: "equal", oldIdx: prefix, newIdx: prefix });
       prefix++;
     }
     let oldEnd = m;
     let newEnd = n;
-    while (oldEnd > prefix && newEnd > prefix && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    while (oldEnd > prefix && newEnd > prefix && oldKeys[oldEnd - 1] === newKeys[newEnd - 1]) {
       oldEnd--;
       newEnd--;
     }
@@ -434,7 +460,7 @@ export function buildLineDiff(oldLines: string[], newLines: string[]): {
     for (let i = m - 1; i >= 0; i--) {
       for (let j = n - 1; j >= 0; j--) {
         dp[i * cols + j] =
-          oldLines[i] === newLines[j]
+          oldKeys[i] === newKeys[j]
             ? 1 + dp[(i + 1) * cols + (j + 1)]!
             : Math.max(dp[(i + 1) * cols + j]!, dp[i * cols + (j + 1)]!);
       }
@@ -442,7 +468,7 @@ export function buildLineDiff(oldLines: string[], newLines: string[]): {
     let i = 0;
     let j = 0;
     while (i < m && j < n) {
-      if (oldLines[i] === newLines[j]) {
+      if (oldKeys[i] === newKeys[j]) {
         ops.push({ kind: "equal", oldIdx: i++, newIdx: j++ });
       } else if (dp[(i + 1) * cols + j]! >= dp[i * cols + (j + 1)]!) {
         ops.push({ kind: "del", oldIdx: i++ });
@@ -462,7 +488,8 @@ export function buildLineDiff(oldLines: string[], newLines: string[]): {
   while (idx < ops.length) {
     const op = ops[idx]!;
     if (op.kind === "equal") {
-      const text = oldLines[op.oldIdx]!;
+      // Equal after normalization: show the newer wording as unchanged context.
+      const text = newLines[op.newIdx]!;
       lines.push({
         type: "context",
         oldLineNumber: op.oldIdx + 1,
@@ -611,6 +638,8 @@ function summarizeUnits(units: OfficialDiffUnit[], unchangedCount: number) {
 
 export function buildConsolidatedSnapshot(
   docs: OfficialDocument[],
+  strategy: "amendment" | "consolidated" = "amendment",
+  unparsedAmendments?: Set<string>,
 ): Map<string, ConsolidatedArticleEntry> {
   const snapshot = new Map<string, ConsolidatedArticleEntry>();
   if (docs.length === 0) return snapshot;
@@ -650,7 +679,7 @@ export function buildConsolidatedSnapshot(
           }
         }
       }
-    } else {
+    } else if (strategy === "consolidated") {
       const stageArticles = collectSubstantiveArticles(stageDoc);
       snapshot.clear();
       for (const art of stageArticles) {
@@ -663,6 +692,8 @@ export function buildConsolidatedSnapshot(
           });
         }
       }
+    } else {
+      unparsedAmendments?.add(stageFrbr);
     }
   }
 
@@ -711,6 +742,7 @@ export function invertOfficialDiffResult(
   });
 
   return {
+    ...result,
     beforeFrbr: result.afterFrbr,
     afterFrbr: result.beforeFrbr,
     comparisonMode: result.comparisonMode,
@@ -730,8 +762,10 @@ export function diffOfficialDocumentChain(params: {
   const beforeFrbr = params.beforeFrbr.replace(/^\//, "").toLowerCase();
   const afterFrbr = params.afterFrbr.replace(/^\//, "").toLowerCase();
 
-  const beforeSnapshot = buildConsolidatedSnapshot(params.beforeChainDocs);
-  const afterSnapshot = buildConsolidatedSnapshot(params.afterChainDocs);
+  const strategy = params.comparisonStrategy ?? "amendment";
+  const unparsedAmendments = new Set<string>();
+  const beforeSnapshot = buildConsolidatedSnapshot(params.beforeChainDocs, strategy, unparsedAmendments);
+  const afterSnapshot = buildConsolidatedSnapshot(params.afterChainDocs, strategy, unparsedAmendments);
 
   const units: OfficialDiffUnit[] = [];
   const usedIds = new Set<string>();
@@ -752,7 +786,7 @@ export function diffOfficialDocumentChain(params: {
     const beforeArt = beforeSnapshot.get(key);
     if (beforeArt) {
       matchedBeforeKeys.add(key);
-      if (beforeArt.plainText === afterArt.plainText) {
+      if (comparisonKey(beforeArt.plainText) === comparisonKey(afterArt.plainText)) {
         unchangedCount++;
         continue;
       }
@@ -822,9 +856,10 @@ export function diffOfficialDocumentChain(params: {
   const result: OfficialVersionDiffResult = {
     beforeFrbr,
     afterFrbr,
-    comparisonMode: params.comparisonStrategy ?? "amendment",
+    comparisonMode: strategy,
     summary: summarizeUnits(units, unchangedCount),
     units,
+    ...(unparsedAmendments.size ? { unparsedAmendmentFrbrs: [...unparsedAmendments] } : {}),
   };
 
   return params.invertResult ? invertOfficialDiffResult(result) : result;
@@ -873,7 +908,7 @@ export function diffOfficialDocuments(
         const beforeArt = beforeByKey.get(afterArt.key);
         if (beforeArt) {
           touchedBeforeKeys.add(beforeArt.key);
-          if (beforeArt.plainText === afterArt.plainText) {
+          if (comparisonKey(beforeArt.plainText) === comparisonKey(afterArt.plainText)) {
             unchangedCount++;
             continue;
           }
@@ -963,7 +998,7 @@ export function diffOfficialDocuments(
       const beforeArt = beforeByKey.get(afterArt.key);
       if (beforeArt) {
         matchedBeforeKeys.add(beforeArt.key);
-        if (beforeArt.plainText === afterArt.plainText) {
+        if (comparisonKey(beforeArt.plainText) === comparisonKey(afterArt.plainText)) {
           unchangedCount++;
           continue;
         }

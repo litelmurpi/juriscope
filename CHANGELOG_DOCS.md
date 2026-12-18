@@ -17,10 +17,20 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-18 14:18 WIB] — `PRD.md` (v1.16 → v1.17)
+- **Pelaku:** AI Agent (Codex, Orca worker)
+- **Perubahan:** Menjelaskan ekstraksi langsung PDF dengan mayoritas halaman berteks, daftar halaman pindaian yang dilewati, dan dampaknya pada nilai kelengkapan.
+- **Alasan:** Pembaca tetap dapat menyajikan halaman yang memiliki teks dengan rujukan ke PDF resmi untuk halaman pindaian.
+
 ### [2026-12-18 00:56 WIB] — `README.md` (sapaan dan pencarian topik tanpa nomor pasal)
 - **Pelaku:** AI Agent (Codex)
 - **Perubahan:** Mendokumentasikan sapaan langsung, kueri cadangan perampasan aset, kompatibilitas identitas pasal MCP (label/pasal_number), dan pembedaan kegagalan perencanaan/pencarian tanpa hasil.
 - **Alasan:** Menghindari permintaan nomor pasal berulang serta pesan seolah-olah pencarian telah dilakukan ketika kueri belum terbentuk.
+
+### [2026-12-18 00:45 WIB] — `PRD.md` (v1.15 → v1.16)
+- **Pelaku:** Claude Opus 5.5 (Orca worker)
+- **Perubahan:** Kontrak `/api/regulasi/diff` di [PRD.md](PRD.md) mendapat field opsional `freeComparison: true` untuk pasangan manual tanpa hubungan perubahan resmi (mis. Perbup Tanah Bumbu 4/2026 vs UU 9/1992). Pasangan seperti itu tetap boleh dibandingkan, diberi label "Perbandingan bebas – bukan perubahan resmi peraturan ini" di tampilan pembanding, dan tidak dibaca/ditulis ke `official_diff_cache`. Pasangan rantai perubahan dan pemasangan otomatis tetap di-cache.
+- **Alasan:** Keputusan Ilyas (rencana perbaikan audit butir 11, Opsi A): perbandingan bebas tidak boleh tampil atau tersimpan seolah-olah perubahan resmi.
 
 ### [2026-12-18 00:28 WIB] — `README.md` (konteks lanjutan dan beberapa isu)
 - **Pelaku:** AI Agent (Codex)

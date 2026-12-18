@@ -95,6 +95,8 @@ export type OfficialDiffApiResponse =
       beforeWork: OfficialDiffWorkSummary;
       afterWork: OfficialDiffWorkSummary;
       comparisonMode: "amendment" | "consolidated";
+      /** Manual pair without an amendment relation; shown with a label and never persisted. */
+      freeComparison?: boolean;
       summary: OfficialDiffSummaryStats;
       units: OfficialDiffUnitPayload[];
       truncated?: boolean;

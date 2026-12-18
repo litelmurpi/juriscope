@@ -2680,6 +2680,7 @@
   align-items: center;
   gap: 7px;
   flex-shrink: 0;
+  max-width: 100%; /* lets the buttons wrap instead of clipping on narrow screens */
 }
 
 .diffCandidateRow {
