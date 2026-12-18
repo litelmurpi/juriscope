@@ -1430,6 +1430,8 @@ export function OfficialPasalView({
   const resolvedInitialMode: PageMode = initialTab === "dampak" ? "perubahan" : initialMode;
   const [pageMode, setPageMode] = React.useState<PageMode>(resolvedInitialMode);
   const [diffViewMode, setDiffViewMode] = React.useState<DiffViewMode>("unified");
+  // Berdampingan keeps the impact rail; the article list is opt-in there to leave room for two columns.
+  const [showSplitTree, setShowSplitTree] = React.useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = React.useState(false);
   const [selectedCompareFrbr, setSelectedCompareFrbr] = React.useState<string | null>(
     () => (initialCompareFrbr ? initialCompareFrbr.replace(/^\//, "").toLowerCase() : null),
@@ -5178,11 +5180,14 @@ export function OfficialPasalView({
         {activeTab === "isi" && (
           <div
             className={`${styles.workspaceGridOfficial} ${
-              isDiffViewActive && effectiveDiffViewMode === "split" ? styles.workspaceGridSplit : ""
+              isDiffViewActive && effectiveDiffViewMode === "split"
+                ? `${styles.workspaceGridSplit} ${showSplitTree ? styles.workspaceGridSplitTree : ""}`
+                : ""
             }`}
           >
             {/* Left Sidebar (Desktop >= 1024px) */}
             <aside
+              id="pasal-outline"
               className={`${styles.treeCard} ${styles.officialDesktopOnly}`}
               aria-label={pageMode === "baca" ? "Daftar pasal" : "Struktur pasal dan temuan"}
             >
@@ -5327,6 +5332,19 @@ export function OfficialPasalView({
                           Naskah Asli
                         </button>
                       </div>
+                      {isDiffViewActive && effectiveDiffViewMode === "split" && (
+                        <button
+                          type="button"
+                          aria-pressed={showSplitTree}
+                          aria-controls="pasal-outline"
+                          onClick={() => setShowSplitTree((prev) => !prev)}
+                          className={`${styles.toolbarToggleBtn} ${styles.splitTreeToggle} ${
+                            showSplitTree ? styles.toolbarToggleBtnActive : ""
+                          }`}
+                        >
+                          {pageMode === "baca" ? "Daftar Pasal" : "Pasal yang Berubah"}
+                        </button>
+                      )}
                       <span className={styles.toolbarDivider} aria-hidden="true" />
                     </>
                   )}

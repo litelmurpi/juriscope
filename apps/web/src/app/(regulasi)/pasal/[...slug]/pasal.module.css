@@ -323,22 +323,43 @@
   }
 }
 
-.workspaceGridSplit {
-  grid-template-columns: 280px minmax(0, 1fr);
+/* Berdampingan: the two version columns plus the impact rail stay side by side.
+   The article list is hidden unless toggled, and only offered from 1440px, where each
+   version column still gets about 360px next to a 200px list. */
+@media (min-width: 1024px) {
+  .workspaceGridSplit {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+
+  .workspaceGridSplit .treeCard {
+    display: none;
+  }
 }
 
-.workspaceGridSplit .docFrame {
-  grid-column: 1 / -1;
-  order: -1;
+@media (min-width: 1280px) {
+  .workspaceGridSplit {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
 }
 
-.workspaceGridSplit .treeCard {
-  position: static;
+@media (min-width: 1440px) {
+  .workspaceGridSplit.workspaceGridSplitTree {
+    grid-template-columns: 200px minmax(0, 1fr) 300px;
+  }
+
+  .workspaceGridSplit.workspaceGridSplitTree .treeCard {
+    display: block;
+  }
 }
 
-.workspaceGridSplit .rightRail {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.shell .toolbarToggleBtn.splitTreeToggle {
+  display: none;
+}
+
+@media (min-width: 1440px) {
+  .shell .toolbarToggleBtn.splitTreeToggle {
+    display: inline-flex;
+  }
 }
 
 .cardHeading {
@@ -2596,7 +2617,6 @@
   }
 
   .rightRail,
-  .workspaceGridSplit .rightRail,
   .personaGrid {
     grid-template-columns: minmax(0, 1fr);
   }
