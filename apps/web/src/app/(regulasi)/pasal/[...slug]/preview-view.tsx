@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  ArrowRight,
   Bell,
   BellRing,
   Bookmark,
@@ -15,9 +14,12 @@ import {
   ExternalLink,
   FileText,
   GitCompare,
+  Link2,
   Loader2,
   Minus,
+  MoreVertical,
   Plus,
+  Scale,
   User,
 } from "lucide-react";
 import { LoginPromptModal } from "@/components/auth/login-prompt-modal";
@@ -62,7 +64,7 @@ const ArticleDiscussionPanel = dynamic(
 const SAVED_DOCS_KEY_PREFIX = "juriscope:saved-previews:";
 const NOTIFICATIONS_KEY_PREFIX = "juriscope:notifications:";
 
-type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi" | "pdf";
+type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi";
 type ViewMode = "unified" | "split";
 type PageMode = "baca" | "perubahan";
 type PersonaKey = keyof RegulationPreviewDoc["perspectives"];
@@ -134,6 +136,9 @@ function hunkContainsArticle(hunk: PreviewDiffHunk, targetArticleId: string): bo
 function resolveInitialTab(initialTab?: string): TopTab {
   if (initialTab === "diskusi") return "diskusi";
   if (initialTab === "rujukan") return "terkait";
+  if (initialTab === "dampak" || initialTab === "ringkasan" || initialTab === "pdf") {
+    return "ringkasan";
+  }
   return "isi";
 }
 
@@ -521,6 +526,49 @@ export function RegulationPreviewView({
     setActiveTab("diskusi");
   };
 
+  const [quickMenuOpen, setQuickMenuOpen] = React.useState(false);
+  const quickMenuRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!quickMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!quickMenuRef.current?.contains(event.target as Node)) {
+        setQuickMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setQuickMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [quickMenuOpen]);
+
+  const openPdfSectionInSummary = () => {
+    setActiveTab("ringkasan");
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const el = document.getElementById("dokumen-resmi-pdf");
+        if (el) {
+          const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+        }
+      }, 40);
+    });
+  };
+
+  const handleCopyPageLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast("Tautan peraturan berhasil disalin.");
+    } catch {
+      showToast("Gagal menyalin tautan peraturan.");
+    }
+  };
+
   const applyDiscussionArticleChange = (nextId: string) => {
     setPendingDiscussionSwitchId(null);
     setHasActiveDiscussionDraft(false);
@@ -571,24 +619,54 @@ export function RegulationPreviewView({
     <div className={styles.shell}>
       <ActionToast toast={toast} />
       <div className={styles.container}>
-        {/* Breadcrumb — Previous visual style, pointing from Jelajah */}
-        <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
-          <ol>
-            <li>
-              <Link href="/jelajah">Jelajah</Link>
-            </li>
-            <li>
-              <Link href={`/jelajah?jenis=${encodeURIComponent(doc.kindCode)}`}>
-                {doc.kindLabel}
-              </Link>
-            </li>
-            <li aria-current="page">{doc.shortCode}</li>
-          </ol>
-        </nav>
+        {/* Top Row: Breadcrumb (Kiri) + Simpan & Notifikasi (Pojok Kanan Atas) */}
+        <div className={styles.headerTopRow}>
+          <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
+            <ol>
+              <li>
+                <Link href="/jelajah">Jelajah</Link>
+              </li>
+              <li>
+                <Link href={`/jelajah?jenis=${encodeURIComponent(doc.kindCode)}`}>
+                  {doc.kindLabel}
+                </Link>
+              </li>
+              <li aria-current="page">{doc.shortCode}</li>
+            </ol>
+          </nav>
+
+          <div className={styles.headerCornerActions}>
+            <button
+              type="button"
+              className={`${styles.watchBtn} ${
+                isLoggedIn && isWatched ? styles.watchBtnActive : ""
+              }`}
+              aria-pressed={isLoggedIn ? isWatched : undefined}
+              aria-label={
+                isLoggedIn && isWatched
+                  ? `Nonaktifkan notifikasi untuk ${doc.title}`
+                  : `Aktifkan notifikasi untuk ${doc.title}`
+              }
+              title={
+                !isLoggedIn
+                  ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
+                  : isWatched
+                    ? "Notifikasi aktif — klik untuk menonaktifkan"
+                    : "Aktifkan notifikasi tentang peraturan ini"
+              }
+              onClick={handleToggleNotification}
+            >
+              {isLoggedIn && isWatched ? (
+                <BellRing size={18} aria-hidden="true" />
+              ) : (
+                <Bell size={18} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
 
         {/* Regulation Header */}
         <header className={styles.header}>
-          <p className={styles.kicker}>{doc.kicker}</p>
           <h1 className={styles.title}>{doc.title}</h1>
 
           <div className={styles.metaBar}>
@@ -596,8 +674,13 @@ export function RegulationPreviewView({
               <StatusPill status={doc.status} />
 
               <span className={styles.metaItem}>
+                <Scale size={14} aria-hidden="true" />
+                <span>{doc.kindLabel}</span>
+              </span>
+
+              <span className={styles.metaItem}>
                 <FileText size={14} aria-hidden="true" />
-                <span>{doc.headerMeta.numberYear}</span>
+                <span>{doc.headerMeta.numberYear.replace(/\s+Tahun\s+\d{4}\b/i, "")}</span>
               </span>
 
               <span className={styles.metaItem}>
@@ -612,67 +695,89 @@ export function RegulationPreviewView({
             </div>
 
             <div className={styles.metaActions}>
-              {pageMode === "baca" ? (
+              <div
+                className={styles.modeSwitch}
+                role="group"
+                aria-label="Pilih mode tampilan peraturan"
+              >
                 <button
                   type="button"
-                  className={styles.actionBtnPrimary}
-                  onClick={() => switchPageMode("perubahan")}
-                >
-                  <GitCompare size={14} aria-hidden="true" />
-                  <span>Lihat Perubahan</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.actionBtn}
+                  aria-pressed={pageMode === "baca"}
+                  className={`${styles.modeSwitchBtn} ${
+                    pageMode === "baca" ? styles.modeSwitchBtnActive : ""
+                  }`}
                   onClick={() => switchPageMode("baca")}
                 >
                   <EditorialPageIcon />
-                  <span>Baca Isi Regulasi</span>
+                  <span>Mode Baca</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  aria-pressed={pageMode === "perubahan"}
+                  className={`${styles.modeSwitchBtn} ${
+                    pageMode === "perubahan" ? styles.modeSwitchBtnActive : ""
+                  }`}
+                  onClick={() => switchPageMode("perubahan")}
+                >
+                  <GitCompare size={14} aria-hidden="true" />
+                  <span>Mode Perubahan</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                className={pageMode === "baca" ? styles.actionBtn : styles.actionBtnPrimary}
-                aria-pressed={isLoggedIn ? isSaved : undefined}
-                onClick={handleToggleSave}
-              >
-                <Bookmark
-                  size={14}
-                  aria-hidden="true"
-                  fill={isLoggedIn && isSaved ? "currentColor" : "none"}
-                />
-                <span>{isLoggedIn && isSaved ? "Tersimpan" : "Simpan"}</span>
-              </button>
+              <div className={styles.quickMenuWrap} ref={quickMenuRef}>
+                <button
+                  type="button"
+                  className={styles.quickMenuTrigger}
+                  aria-label="Menu akses cepat"
+                  aria-haspopup="menu"
+                  aria-expanded={quickMenuOpen}
+                  title="Akses cepat"
+                  onClick={() => setQuickMenuOpen((prev) => !prev)}
+                >
+                  <MoreVertical size={17} aria-hidden="true" />
+                </button>
 
-              <button
-                type="button"
-                className={`${styles.watchBtn} ${
-                  isLoggedIn && isWatched ? styles.watchBtnActive : ""
-                }`}
-                aria-pressed={isLoggedIn ? isWatched : undefined}
-                aria-label={
-                  isLoggedIn && isWatched
-                    ? `Nonaktifkan notifikasi untuk ${doc.title}`
-                    : `Aktifkan notifikasi untuk ${doc.title}`
-                }
-                title={
-                  !isLoggedIn
-                    ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
-                    : isWatched
-                      ? "Notifikasi aktif — klik untuk menonaktifkan"
-                      : "Aktifkan notifikasi tentang peraturan ini"
-                }
-                onClick={handleToggleNotification}
-              >
-                {isLoggedIn && isWatched ? (
-                  <BellRing size={18} aria-hidden="true" />
-                ) : (
-                  <Bell size={18} aria-hidden="true" />
+                {quickMenuOpen && (
+                  <div className={styles.quickMenuDropdown} role="menu" aria-label="Akses cepat peraturan">
+                    <a
+                      href={doc.identity.jdihUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      role="menuitem"
+                      className={styles.quickMenuItem}
+                      onClick={() => setQuickMenuOpen(false)}
+                    >
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>Buka Dokumen Resmi PDF</span>
+                    </a>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.quickMenuItem}
+                      onClick={() => {
+                        setQuickMenuOpen(false);
+                        openPdfSectionInSummary();
+                      }}
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      <span>Info PDF &amp; Sumber Resmi</span>
+                    </button>
+                    <div className={styles.quickMenuDivider} role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.quickMenuItem}
+                      onClick={() => {
+                        setQuickMenuOpen(false);
+                        void handleCopyPageLink();
+                      }}
+                    >
+                      <Link2 size={14} aria-hidden="true" />
+                      <span>Salin Tautan Peraturan</span>
+                    </button>
+                  </div>
                 )}
-              </button>
+              </div>
             </div>
           </div>
         </header>
@@ -724,45 +829,17 @@ export function RegulationPreviewView({
           >
             Diskusi
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "pdf"}
-            className={`${styles.tabBtn} ${activeTab === "pdf" ? styles.tabBtnActive : ""}`}
-            onClick={() => setActiveTab("pdf")}
-          >
-            Dokumen Resmi PDF
-          </button>
         </div>
 
         {/* Tab Panel: Isi Peraturan */}
         {activeTab === "isi" && (
           <div className={styles.workspaceGrid}>
-            {/* Left Sidebar: Daftar Pasal / Working Tree */}
+            {/* Left Sidebar: Daftar Pasal */}
             <aside
               className={styles.treeCard}
-              aria-label={pageMode === "baca" ? "Daftar pasal" : "Struktur pasal berubah"}
+              aria-label={pageMode === "baca" ? "Daftar pasal" : "Daftar pasal berubah"}
             >
-              <div className={styles.treeHeader}>
-                <div className={styles.treeHeaderTop}>
-                  <span className={styles.cardHeading}>
-                    {pageMode === "baca" ? "DAFTAR PASAL" : "WORKING TREE"}
-                  </span>
-                  {pageMode === "perubahan" && (
-                    <span className={styles.treeDiffTotals}>
-                      <span className={styles.statAdd}>+{doc.workingTree.addedTotal}</span>
-                      <span className={styles.statDel}>-{doc.workingTree.removedTotal}</span>
-                    </span>
-                  )}
-                </div>
-                <p className={styles.treeSubtitle}>
-                  {pageMode === "baca"
-                    ? `${doc.shortCode} · ${doc.totalArticlesCount} Pasal`
-                    : doc.workingTree.subtitle}
-                </p>
-              </div>
-
-              <div className={styles.treeBody}>
+              <div className={`${styles.treeBody} ${styles.treeBodyScroll}`}>
                 {doc.workingTree.chapters.map((chapter) => {
                   const isCollapsed = Boolean(collapsedChapters[chapter.id]);
                   return (
@@ -1129,11 +1206,20 @@ export function RegulationPreviewView({
                 </div>
               </div>
             </section>
+          </div>
+        )}
 
-            {/* Right Sidebar: Persona Impact (Diff Mode) + Identity & Relations */}
-            <aside className={styles.rightRail} aria-label="Identitas dan relasi peraturan">
-              {pageMode === "perubahan" && (
-                <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
+        {/* Tab Panel: Ringkasan (Kiri: Inti Perubahan, Dampak, PDF | Kanan: Identitas Resmi) */}
+        {activeTab === "ringkasan" && (
+          <section className={styles.altPanel} aria-label="Ringkasan perubahan, identitas resmi, dan dampak">
+            <div className={styles.summaryLayout}>
+              <div className={styles.summaryMainCol}>
+                <div className={styles.summaryCard}>
+                  <span className={styles.cardHeading}>INTI PERUBAHAN</span>
+                  <p className={styles.summaryLead}>{doc.summary}</p>
+                </div>
+
+                <section className={styles.summaryCard} aria-label="Dampaknya Buat Saya">
                   <h3 className={styles.cardHeading}>DAMPAKNYA BUAT SAYA</h3>
                   <div
                     role="tablist"
@@ -1164,77 +1250,58 @@ export function RegulationPreviewView({
                     Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
                   </p>
                 </section>
-              )}
-
-              <div className={styles.sideCard}>
-                <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
-                <dl className={styles.identityList}>
-                  <div>
-                    <dt>Jenis</dt>
-                    <dd>{doc.identity.jenis}</dd>
-                  </div>
-                  <div>
-                    <dt>Nomor &amp; Tahun</dt>
-                    <dd>{doc.identity.nomorTahun}</dd>
-                  </div>
-                  <div>
-                    <dt>Diundangkan</dt>
-                    <dd>{doc.identity.diundangkan}</dd>
-                  </div>
-                  <div>
-                    <dt>Instansi</dt>
-                    <dd>{doc.identity.instansi}</dd>
-                  </div>
-                  <div>
-                    <dt>Sumber Resmi</dt>
-                    <dd>{doc.identity.sumberResmi}</dd>
-                  </div>
-                </dl>
-
-                <a
-                  href={doc.identity.jdihUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.jdihBtn}
-                >
-                  <ExternalLink size={13} aria-hidden="true" />
-                  <span>Lihat dokumen resmi JDIH</span>
-                </a>
               </div>
 
-              <div className={styles.sideCard}>
-                <h3 className={styles.cardHeading}>RELASI PERATURAN</h3>
-                <div className={styles.relationStack}>
-                  {doc.relations.map((rel, idx) => (
-                    <div key={idx} className={styles.relationItem}>
-                      <span className={styles.relationKind}>{rel.kind}</span>
-                      <strong className={styles.relationCode}>{rel.code}</strong>
-                      <p className={styles.relationDesc}>{rel.description}</p>
+              <aside className={styles.summarySideCol} aria-label="Identitas resmi dan dokumen PDF">
+                <div className={styles.summaryCard}>
+                  <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
+                  <dl className={styles.identityList}>
+                    <div>
+                      <dt>Jenis</dt>
+                      <dd>{doc.identity.jenis}</dd>
                     </div>
-                  ))}
+                    <div>
+                      <dt>Nomor &amp; Tahun</dt>
+                      <dd>{doc.identity.nomorTahun}</dd>
+                    </div>
+                    <div>
+                      <dt>Diundangkan</dt>
+                      <dd>{doc.identity.diundangkan}</dd>
+                    </div>
+                    <div>
+                      <dt>Instansi</dt>
+                      <dd>{doc.identity.instansi}</dd>
+                    </div>
+                    <div>
+                      <dt>Sumber Resmi</dt>
+                      <dd>{doc.identity.sumberResmi}</dd>
+                    </div>
+                  </dl>
                 </div>
-              </div>
-            </aside>
-          </div>
-        )}
 
-        {/* Tab Panel: Ringkasan */}
-        {activeTab === "ringkasan" && (
-          <section className={styles.altPanel} aria-label="Ringkasan perubahan dan dampak">
-            <div className={styles.summaryCard}>
-              <span className={styles.cardHeading}>INTI PERUBAHAN</span>
-              <p className={styles.summaryLead}>{doc.summary}</p>
-            </div>
-
-            <div className={styles.personaGrid}>
-              {PERSONA_LABELS.map((persona) => (
-                <div key={persona.key} className={styles.personaCard}>
-                  <span className={styles.cardHeading}>
-                    DAMPAKNYA BUAT {persona.label.toUpperCase()}
-                  </span>
-                  <p>{doc.perspectives[persona.key]}</p>
+                <div id="dokumen-resmi-pdf" className={styles.pdfInfoCard}>
+                  <FileText size={20} aria-hidden="true" />
+                  <div>
+                    <span className={styles.cardHeading}>DOKUMEN RESMI PDF</span>
+                    <h2 className={styles.pdfInfoTitle}>{doc.documentSheet.fileName}</h2>
+                    <p className={styles.pdfInfoDesc}>
+                      Sumber rujukan resmi: {doc.identity.sumberResmi} ({doc.identity.instansi}). Buka
+                      dokumen asli di portal JDIH untuk melihat berkas PDF sumber.
+                    </p>
+                    <div className={styles.pdfInfoActions}>
+                      <a
+                        href={doc.identity.jdihUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.actionBtnPrimary}
+                      >
+                        <ExternalLink size={14} aria-hidden="true" />
+                        <span>Buka di Portal JDIH</span>
+                      </a>
+                    </div>
+                  </div>
                 </div>
-              ))}
+              </aside>
             </div>
           </section>
         )}
@@ -1369,33 +1436,6 @@ export function RegulationPreviewView({
             </section>
           );
         })()}
-
-        {/* Tab Panel: Dokumen Resmi PDF */}
-        {activeTab === "pdf" && (
-          <section className={styles.altPanel} aria-label="Dokumen resmi PDF">
-            <div className={styles.pdfInfoCard}>
-              <FileText size={24} aria-hidden="true" />
-              <div>
-                <h2 className={styles.pdfInfoTitle}>{doc.documentSheet.fileName}</h2>
-                <p className={styles.pdfInfoDesc}>
-                  Sumber rujukan resmi: {doc.identity.sumberResmi} ({doc.identity.instansi}). Buka
-                  dokumen asli di portal JDIH untuk melihat berkas PDF sumber.
-                </p>
-                <div className={styles.pdfInfoActions}>
-                  <a
-                    href={doc.identity.jdihUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.actionBtnPrimary}
-                  >
-                    <ExternalLink size={14} aria-hidden="true" />
-                    <span>Buka di Portal JDIH</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
       </div>
 
       <LoginPromptModal

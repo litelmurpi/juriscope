@@ -26,9 +26,11 @@ import {
   Loader2,
   MessageSquare,
   Minus,
+  MoreVertical,
   Pencil,
   Plus,
   RotateCw,
+  Scale,
   Search,
   User,
   X,
@@ -140,7 +142,7 @@ const VALID_KINDS = new Set<RegulationKindCode>([
   "perda",
 ]);
 
-type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi" | "pdf";
+type TopTab = "ringkasan" | "isi" | "riwayat" | "terkait" | "diskusi";
 type PageMode = "baca" | "perubahan";
 type DiffViewMode = "unified" | "split" | "original";
 type PersonaKey = z.infer<typeof personaSchema>;
@@ -254,7 +256,9 @@ function normalizeArticleNumKey(raw: string): string {
 function resolveInitialTab(initialTab?: string): TopTab {
   if (initialTab === "diskusi") return "diskusi";
   if (initialTab === "rujukan") return "terkait";
-  if (initialTab === "dampak") return "isi";
+  if (initialTab === "dampak" || initialTab === "ringkasan" || initialTab === "pdf") {
+    return "ringkasan";
+  }
   return "isi";
 }
 
@@ -1529,11 +1533,54 @@ export function OfficialPasalView({
   const [collectionError, setCollectionError] = React.useState<string | null>(null);
   const [savedItemId, setSavedItemId] = React.useState<string | null>(null);
   const [isWatched, setIsWatched] = React.useState(false);
+  const [quickMenuOpen, setQuickMenuOpen] = React.useState(false);
+  const quickMenuRef = React.useRef<HTMLDivElement>(null);
   const [loginPrompt, setLoginPrompt] = React.useState<AuthPromptReason>(null);
+
+  React.useEffect(() => {
+    if (!quickMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!quickMenuRef.current?.contains(event.target as Node)) {
+        setQuickMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setQuickMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [quickMenuOpen]);
+
+  const openPdfSectionInSummary = React.useCallback(() => {
+    setActiveTab("ringkasan");
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const el = document.getElementById("dokumen-resmi-pdf");
+        if (el) {
+          const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+        }
+      }, 40);
+    });
+  }, []);
+
   const [startingChatNodeId, setStartingChatNodeId] = React.useState<string | null>(null);
   const [chatError, setChatError] = React.useState<string | null>(null);
   const [clipboardError, setClipboardError] = React.useState<string | null>(null);
   const { toast, showToast } = useActionToast();
+
+  const handleCopyPageLink = React.useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast("Tautan peraturan berhasil disalin.");
+    } catch {
+      setClipboardError("Gagal menyalin tautan peraturan ke papan klip.");
+    }
+  }, [showToast]);
   const [hasActiveDiscussionDraft, setHasActiveDiscussionDraft] = React.useState(false);
   const [pendingDiscussionSwitchId, setPendingDiscussionSwitchId] = React.useState<string | null>(
     null,
@@ -1890,12 +1937,12 @@ export function OfficialPasalView({
   const title =
     work?.title ??
     (initialDoc ? deriveTitleFromDocument(initialDoc) : "Detail Regulasi");
-  const kickerParts = [
-    kindLabel.toUpperCase(),
-    work?.number ? `NO. ${work.number}` : frbrMeta.num ? `NO. ${frbrMeta.num}` : null,
-    work?.year ? String(work.year) : frbrMeta.year,
-  ].filter(Boolean);
-  const kicker = kickerParts.join(" · ");
+  const regulationNumberLabel = work?.number
+    ? `Nomor ${work.number}`
+    : frbrMeta.num
+      ? `Nomor ${frbrMeta.num}`
+      : shortCode;
+  const regulationYearValue = work?.year ? String(work.year) : frbrMeta.year;
   const totalArticlesCount = React.useMemo(() => {
     const outlineCount = outline.filter((item) => item.kind === "article").length;
     return outlineCount > 0 ? outlineCount : articles.length;
@@ -3827,39 +3874,6 @@ export function OfficialPasalView({
     });
   }, [diffUnits, normalizedTreeQuery, outlineRiskOnly]);
 
-  const diffFilterRiskCount =
-    diffData?.state === "ready" ? diffData.summary.riskyUnitCount : riskArticleCount;
-  const hasFilterItems = isDiffViewActive ? diffFilterRiskCount > 0 : hasRiskOutlineItems;
-
-  const renderOutlineFilterControls = () =>
-    hasFilterItems ? (
-      <div className={styles.outlineFilterRow} role="group" aria-label="Filter daftar pasal">
-        <button
-          type="button"
-          aria-pressed={!outlineRiskOnly}
-          onClick={() => setOutlineRiskOnly(false)}
-          className={`${styles.outlineFilterPill} ${
-            !outlineRiskOnly ? styles.outlineFilterPillActive : ""
-          }`}
-        >
-          {isDiffViewActive && diffData?.state === "ready"
-            ? `Semua (${diffData.units.length})`
-            : "Semua"}
-        </button>
-        <button
-          type="button"
-          aria-pressed={outlineRiskOnly}
-          onClick={() => setOutlineRiskOnly(true)}
-          className={`${styles.outlineFilterPill} ${
-            outlineRiskOnly ? styles.outlineFilterPillActive : ""
-          }`}
-        >
-          <AlertTriangle size={11} aria-hidden="true" />
-          <span>{`Perlu Diwaspadai (${diffFilterRiskCount})`}</span>
-        </button>
-      </div>
-    ) : null;
-
   const renderDiffTreeItems = (onCloseMobile?: () => void) =>
     filteredDiffUnits.map((unit) => {
       const isActive = activeDiffUnit?.id === unit.id;
@@ -3950,12 +3964,48 @@ export function OfficialPasalView({
         ? ({ kind: "article", article: activeArticle } as const)
         : null;
 
-  const renderImpactCard = () =>
+  const renderImpactCard = (cardClassName = styles.summaryCard) =>
     activeExplainTarget && sidebarArticleLabel ? (
-      <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
-        <h3 className={styles.cardHeading}>
-          DAMPAKNYA BUAT SAYA · {sidebarArticleLabel.toUpperCase()}
-        </h3>
+      <section className={cardClassName} aria-label="Dampaknya Buat Saya">
+        <div className={styles.discussionArticleBar}>
+          <div>
+            <h3 className={styles.cardHeading}>
+              DAMPAKNYA BUAT SAYA · {sidebarArticleLabel.toUpperCase()}
+            </h3>
+            <p className={styles.discussionArticleSubtitle}>
+              {shortCode} · Pilih peran untuk melihat dampak ketentuan ini
+            </p>
+          </div>
+          {!isUsingDiffSidebar && articles.length > 1 && activeArticle ? (
+            <div className={styles.discussionPickerWrap}>
+              <label
+                htmlFor="official-summary-article-select"
+                className={styles.discussionPickerLabel}
+              >
+                Pilih pasal:
+              </label>
+              <select
+                id="official-summary-article-select"
+                value={activeArticle.id}
+                onChange={(event) => {
+                  const target = articles.find((a) => a.id === event.target.value);
+                  if (target) {
+                    setActiveArticleId(target.id);
+                    setActiveOutlineId(target.id);
+                    activeArticleStore.set(target.id);
+                  }
+                }}
+                className={styles.discussionSelect}
+              >
+                {articles.map((art) => (
+                  <option key={art.id} value={art.id}>
+                    Pasal {art.number} (Hlm. {art.page})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+        </div>
         <div
           role="tablist"
           aria-label="Pilih peran terdampak"
@@ -4060,7 +4110,7 @@ export function OfficialPasalView({
         </p>
       </section>
     ) : isActiveArticleMissing ? (
-      <section className={styles.sideCard} aria-label="Dampaknya Buat Saya">
+      <section className={cardClassName} aria-label="Dampaknya Buat Saya">
         <h3 className={styles.cardHeading}>
           DAMPAKNYA BUAT SAYA · {pendingPasalLabel.toUpperCase()}
         </h3>
@@ -4068,9 +4118,9 @@ export function OfficialPasalView({
       </section>
     ) : null;
 
-  const renderRiskCard = () =>
+  const renderRiskCard = (cardClassName = styles.sideCard) =>
     sidebarArticleLabel ? (
-      <section className={styles.sideCard} aria-label="Perlu Diwaspadai">
+      <section className={cardClassName} aria-label="Perlu Diwaspadai">
         <h3 className={styles.cardHeading}>
           PERLU DIWASPADAI · {sidebarArticleLabel.toUpperCase()}
         </h3>
@@ -4106,43 +4156,10 @@ export function OfficialPasalView({
         )}
       </section>
     ) : isActiveArticleMissing ? (
-      <section className={styles.sideCard} aria-label="Perlu Diwaspadai">
+      <section className={cardClassName} aria-label="Perlu Diwaspadai">
         <h3 className={styles.cardHeading}>
           PERLU DIWASPADAI · {pendingPasalLabel.toUpperCase()}
         </h3>
-        {renderPendingArticleStatus()}
-      </section>
-    ) : null;
-
-  const renderExportCard = () =>
-    sidebarArticleLabel && sidebarPrimaryRef && isValidExportRef ? (
-      <section
-        className={`${styles.sideCard} ws-embedded`}
-        aria-label={`Ekspor ${sidebarArticleLabel}`}
-      >
-        <h3 className={styles.cardHeading}>EKSPOR {sidebarArticleLabel.toUpperCase()}</h3>
-        <div className={styles.exportActionsStack} onClickCapture={downloadClickToast(showToast)}>
-          <RdpuPdfButton
-            targets={[sidebarPrimaryRef]}
-            before={sidebarBeforeRef}
-            diffStatus={sidebarDiffStatus}
-            opponentFrbr={sidebarOpponentFrbr}
-            beforeVersion={sidebarBeforeVersion}
-            afterVersion={sidebarAfterVersion}
-          />
-          <FactCardPngButton
-            articleRef={sidebarPrimaryRef}
-            before={sidebarBeforeRef}
-            diffStatus={sidebarDiffStatus}
-            opponentFrbr={sidebarOpponentFrbr}
-            beforeVersion={sidebarBeforeVersion}
-            afterVersion={sidebarAfterVersion}
-          />
-        </div>
-      </section>
-    ) : isActiveArticleMissing ? (
-      <section className={`${styles.sideCard} ws-embedded`} aria-label="Ekspor Pasal">
-        <h3 className={styles.cardHeading}>EKSPOR {pendingPasalLabel.toUpperCase()}</h3>
         {renderPendingArticleStatus()}
       </section>
     ) : null;
@@ -4805,79 +4822,6 @@ export function OfficialPasalView({
     );
   };
 
-  const renderRelationsCard = (closeMobileSheet?: () => void) => (
-    <div className={styles.sideCard}>
-      <h3 className={styles.cardHeading}>
-        RELASI PERATURAN
-        {activeArticle
-          ? ` · PASAL ${activeArticle.number}`
-          : isActiveArticleMissing
-            ? ` · ${pendingPasalLabel.toUpperCase()}`
-            : ""}
-      </h3>
-      {!activeArticle && isActiveArticleMissing ? (
-        renderPendingArticleStatus()
-      ) : (
-        <>
-          {activeConnections.length === 0 ? (
-            <p className={styles.riskEmpty}>
-              Belum ada rujukan pasal atau kemiripan topik yang terdeteksi untuk pasal ini.
-            </p>
-          ) : (
-            <div className={styles.relationStack}>
-              {activeConnections.map((conn) =>
-                conn.targetNumber ? (
-                  <button
-                    key={conn.key}
-                    type="button"
-                    className={styles.relationBtn}
-                    onClick={() => {
-                      closeMobileSheet?.();
-                      jumpToArticleNumber(conn.targetNumber!);
-                    }}
-                  >
-                    <span className={styles.relationKind}>
-                      {conn.relationType === "explicit"
-                        ? "Rujukan eksplisit"
-                        : "Kemiripan topik"}
-                    </span>
-                    <strong className={styles.relationCode}>{conn.targetLabel}</strong>
-                    <p className={styles.relationDesc}>
-                      {conn.relationType === "explicit"
-                        ? "Dirujuk langsung di dalam teks pasal aktif."
-                        : `Kemiripan kata kunci topik (${Math.round((conn.score ?? 0) * 100)}%).`}
-                    </p>
-                  </button>
-                ) : (
-                  <div key={conn.key} className={styles.relationItem}>
-                    <span className={styles.relationKind}>Rujukan eksternal</span>
-                    <strong className={styles.relationCode}>{conn.targetLabel}</strong>
-                    <p className={styles.relationDesc}>
-                      Merujuk ketentuan pada pasal/peraturan di luar bagian termuat.
-                    </p>
-                  </div>
-                ),
-              )}
-            </div>
-          )}
-          {activeArticle ? (
-            <button
-              type="button"
-              className={styles.relationGraphBtn}
-              onClick={() => {
-                closeMobileSheet?.();
-                openRelatedTab(true);
-              }}
-            >
-              <GitCompare size={13} aria-hidden="true" />
-              <span>Buka Peta Graf</span>
-            </button>
-          ) : null}
-        </>
-      )}
-    </div>
-  );
-
   return (
     <div className={styles.shell}>
       <ActionToast toast={toast} />
@@ -4891,28 +4835,58 @@ export function OfficialPasalView({
       ) : null}
       <div ref={backgroundContentRef}>
       <div className={styles.container}>
-        {/* Breadcrumb — Konteks 1 */}
-        <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
-          <ol>
-            <li>
-              <Link href="/jelajah">Jelajah</Link>
-            </li>
-            <li>
-              {validKindCode ? (
-                <Link href={`/jelajah?jenis=${encodeURIComponent(validKindCode)}`}>
-                  {kindLabel}
-                </Link>
+        {/* Top Row: Breadcrumb (Kiri) + Simpan & Notifikasi (Pojok Kanan Atas) */}
+        <div className={styles.headerTopRow}>
+          <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>
+            <ol>
+              <li>
+                <Link href="/jelajah">Jelajah</Link>
+              </li>
+              <li>
+                {validKindCode ? (
+                  <Link href={`/jelajah?jenis=${encodeURIComponent(validKindCode)}`}>
+                    {kindLabel}
+                  </Link>
+                ) : (
+                  <span>{kindLabel}</span>
+                )}
+              </li>
+              <li aria-current="page">{shortCode}</li>
+            </ol>
+          </nav>
+
+          <div className={styles.headerCornerActions}>
+            <button
+              type="button"
+              className={`${styles.watchBtn} ${
+                isLoggedIn && isWatched ? styles.watchBtnActive : ""
+              }`}
+              aria-pressed={isLoggedIn ? isWatched : undefined}
+              aria-label={
+                isLoggedIn && isWatched
+                  ? `Nonaktifkan notifikasi untuk ${title}`
+                  : `Aktifkan notifikasi untuk ${title}`
+              }
+              title={
+                !isLoggedIn
+                  ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
+                  : isWatched
+                    ? "Notifikasi aktif — klik untuk menonaktifkan"
+                    : "Aktifkan notifikasi tentang peraturan ini"
+              }
+              onClick={handleToggleNotification}
+            >
+              {isLoggedIn && isWatched ? (
+                <BellRing size={18} aria-hidden="true" />
               ) : (
-                <span>{kindLabel}</span>
+                <Bell size={18} aria-hidden="true" />
               )}
-            </li>
-            <li aria-current="page">{shortCode}</li>
-          </ol>
-        </nav>
+            </button>
+          </div>
+        </div>
 
         {/* Regulation Header — Konteks 1 */}
         <header className={styles.header}>
-          <p className={styles.kicker}>{kicker}</p>
           <h1 className={styles.title}>{title}</h1>
 
           <div className={styles.metaBar}>
@@ -4920,17 +4894,18 @@ export function OfficialPasalView({
               <StatusPill status={work?.status} statusUncertain={work?.status_uncertain} />
 
               <span className={styles.metaItem}>
+                <Scale size={14} aria-hidden="true" />
+                <span>{kindLabel}</span>
+              </span>
+
+              <span className={styles.metaItem}>
                 <FileText size={14} aria-hidden="true" />
-                <span>
-                  {work?.number && work?.year
-                    ? `Nomor ${work.number} Tahun ${work.year}`
-                    : shortCode}
-                </span>
+                <span>{regulationNumberLabel}</span>
               </span>
 
               <span className={styles.metaItem}>
                 <Calendar size={14} aria-hidden="true" />
-                <span>{work?.year ? `Tahun ${work.year}` : "Arsip Resmi"}</span>
+                <span>{regulationYearValue ? `Tahun ${regulationYearValue}` : "Arsip Resmi"}</span>
               </span>
 
               <span className={styles.metaItem}>
@@ -4944,25 +4919,22 @@ export function OfficialPasalView({
             </div>
 
             <div className={styles.metaActions}>
-              {pageMode === "baca" ? (
+              <div
+                className={styles.modeSwitch}
+                role="group"
+                aria-label="Pilih mode tampilan peraturan"
+              >
                 <button
                   type="button"
-                  className={styles.actionBtnPrimary}
-                  onClick={() => switchPageMode("perubahan")}
-                >
-                  <GitCompare size={14} aria-hidden="true" />
-                  <span>Lihat Perubahan</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.actionBtn}
+                  aria-pressed={pageMode === "baca"}
+                  className={`${styles.modeSwitchBtn} ${
+                    pageMode === "baca" ? styles.modeSwitchBtnActive : ""
+                  }`}
                   onClick={() => switchPageMode("baca")}
                 >
                   <svg
-                    width="16"
-                    height="16"
+                    width="15"
+                    height="15"
                     viewBox="0 0 16 16"
                     fill="none"
                     stroke="currentColor"
@@ -4976,57 +4948,77 @@ export function OfficialPasalView({
                     <path d="M5.5 8h5" />
                     <path d="M5.5 10.75h3.75" />
                   </svg>
-                  <span>Baca Isi Regulasi</span>
+                  <span>Mode Baca</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  aria-pressed={pageMode === "perubahan"}
+                  className={`${styles.modeSwitchBtn} ${
+                    pageMode === "perubahan" ? styles.modeSwitchBtnActive : ""
+                  }`}
+                  onClick={() => switchPageMode("perubahan")}
+                >
+                  <GitCompare size={14} aria-hidden="true" />
+                  <span>Mode Perubahan</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                className={pageMode === "baca" ? styles.actionBtn : styles.actionBtnPrimary}
-                aria-pressed={isLoggedIn ? isSaved : undefined}
-                disabled={savingCollection}
-                onClick={() => void performSaveToCollection()}
-              >
-                <Bookmark
-                  size={14}
-                  aria-hidden="true"
-                  fill={isLoggedIn && isSaved ? "currentColor" : "none"}
-                />
-                <span>
-                  {savingCollection
-                    ? "Menyimpan..."
-                    : isLoggedIn && isSaved
-                      ? "Tersimpan"
-                      : "Simpan"}
-                </span>
-              </button>
+              <div className={styles.quickMenuWrap} ref={quickMenuRef}>
+                <button
+                  type="button"
+                  className={styles.quickMenuTrigger}
+                  aria-label="Menu akses cepat"
+                  aria-haspopup="menu"
+                  aria-expanded={quickMenuOpen}
+                  title="Akses cepat"
+                  onClick={() => setQuickMenuOpen((prev) => !prev)}
+                >
+                  <MoreVertical size={17} aria-hidden="true" />
+                </button>
 
-              <button
-                type="button"
-                className={`${styles.watchBtn} ${
-                  isLoggedIn && isWatched ? styles.watchBtnActive : ""
-                }`}
-                aria-pressed={isLoggedIn ? isWatched : undefined}
-                aria-label={
-                  isLoggedIn && isWatched
-                    ? `Nonaktifkan notifikasi untuk ${title}`
-                    : `Aktifkan notifikasi untuk ${title}`
-                }
-                title={
-                  !isLoggedIn
-                    ? "Masuk terlebih dahulu untuk mengaktifkan notifikasi peraturan ini"
-                    : isWatched
-                      ? "Notifikasi aktif — klik untuk menonaktifkan"
-                      : "Aktifkan notifikasi tentang peraturan ini"
-                }
-                onClick={handleToggleNotification}
-              >
-                {isLoggedIn && isWatched ? (
-                  <BellRing size={18} aria-hidden="true" />
-                ) : (
-                  <Bell size={18} aria-hidden="true" />
+                {quickMenuOpen && (
+                  <div className={styles.quickMenuDropdown} role="menu" aria-label="Akses cepat peraturan">
+                    {officialSourceHref ? (
+                      <a
+                        href={officialSourceHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        role="menuitem"
+                        className={styles.quickMenuItem}
+                        onClick={() => setQuickMenuOpen(false)}
+                      >
+                        <ExternalLink size={14} aria-hidden="true" />
+                        <span>Buka Dokumen Resmi PDF</span>
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.quickMenuItem}
+                      onClick={() => {
+                        setQuickMenuOpen(false);
+                        openPdfSectionInSummary();
+                      }}
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      <span>Info PDF &amp; Ekspor</span>
+                    </button>
+                    <div className={styles.quickMenuDivider} role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.quickMenuItem}
+                      onClick={() => {
+                        setQuickMenuOpen(false);
+                        void handleCopyPageLink();
+                      }}
+                    >
+                      <Link2 size={14} aria-hidden="true" />
+                      <span>Salin Tautan Peraturan</span>
+                    </button>
+                  </div>
                 )}
-              </button>
+              </div>
             </div>
           </div>
         </header>
@@ -5134,58 +5126,24 @@ export function OfficialPasalView({
           >
             Diskusi
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "pdf"}
-            className={`${styles.tabBtn} ${activeTab === "pdf" ? styles.tabBtnActive : ""}`}
-            onClick={() => setActiveTab("pdf")}
-          >
-            Dokumen Resmi PDF
-          </button>
         </div>
 
-        {/* Tab Panel: Isi Peraturan (3-Pane Workspace Konteks 1) */}
+        {/* Tab Panel: Isi Peraturan (2 Kolom: List Pasal Kiri + Tampilan Peraturan Kanan) */}
         {activeTab === "isi" && (
           <div
             className={`${styles.workspaceGridOfficial} ${
-              isDiffViewActive && effectiveDiffViewMode === "split" ? styles.workspaceGridSplit : ""
+              isDiffViewActive && effectiveDiffViewMode === "split"
+                ? styles.workspaceGridSplit
+                : styles.workspaceGridTwoCol
             }`}
           >
             {/* Left Sidebar (Desktop >= 1024px) */}
             <aside
               className={`${styles.treeCard} ${styles.officialDesktopOnly}`}
-              aria-label={pageMode === "baca" ? "Daftar pasal" : "Struktur pasal dan temuan"}
+              aria-label={pageMode === "baca" ? "Daftar pasal" : "Daftar pasal berubah"}
             >
               <div className={styles.treeHeader}>
-                <div className={styles.treeHeaderTop}>
-                  <span className={styles.cardHeading}>
-                    {pageMode === "baca" ? "DAFTAR PASAL" : "PASAL YANG BERUBAH"}
-                  </span>
-                  {pageMode === "perubahan" &&
-                    (isDiffViewActive && diffData?.state === "ready" ? (
-                      <span className={styles.treeDiffTotals}>
-                        <span className={styles.statAdd}>+{diffData.summary.addedLines}</span>
-                        <span className={styles.statDel}>-{diffData.summary.removedLines}</span>
-                      </span>
-                    ) : (
-                      <span className={styles.treeDiffTotals}>
-                        <span className={styles.badgeM}>{riskArticleCount} berisiko</span>
-                      </span>
-                    ))}
-                </div>
-                <p className={styles.treeSubtitle}>
-                  {pageMode === "baca"
-                    ? documentResult.state === "ready"
-                      ? `${shortCode} · ${totalArticlesCount} Pasal · ${pageCount} Hal.`
-                      : shortCode
-                    : isDiffViewActive && diffData?.state === "ready"
-                      ? `${diffData.summary.modifiedCount} ubah · ${diffData.summary.addedCount} tambah · ${diffData.summary.deletedCount} hapus`
-                      : `${riskArticleCount} pasal berisiko · ${totalRiskFindings} catatan`}
-                </p>
-
                 {renderTreeSearchControls("official-tree-search-desktop")}
-                {renderOutlineFilterControls()}
               </div>
 
               <div className={`${styles.treeBody} ${styles.treeBodyScroll}`}>
@@ -5591,153 +5549,125 @@ export function OfficialPasalView({
                 </div>
               </div>
             </section>
-
-            {/* Right Sidebar */}
-            <aside
-              className={`${styles.rightRail} ${styles.officialDesktopOnly}`}
-              aria-label="Analisis, identitas, dan relasi peraturan"
-              onPointerEnter={() => {
-                isPointerInRightRailRef.current = true;
-                sideRailInteractedUntilRef.current = Date.now() + 2500;
-              }}
-              onPointerLeave={() => {
-                isPointerInRightRailRef.current = false;
-              }}
-              onPointerDownCapture={() => {
-                sideRailInteractedUntilRef.current = Date.now() + 2500;
-              }}
-              onFocusCapture={() => {
-                sideRailInteractedUntilRef.current = Date.now() + 2500;
-              }}
-              onWheel={() => {
-                sideRailInteractedUntilRef.current = Date.now() + 2500;
-              }}
-              onTouchStart={() => {
-                sideRailInteractedUntilRef.current = Date.now() + 2500;
-              }}
-            >
-              {pageMode === "perubahan" && (
-                <>
-                  {renderImpactCard()}
-                  {renderRiskCard()}
-                </>
-              )}
-
-              {renderExportCard()}
-
-              <div className={styles.sideCard}>
-                <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
-                <dl className={styles.identityList}>
-                  <div>
-                    <dt>Jenis</dt>
-                    <dd>{kindLabel}</dd>
-                  </div>
-                  <div>
-                    <dt>Nomor &amp; Tahun</dt>
-                    <dd>
-                      {work?.number && work?.year
-                        ? `Nomor ${work.number} Tahun ${work.year}`
-                        : shortCode}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Tahun / Status</dt>
-                    <dd>
-                      {work?.year ? `Tahun ${work.year}` : "Arsip Resmi"} · {officialStatus.label}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Instansi / Penerbit</dt>
-                    <dd>{work?.issuing_body?.name?.trim() || "Belum tersedia di katalog"}</dd>
-                  </div>
-                  <div>
-                    <dt>Sumber Resmi</dt>
-                    <dd>{sourceHostLabel}</dd>
-                  </div>
-                </dl>
-
-                {officialSourceHref ? (
-                  <a
-                    href={officialSourceHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.jdihBtn}
-                  >
-                    <ExternalLink size={13} aria-hidden="true" />
-                    <span>Lihat dokumen resmi JDIH</span>
-                  </a>
-                ) : null}
-              </div>
-
-              {renderRelationsCard()}
-            </aside>
           </div>
         )}
 
-        {/* Tab Panel: Ringkasan */}
+        {/* Tab Panel: Ringkasan (Kiri: Ringkasan, Dampak, Risiko, PDF | Kanan: Identitas Resmi) */}
         {activeTab === "ringkasan" && (
-          <section className={styles.altPanel} aria-label="Ringkasan peraturan dan dampak">
-            <div className={styles.summaryCard}>
-              <span className={styles.cardHeading}>RINGKASAN DOKUMEN RESMI</span>
-              <p className={styles.summaryLead}>{title}</p>
-              <p className={styles.personaBody}>
-                {documentResult.state === "ready"
-                  ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemeriksaan otomatis menemukan ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${riskArticleCount} pasal yang termuat.`
-                  : "Metadata naskah resmi tersedia; buka tab Dokumen Resmi PDF untuk mengakses sumber asli."}
-              </p>
-            </div>
+          <section className={styles.altPanel} aria-label="Ringkasan peraturan, identitas resmi, dokumen PDF, risiko, dan dampak">
+            <div className={styles.summaryLayout}>
+              <div className={styles.summaryMainCol}>
+                <div className={styles.summaryCard}>
+                  <span className={styles.cardHeading}>RINGKASAN DOKUMEN RESMI</span>
+                  <p className={styles.summaryLead}>{title}</p>
+                  <p className={styles.personaBody}>
+                    {documentResult.state === "ready"
+                      ? `${shortCode} terdiri atas ${pageCount} halaman dan ${totalArticlesCount} pasal. Pemeriksaan otomatis menemukan ${totalRiskFindings} catatan “Perlu Diwaspadai” pada ${riskArticleCount} pasal yang termuat.`
+                      : "Metadata naskah resmi tersedia; buka bagian Dokumen Resmi PDF di bawah untuk mengakses sumber asli."}
+                  </p>
+                </div>
 
-            {activeExplainTarget && activeExplainScopeKey && sidebarArticleLabel ? (
-              <div className={styles.personaGrid}>
-                {PERSONA_LABELS.map((persona) => {
-                  const key = `${activeExplainScopeKey}:${persona.key}`;
-                  const cached = impactCache[key];
-                  return (
-                    <div key={persona.key} className={styles.personaCard}>
-                      <span className={styles.cardHeading}>
-                        DAMPAK {sidebarArticleLabel.toUpperCase()} · {persona.label.toUpperCase()}
-                      </span>
-                      {cached ? (
-                        <>
-                          <span className={styles.personaMetaBadge}>
-                            {getExplainStatusLabel(cached.mode)}
-                          </span>
-                          <p>{cached.impact}</p>
-                          <p className={styles.personaDisclaimer}>
-                            Ringkasan ini bersifat informatif dan bukan nasihat hukum resmi.
-                          </p>
-                        </>
-                      ) : (
-                        <div className={styles.personaStatusBox}>
-                          <button
-                            type="button"
-                            className={styles.actionBtn}
-                            disabled={Boolean(impactLoadingKeys[key])}
-                            onClick={() => void fetchExplain(activeExplainTarget, persona.key)}
-                          >
-                            {impactLoadingKeys[key] ? (
-                              <>
-                                <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                                <span>Memuat...</span>
-                              </>
-                            ) : (
-                              <span>Muat ringkasan {persona.label}</span>
-                            )}
-                          </button>
-                        </div>
-                      )}
+                {renderImpactCard(styles.summaryCard)}
+                {renderRiskCard(styles.summaryCard)}
+              </div>
+
+              <aside className={styles.summarySideCol} aria-label="Identitas resmi dan dokumen PDF">
+                <div className={styles.summaryCard}>
+                  <h3 className={styles.cardHeading}>IDENTITAS RESMI</h3>
+                  <dl className={styles.identityList}>
+                    <div>
+                      <dt>Jenis</dt>
+                      <dd>{kindLabel}</dd>
                     </div>
-                  );
-                })}
-              </div>
-            ) : isActiveArticleMissing ? (
-              <div className={styles.summaryCard}>
-                <span className={styles.cardHeading}>
-                  DAMPAK {pendingPasalLabel.toUpperCase()}
-                </span>
-                {renderPendingArticleStatus()}
-              </div>
-            ) : null}
+                    <div>
+                      <dt>Nomor</dt>
+                      <dd>{regulationNumberLabel}</dd>
+                    </div>
+                    <div>
+                      <dt>Tahun</dt>
+                      <dd>{regulationYearValue ?? "Arsip Resmi"}</dd>
+                    </div>
+                    <div>
+                      <dt>Status</dt>
+                      <dd>{officialStatus.label}</dd>
+                    </div>
+                    <div>
+                      <dt>Instansi / Penerbit</dt>
+                      <dd>{work?.issuing_body?.name?.trim() || "Belum tersedia di katalog"}</dd>
+                    </div>
+                    <div>
+                      <dt>Sumber Resmi</dt>
+                      <dd>{sourceHostLabel}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div id="dokumen-resmi-pdf" className={styles.pdfInfoCard}>
+                  <FileText size={20} aria-hidden="true" />
+                  <div>
+                    <span className={styles.cardHeading}>DOKUMEN RESMI PDF &amp; EKSPOR</span>
+                    <h2 className={styles.pdfInfoTitle}>{shortCode}</h2>
+                    <p className={styles.pdfInfoDesc}>
+                      Sumber rujukan resmi: {sourceHostLabel}
+                      {work?.issuing_body?.name?.trim()
+                        ? ` (${work.issuing_body.name.trim()})`
+                        : ""}
+                      .{" "}
+                      {initialDoc
+                        ? `Teks dibaca dari ${pageCount} halaman PDF ${
+                            initialDoc.extraction.method === "ocr" ? "hasil pindaian" : "resmi"
+                          }; ${Math.round(initialDoc.extraction.coverage * 1000) / 10}% isi naskah berhasil terbaca.`
+                        : "Buka tautan resmi untuk melihat berkas PDF sumber."}
+                    </p>
+
+                    {initialDoc && initialDoc.extraction.issues.length > 0 && (
+                      <ul className={styles.personaCitationList}>
+                        {initialDoc.extraction.issues.map((issue, idx) => (
+                          <li key={idx}>{issue}</li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className={styles.pdfInfoActions}>
+                      {officialSourceHref ? (
+                        <a
+                          href={officialSourceHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.actionBtnPrimary}
+                        >
+                          <ExternalLink size={14} aria-hidden="true" />
+                          <span>Buka di Portal JDIH</span>
+                        </a>
+                      ) : null}
+                      {sidebarPrimaryRef && isValidExportRef ? (
+                        <div
+                          className="ws-embedded flex flex-wrap items-center gap-2.5"
+                          onClickCapture={downloadClickToast(showToast)}
+                        >
+                          <RdpuPdfButton
+                            targets={[sidebarPrimaryRef]}
+                            before={sidebarBeforeRef}
+                            diffStatus={sidebarDiffStatus}
+                            opponentFrbr={sidebarOpponentFrbr}
+                            beforeVersion={sidebarBeforeVersion}
+                            afterVersion={sidebarAfterVersion}
+                          />
+                          <FactCardPngButton
+                            articleRef={sidebarPrimaryRef}
+                            before={sidebarBeforeRef}
+                            diffStatus={sidebarDiffStatus}
+                            opponentFrbr={sidebarOpponentFrbr}
+                            beforeVersion={sidebarBeforeVersion}
+                            afterVersion={sidebarAfterVersion}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </section>
         )}
 
@@ -6099,75 +6029,6 @@ export function OfficialPasalView({
             )}
           </section>
         )}
-
-        {/* Tab Panel: Dokumen Resmi PDF */}
-        {activeTab === "pdf" && (
-          <section className={styles.altPanel} aria-label="Dokumen resmi PDF">
-            <div className={styles.pdfInfoCard}>
-              <FileText size={24} aria-hidden="true" />
-              <div>
-                <h2 className={styles.pdfInfoTitle}>{shortCode}</h2>
-                <p className={styles.pdfInfoDesc}>
-                  Sumber rujukan resmi: {sourceHostLabel}
-                  {work?.issuing_body?.name?.trim()
-                    ? ` (${work.issuing_body.name.trim()})`
-                    : ""}
-                  .{" "}
-                  {initialDoc
-                    ? `Teks dibaca dari ${pageCount} halaman PDF ${
-                        initialDoc.extraction.method === "ocr" ? "hasil pindaian" : "resmi"
-                      }; ${Math.round(initialDoc.extraction.coverage * 1000) / 10}% isi naskah berhasil terbaca.`
-                    : "Buka tautan resmi untuk melihat berkas PDF sumber."}
-                </p>
-
-                {initialDoc && initialDoc.extraction.issues.length > 0 && (
-                  <ul className={styles.personaCitationList}>
-                    {initialDoc.extraction.issues.map((issue, idx) => (
-                      <li key={idx}>{issue}</li>
-                    ))}
-                  </ul>
-                )}
-
-                <div className={styles.pdfInfoActions}>
-                  {officialSourceHref ? (
-                    <a
-                      href={officialSourceHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.actionBtnPrimary}
-                    >
-                      <ExternalLink size={14} aria-hidden="true" />
-                      <span>Buka di Portal JDIH</span>
-                    </a>
-                  ) : null}
-                  {sidebarPrimaryRef && isValidExportRef ? (
-                    <div
-                      className="ws-embedded flex flex-wrap items-center gap-2.5"
-                      onClickCapture={downloadClickToast(showToast)}
-                    >
-                      <RdpuPdfButton
-                        targets={[sidebarPrimaryRef]}
-                        before={sidebarBeforeRef}
-                        diffStatus={sidebarDiffStatus}
-                        opponentFrbr={sidebarOpponentFrbr}
-                        beforeVersion={sidebarBeforeVersion}
-                        afterVersion={sidebarAfterVersion}
-                      />
-                      <FactCardPngButton
-                        articleRef={sidebarPrimaryRef}
-                        before={sidebarBeforeRef}
-                        diffStatus={sidebarDiffStatus}
-                        opponentFrbr={sidebarOpponentFrbr}
-                        beforeVersion={sidebarBeforeVersion}
-                        afterVersion={sidebarAfterVersion}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
       </div>
 
       {/* Mobile (< 1024px) Sticky Bottom Bar */}
@@ -6245,7 +6106,6 @@ export function OfficialPasalView({
             </div>
 
             {renderTreeSearchControls("official-tree-search-mobile")}
-            {renderOutlineFilterControls()}
 
             <div className={styles.mobileDrawerBody}>
               {isDiffViewActive && diffData?.state === "ready" ? (
@@ -6336,6 +6196,17 @@ export function OfficialPasalView({
                       className={styles.actionBtnPrimary}
                       onClick={() => {
                         setMobileAnalysisOpen(false);
+                        setActiveTab("ringkasan");
+                      }}
+                    >
+                      <User size={14} aria-hidden="true" />
+                      <span>Ringkasan &amp; Dampak</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => {
+                        setMobileAnalysisOpen(false);
                         openDiscussionTab();
                       }}
                     >
@@ -6353,12 +6224,20 @@ export function OfficialPasalView({
                       <GitCompare size={14} aria-hidden="true" />
                       <span>Peraturan Terkait</span>
                     </button>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => {
+                        setMobileAnalysisOpen(false);
+                        openPdfSectionInSummary();
+                      }}
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      <span>Dokumen PDF</span>
+                    </button>
                   </div>
 
-                  {renderImpactCard()}
                   {renderRiskCard()}
-                  {renderExportCard()}
-                  {renderRelationsCard(() => setMobileAnalysisOpen(false))}
                 </>
               )}
             </div>

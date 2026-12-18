@@ -5,7 +5,7 @@ import styles from "./pasal.module.css";
 
 export default function PasalLoading() {
   return (
-    <JuriscopePageFrame currentPage="/jelajah">
+    <JuriscopePageFrame currentPage="/jelajah" keepNavVisible>
       <div className={styles.shell} aria-busy="true" aria-label="Memuat naskah peraturan">
         <div className={styles.container}>
           <nav aria-label="Jejak navigasi" className={styles.breadcrumb}>

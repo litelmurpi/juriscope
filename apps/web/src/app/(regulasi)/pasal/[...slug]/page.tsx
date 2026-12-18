@@ -303,7 +303,7 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
     if (match) {
       const user = await getOptionalWorkspaceUser();
       return (
-        <JuriscopePageFrame currentPage="/jelajah" isLoggedIn={Boolean(user)}>
+        <JuriscopePageFrame currentPage="/jelajah" isLoggedIn={Boolean(user)} keepNavVisible>
           <RegulationPreviewView
             doc={match.doc}
             slug={slug[0]}
@@ -324,7 +324,7 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
   const memDoc = peekMemoryCachedDocument(frbrPath.toLowerCase());
   if (memDoc && memDoc.state === "ready") {
     return (
-      <JuriscopePageFrame currentPage="/jelajah">
+      <JuriscopePageFrame currentPage="/jelajah" keepNavVisible>
         <OfficialPasalLoader
           frbrPath={frbrPath}
           initialMode={initialMode}
@@ -337,7 +337,7 @@ export default async function UnifiedPasalPage({ params, searchParams }: Props) 
   }
 
   return (
-    <JuriscopePageFrame currentPage="/jelajah">
+    <JuriscopePageFrame currentPage="/jelajah" keepNavVisible>
       <Suspense fallback={<OfficialPasalSkeleton frbrPath={frbrPath} work={null} />}>
         <OfficialPasalLoader
           frbrPath={frbrPath}

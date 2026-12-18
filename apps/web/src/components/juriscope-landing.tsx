@@ -714,6 +714,7 @@ function Nav({
   nav,
   login,
   onNav,
+  keepNavVisible = false,
 }: {
   brand: string
   homeHref?: string
@@ -722,6 +723,7 @@ function Nav({
   nav: CnlLink[]
   login?: CnlLink | null
   onNav: (href: string | undefined, e?: React.MouseEvent) => void
+  keepNavVisible?: boolean
 }) {
   const { data: session } = useSession()
   const activeUser = session?.user ?? null
@@ -738,14 +740,19 @@ function Nav({
     const on = () => {
       const y = window.scrollY
       setScrolled(y > 8)
-      if (y > 640 && y - last > 6) setHidden(true)
-      else if (last - y > 6 || y < 640) setHidden(false)
+      if (keepNavVisible) {
+        setHidden(false)
+      } else if (y > 640 && y - last > 6) {
+        setHidden(true)
+      } else if (last - y > 6 || y < 640) {
+        setHidden(false)
+      }
       last = y
     }
     on()
     window.addEventListener("scroll", on, { passive: true })
     return () => window.removeEventListener("scroll", on)
-  }, [])
+  }, [keepNavVisible])
 
   React.useEffect(() => {
     if (!open) return
@@ -790,7 +797,7 @@ function Nav({
   const accountDisplay = activeUser ? resolveAccountDisplay(activeUser.name) : null
 
   return (
-    <header className={"cnl-nav" + (scrolled ? " is-scrolled" : "") + (hidden && !open ? " is-hidden" : "")}>
+    <header className={"cnl-nav" + (scrolled ? " is-scrolled" : "") + (!keepNavVisible && hidden && !open ? " is-hidden" : "")}>
       <a className="cnl-brand" href={homeHref} onClick={(e) => onNav(homeHref, e)} aria-label={brand + ", beranda"}>
         {logo || <Mark />}
         <span>{brand}</span>
@@ -1869,10 +1876,12 @@ export function JuriscopePageFrame({
   children,
   currentPage,
   isLoggedIn: initialLoggedIn,
+  keepNavVisible = false,
 }: {
   children: React.ReactNode
   currentPage?: string
   isLoggedIn?: boolean
+  keepNavVisible?: boolean
 }) {
   const { data: session, isPending } = useSession()
   const loggedIn = isPending ? Boolean(initialLoggedIn) : Boolean(session?.user)
@@ -1896,6 +1905,7 @@ export function JuriscopePageFrame({
         nav={DEFAULT_NAV.map(homeLink)}
         login={loginLink}
         onNav={useNativeNavigation}
+        keepNavVisible={keepNavVisible}
       />
       <main>{children}</main>
       <Footer brand="Juriscope" data={footer} onNav={useNativeNavigation} />
