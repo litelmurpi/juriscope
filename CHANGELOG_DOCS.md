@@ -17,6 +17,36 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-18 14:18 WIB] — `PRD.md` (v1.16 → v1.17)
+- **Pelaku:** AI Agent (Codex, Orca worker)
+- **Perubahan:** Menjelaskan ekstraksi langsung PDF dengan mayoritas halaman berteks, daftar halaman pindaian yang dilewati, dan dampaknya pada nilai kelengkapan.
+- **Alasan:** Pembaca tetap dapat menyajikan halaman yang memiliki teks dengan rujukan ke PDF resmi untuk halaman pindaian.
+
+### [2026-12-18 00:56 WIB] — `README.md` (sapaan dan pencarian topik tanpa nomor pasal)
+- **Pelaku:** AI Agent (Codex)
+- **Perubahan:** Mendokumentasikan sapaan langsung, kueri cadangan perampasan aset, kompatibilitas identitas pasal MCP (label/pasal_number), dan pembedaan kegagalan perencanaan/pencarian tanpa hasil.
+- **Alasan:** Menghindari permintaan nomor pasal berulang serta pesan seolah-olah pencarian telah dilakukan ketika kueri belum terbentuk.
+
+### [2026-12-18 00:45 WIB] — `PRD.md` (v1.15 → v1.16)
+- **Pelaku:** Claude Opus 5.5 (Orca worker)
+- **Perubahan:** Kontrak `/api/regulasi/diff` di [PRD.md](PRD.md) mendapat field opsional `freeComparison: true` untuk pasangan manual tanpa hubungan perubahan resmi (mis. Perbup Tanah Bumbu 4/2026 vs UU 9/1992). Pasangan seperti itu tetap boleh dibandingkan, diberi label "Perbandingan bebas – bukan perubahan resmi peraturan ini" di tampilan pembanding, dan tidak dibaca/ditulis ke `official_diff_cache`. Pasangan rantai perubahan dan pemasangan otomatis tetap di-cache.
+- **Alasan:** Keputusan Ilyas (rencana perbaikan audit butir 11, Opsi A): perbandingan bebas tidak boleh tampil atau tersimpan seolah-olah perubahan resmi.
+
+### [2026-12-18 00:28 WIB] — `README.md` (konteks lanjutan dan beberapa isu)
+- **Pelaku:** AI Agent (Codex)
+- **Perubahan:** Mendokumentasikan pewarisan rujukan publik pada pertanyaan lanjutan, pembatasan pergantian topik, pembagian sumber dua regulasi, dan cakupan beberapa isu.
+- **Alasan:** Mengurangi hilangnya konteks serta dominasi satu isu tanpa meneruskan data pribadi ke kueri eksternal.
+
+### [2026-12-17 23:12 WIB] — `README.md` (pemilihan sumber chat berbasis topik)
+- **Pelaku:** AI Agent (Codex)
+- **Perubahan:** Mendokumentasikan pemeringkatan cuplikan seluruh dokumen/lampiran, lokasi kutipan bertingkat, dan batas penerapan hukum pada profil pengguna.
+- **Alasan:** Memperbaiki jawaban yang hanya membaca pasal pembuka pada pertanyaan dampak bagi pekerja digital.
+
+### [2026-12-17 22:29 WIB] — `README.md` (panduan operasional chat)
+- **Pelaku:** AI Agent (Codex)
+- **Perubahan:** Mendokumentasikan cache sumber, prewarm/pinning, pembagian waktu model Gemini, fallback berkutipan, dan penanganan gangguan penyimpanan.
+- **Alasan:** Menyiapkan pengujian dan demo yang tetap informatif saat layanan AI atau sumber hukum eksternal gagal.
+
 ### [2026-12-17 13:24 WIB] — `DESIGN.md` (v2.6 → v2.7)
 - **Pelaku:** Claude Opus 5.5 (Orca worker)
 - **Perubahan:** Menghapus baris token `--ws-diff-del-dark-bg/-ink` dan `--ws-diff-add-dark-bg/-ink` dari tabel token §7.1 [DESIGN.md](DESIGN.md). Kode mode gelap dihapus dari `apps/web` (hook `useThemeScheme`, deteksi `prefers-color-scheme`, toggle tema di Profil, kunci `localStorage` `juriscope:theme`, selektor `.dark`/`data-scheme`, utilitas `dark:`). Di landing (`juriscope-landing.tsx`), kartu perbandingan pasal dipindah dari hero ke section `#demo` (menggantikan kartu gelap kecil) dan hero kembali menampilkan percakapan bergaya Tanya Juris (avatar `JuriscopeAvatar`, tanpa gaya pesan suara) agar konten Pasal 4 tidak berulang.
@@ -26,6 +56,7 @@ Setiap entri wajib memuat:
 - **Pelaku:** AI Agent (Antigravity)
 - **Perubahan:** Menambahkan Bagian 5 (*Catatan Pengembangan Selanjutnya*) di [docs/mvp-workflow-scope.md](docs/mvp-workflow-scope.md) mengenai rencana fitur riwayat sementara (*temporary history*) untuk Bandingkan Versi yang otomatis terhapus dalam beberapa hari jika tidak disimpan permanen.
 - **Alasan:** Mencatat backlog pengembangan pasca-MVP sesuai permintaan tim agar riwayat perbandingan sementara terdokumentasi di dalam repositori.
+
 
 ### [2026-12-14 16:05 WIB] — `PRD.md` (v1.15)
 - **Pelaku:** AI Agent (Claude Code — Claude Opus 5.5)

@@ -34,14 +34,16 @@ const STATUS_CLASS: Record<RegulationChangeStatus, string> = {
   Baru: styles.statusBaru,
   Berlaku: styles.statusBerlaku,
   Rancangan: styles.statusRancangan,
+  // Warn tone is shared by "Perlu Diwaspadai" and dicabut (DESIGN.md §7.3).
+  Dicabut: styles.statusRancangan,
 };
 
-// ponytail: "Rancangan" also carries pasal.id "dicabut" (see lib/pasal-id.ts), hence the cautionary label.
 const STATUS_LABEL: Record<RegulationChangeStatus, string> = {
   Diubah: "Diubah",
   Baru: "Baru",
   Berlaku: "Berlaku",
   Rancangan: "Perlu Diwaspadai",
+  Dicabut: "Dicabut",
 };
 
 const KIND_SHORT_LABEL: Record<RegulationKindCode, string> = {

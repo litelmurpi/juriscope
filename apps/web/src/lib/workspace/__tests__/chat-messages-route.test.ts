@@ -117,6 +117,17 @@ describe("POST /api/chat/sessions/[id]/messages", () => {
     }]);
   }
 
+  it("welcomes a greeting without querying legal sources or calling Gemini", async () => {
+    dbSelectQueue.push([{ id: sessionId, ownerId, context: { kind: "general" } }]);
+    queueSavedMessage("Halo! Aku Juris.", { mode: "fallback", citations: [] });
+    const response = await POST(makeRequest("halo"), { params: Promise.resolve({ id: sessionId }) });
+    expect(response.status).toBe(200);
+    expect(researchChatMock).not.toHaveBeenCalled();
+    expect(generateWithGeminiDetailedMock).not.toHaveBeenCalled();
+    const stored = JSON.stringify(dbExecuteMock.mock.calls[0]);
+    expect(stored).toContain("Kamu tidak harus tahu nomor pasalnya dulu");
+  });
+
   it("restores legacy 200 fallback on article session when resolveChatContext returns <500 without querying history", async () => {
     dbSelectQueue.push([{
       id: sessionId,
@@ -254,7 +265,28 @@ describe("POST /api/chat/sessions/[id]/messages", () => {
     expect(body.citations).toHaveLength(2);
     expect(dbSelectQueue).toHaveLength(0);
     const savedAnswer = JSON.stringify(dbExecuteMock.mock.calls[0]);
-    expect(savedAnswer).toContain("Dihapus:");
-    expect(savedAnswer).toContain("Ditambahkan:");
+    expect(savedAnswer).toContain("Sebelumnya:");
+    expect(savedAnswer).toContain("Setiap orang dilarang merusak.");
+    expect(savedAnswer).toContain("Sekarang:");
+    expect(savedAnswer).toContain("Setiap orang wajib menjaga.");
+  });
+
+  it("passes the latest answer's citations and only user turns as history to research", async () => {
+    dbSelectQueue.push([{ id: sessionId, ownerId, title: "Tanya Juris", context: { kind: "general" } }]);
+    dbSelectQueue.push([
+      { role: "assistant", content: "Pidana penjara paling lama 2 tahun.", answer: { mode: "ai", citations: [{ unitId: "akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45" }] } },
+      { role: "user", content: "apa sanksi pencemaran nama baik di UU ITE terbaru?", answer: null },
+    ]);
+    queueSavedMessage("fallback", { mode: "fallback", citations: [], reason: "no-source" });
+    researchChatMock.mockResolvedValueOnce({ state: "no-source", sources: [] });
+    const req = makeRequest("kalau pelakunya mengulang, ancamannya berapa?");
+    await POST(req, { params: Promise.resolve({ id: sessionId }) });
+    expect(researchChatMock).toHaveBeenCalledWith(
+      "kalau pelakunya mengulang, ancamannya berapa?",
+      ["apa sanksi pencemaran nama baik di UU ITE terbaru?"],
+      req.signal,
+      expect.objectContaining({ previousCitations: ["akn/id/act/uu/2024/1#pasal-i-angka-16-pasal-45"] }),
+    );
   });
 });
+

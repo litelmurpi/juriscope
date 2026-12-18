@@ -28,6 +28,7 @@ const STATUS_PRIORITY: Record<RegulationChangeStatus, number> = {
   Diubah: 3,
   Baru: 2,
   Rancangan: 1,
+  Dicabut: 0,
   Berlaku: 0,
 };
 

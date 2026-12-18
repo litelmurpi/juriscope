@@ -45,13 +45,23 @@ export interface OfficialDocument {
     method: "text-layer" | "ocr";
     parserVersion: string;
     extractedAt: string;              // ISO
-    coverage: number;                 // 0..1 rasio karakter text-layer sumber yang masuk ke nodes (target >= 0.995)
+    coverage: number;                 // 0..1 rasio karakter text-layer sumber yang masuk ke nodes, dikali porsi halaman ber-text layer (halaman OCR tidak terukur)
     issues: string[];                 // catatan jujur bila ada bagian yang meragukan
+    lowTextQuality?: boolean;         // text layer PDF berisi banyak glyph hasil OCR penerbit ("Da1am", "lndonesia", "FRESIDEN")
   };
   nodes: OfficialNode[];              // root berurutan sesuai sumber
 }
 
 export interface OfficialOutlineItem { id: string; kind: OfficialNodeKind; label: string | null; labelSource?: "normalized"; heading: string | null; depth: number; pageStart: number; }
+
+export const MISSING_CATALOG_PDF_PREFIX = "Berkas PDF dari katalog tidak dapat dimuat: ";
+
+export function missingCatalogPdfs(document: OfficialDocument): string[] {
+  // Existing persisted documents record missing PDFs in these extraction issues.
+  return document.extraction.issues
+    .filter((issue) => issue.startsWith(MISSING_CATALOG_PDF_PREFIX))
+    .map((issue) => issue.slice(MISSING_CATALOG_PDF_PREFIX.length));
+}
 
 export type OfficialDocumentResult =
   | { state: "ready"; document: OfficialDocument; outline: OfficialOutlineItem[] }

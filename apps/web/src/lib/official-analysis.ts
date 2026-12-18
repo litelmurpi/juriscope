@@ -36,23 +36,22 @@ export function createOfficialConnectionsIndex(
 ): OfficialConnectionsIndex {
   const byNumber = new Map<string, OfficialArticleItem>();
   const indexByNumber = new Map<string, number>();
-  const texts: string[] = [];
+  const uniqueArticles: OfficialArticleItem[] = [];
 
-  for (let idx = 0; idx < articles.length; idx++) {
-    const item = articles[idx]!;
+  // Number-based reader links open the first displayed article with that number.
+  for (const item of articles) {
     const upper = item.number.toUpperCase();
-    if (!byNumber.has(upper)) {
-      byNumber.set(upper, item);
-      indexByNumber.set(upper, idx);
-    }
-    texts.push(item.text);
+    if (byNumber.has(upper)) continue;
+    byNumber.set(upper, item);
+    indexByNumber.set(upper, uniqueArticles.length);
+    uniqueArticles.push(item);
   }
 
   return {
-    articles,
+    articles: uniqueArticles,
     byNumber,
     indexByNumber,
-    tfIdf: createTfIdfIndex(texts),
+    tfIdf: createTfIdfIndex(uniqueArticles.map((article) => article.text)),
     cache: new Map(),
   };
 }
@@ -71,16 +70,19 @@ export function getOfficialArticleConnections(
   const cached = index.cache.get(activeKey);
   if (cached) return cached;
 
-  const active = index.byNumber.get(activeKey) ?? index.articles.find((item) => item.number === activeNumber);
+  const active = index.byNumber.get(activeKey);
   if (!active) return [];
 
-  const activeIdx = index.indexByNumber.get(active.number.toUpperCase()) ?? index.articles.indexOf(active);
+  const activeIdx = index.indexByNumber.get(activeKey);
   const explicitEdges = extractCitations(`Pasal ${active.number}`, active.text);
   const explicitIndices = new Set<number>();
+  const explicitNumbers = new Set<string>();
   const connections: OfficialArticleConnection[] = [];
 
   for (const edge of explicitEdges) {
     const num = edge.targetArticle.replace(/^Pasal\s+/i, "").trim().toUpperCase();
+    if (num === activeKey || explicitNumbers.has(num)) continue;
+    explicitNumbers.add(num);
     const targetIdx = index.indexByNumber.get(num);
     if (targetIdx !== undefined) explicitIndices.add(targetIdx);
     const target = index.byNumber.get(num);
@@ -92,11 +94,11 @@ export function getOfficialArticleConnections(
     });
   }
 
-  if (activeIdx >= 0) {
+  if (activeIdx !== undefined) {
     const similar = queryTfIdfSimilarity(index.tfIdf, activeIdx, 0.12, 5, explicitIndices);
     for (const entry of similar) {
       const targetArticle = index.articles[entry.index];
-      if (!targetArticle || targetArticle.number === active.number) continue;
+      if (!targetArticle) continue;
       connections.push({
         key: `similarity-${targetArticle.number}`,
         targetNumber: targetArticle.number,

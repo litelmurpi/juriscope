@@ -131,7 +131,7 @@ const DEFAULT_QUOTES = {
 const DEFAULT_CTA = { title: "Pasal mana yang\ningin kamu telusuri?", action: "Cari regulasi" }
 const DEFAULT_FOOTER = {
   columns: [
-    { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "/jelajah" }, { label: "Topik", href: "#customers" }] },
+    { title: "Jelajahi", links: [{ label: "Cari regulasi", href: "/jelajah" }, { label: "Topik", href: "#topik" }] },
     { title: "Alat", links: [{ label: "Cek Perubahan", href: "/asisten?alat=bandingkan" }, { label: "Tanya Juris", href: "/asisten" }] },
     { title: "Panduan", links: [{ label: "Cara kerja", href: "#product" }, { label: "Lihat perbandingan", href: "#demo" }, { label: "Istilah & singkatan", href: "/istilah" }, { label: "Tentang Juriscope", href: "/about" }, { label: "Kredit foto", href: "/about#kredit-foto" }] },
   ],
@@ -1370,7 +1370,7 @@ function Wordmark({ logo }: { logo: CnlLogo }) {
 
 function Logos({ logos, label }: { logos: CnlLogo[]; label: string }) {
   return (
-    <section className="cnl-logos" id="customers" data-sec="customers" aria-label="Topik dan jenis peraturan">
+    <section className="cnl-logos" id="topik" data-sec="topik" aria-label="Topik dan jenis peraturan">
       {label ? (
         <p className="cnl-logos-label" data-reveal="">
           {label}
@@ -2038,7 +2038,7 @@ export default function JuriscopeLanding({
     }, r)
     const raf = requestAnimationFrame(() => {
       ScrollTrigger.refresh()
-      if (["#customers", "#product", "#demo", "#kutipan", "#talk", "#hasil"].includes(window.location.hash)) {
+      if (["#topik", "#product", "#demo", "#kutipan", "#talk", "#hasil"].includes(window.location.hash)) {
         const section = window.location.hash === "#hasil" ? "talk" : window.location.hash.slice(1)
         document.getElementById(section)?.scrollIntoView({ behavior: "instant", block: "start" })
       }

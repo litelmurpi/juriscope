@@ -3,7 +3,7 @@
 import { Eye, EyeOff, Gavel } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { GlassInputWrapper, SignInPage, type Testimonial } from "@/components/ui/sign-in";
+import { GlassInputWrapper, SignInPage } from "@/components/ui/sign-in";
 import { signIn, signInDemo, signUp } from "@/lib/auth-client";
 import { DEFAULT_CALLBACK_URL } from "./callback-url";
 
@@ -12,27 +12,6 @@ type AuthError = { code?: string; message?: string; status?: number };
 type AuthResult = { data?: unknown; error: AuthError | null };
 
 const HERO_IMAGE_SRC = "/media/perpustakaan-jakarta.webp";
-
-const TESTIMONIALS: Testimonial[] = [
-  {
-    avatarSrc: "/media/avatars/rina-kartika.webp",
-    name: "Rina Kartika",
-    handle: "@rinakartika",
-    text: "Sekarang saya bisa langsung melihat pasal mana yang berubah antara versi lama dan baru tanpa membaca ratusan halaman.",
-  },
-  {
-    avatarSrc: "/media/avatars/bima-pratama.webp",
-    name: "Bima Pratama",
-    handle: "@bimapratama",
-    text: "Perubahan kata seperti \"wajib\" menjadi \"dapat\" langsung terlihat, jadi kami tahu aturan mana yang berdampak.",
-  },
-  {
-    avatarSrc: "/media/avatars/hendra-wijaya.webp",
-    name: "Hendra Wijaya",
-    handle: "@hendrawijaya",
-    text: "Saya bisa memahami dampak aturannya buat usaha kecil lalu mengirim surat masukan yang lebih terarah.",
-  },
-];
 
 const PASSWORD_RULE = "Kata sandi harus terdiri dari 8 sampai 128 karakter.";
 
@@ -162,10 +141,9 @@ export function AuthForm({ mode, callbackURL }: {
       description={
         register
           ? "Daftar untuk ikut memberi masukan pada rancangan peraturan"
-          : "Akses akun Anda dan lanjutkan perjalanan bersama kami"
+          : "Masuk untuk menulis masukan, menyimpan peraturan, dan bertanya ke Tanya Juris."
       }
       heroImageSrc={HERO_IMAGE_SRC}
-      testimonials={TESTIMONIALS}
       onSignIn={handleSubmit}
       onGoogleSignIn={() =>
         void run("google", () => signIn.social({ provider: "google", callbackURL }))

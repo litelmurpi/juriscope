@@ -2834,7 +2834,6 @@
   }
 
   .rightRail,
-  .workspaceGridSplit .rightRail,
   .personaGrid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2918,6 +2917,7 @@
   align-items: center;
   gap: 7px;
   flex-shrink: 0;
+  max-width: 100%; /* lets the buttons wrap instead of clipping on narrow screens */
 }
 
 .diffCandidateRow {

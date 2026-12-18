@@ -43,6 +43,23 @@ describe("generateWithGeminiDetailed & generateWithGemini", () => {
     }
   });
 
+  it("reserves backup time when the primary consumes its entire budget", async () => {
+    vi.useFakeTimers();
+    try {
+      // Node's native AbortSignal.timeout uses real timers; reject the first attempt at its allotted deadline.
+      generateObjectMock.mockReset().mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "TimeoutError" })), 12000);
+      })).mockResolvedValueOnce({ object: { ok: true } });
+      const result = generateWithGeminiDetailed(sampleSchema, "sys", {}, { timeoutMs: 24000, attemptTimeoutMs: 12000, maxRetries: 1 });
+      await vi.advanceTimersByTimeAsync(12000);
+      expect(await result).toEqual({ ok: true, data: { ok: true } });
+      expect(generateObjectMock).toHaveBeenCalledTimes(2);
+      expect(generateObjectMock.mock.calls[1][0].model.modelId).toBe("gemini-3.1-flash-lite");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns ai-unavailable without calling SDK when API key is missing", async () => {
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
 
@@ -423,8 +440,10 @@ describe("generateWithGeminiDetailed & generateWithGemini", () => {
     expect(compareFallback.metadata.mode).toBe("fallback");
     expect(compareFallback.metadata.reason).toBeUndefined();
     expect(compareFallback.metadata.citations).toHaveLength(2);
-    expect(compareFallback.answer).toContain("Dihapus:");
-    expect(compareFallback.answer).toContain("Ditambahkan:");
+    expect(compareFallback.answer).toMatch(/Rumusan .+ berubah antara kedua versi\./);
+    expect(compareFallback.answer).toContain("Sebelumnya:");
+    expect(compareFallback.answer).toContain("Sekarang:");
+    expect(compareFallback.answer).not.toContain("Dihapus:");
   });
 
   it("keeps valid AI points and repairs loose excerpt indices instead of dropping to fallback when one citation is bad", () => {

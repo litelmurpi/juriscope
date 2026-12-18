@@ -10,8 +10,9 @@ import {
   loadStageDocumentsInBatches,
 } from "@/lib/official-document/diff-route-helpers";
 import type { OfficialDiffApiResponse, OfficialDiffWorkSummary } from "@/lib/official-document/diff-types";
+import { parserVersion } from "../../../../lib/official-document/extract";
 import { FAILED_REASON_COPY } from "@/lib/official-document/initial-document";
-import type { OfficialDocument, OfficialDocumentResult } from "@/lib/official-document/types";
+import { missingCatalogPdfs, type OfficialDocument, type OfficialDocumentResult } from "../../../../lib/official-document/types";
 import { officialSourceUrl } from "@/lib/official-document/source";
 import {
   diffOfficialDocumentChain,
@@ -297,20 +298,6 @@ export async function GET(request: Request) {
     );
   }
 
-  if (!beforePdf && !afterPdf) {
-    const cachedDiff = await readCachedDiff(beforeFrbr, afterFrbr);
-    if (cachedDiff && cachedDiff.chainStatus !== "incomplete") {
-      const mergedCached: OfficialDiffApiResponse = {
-        ...cachedDiff,
-        mode,
-        pairingReason: mode === "auto" ? pairingReason : cachedDiff.pairingReason,
-        ...(candidates.length > 0 ? { candidates } : {}),
-        ...(chainFrbrs.length > 0 ? { chainFrbrs } : {}),
-      };
-      return NextResponse.json(mergedCached, { headers: DIFF_READY_CACHE_HEADERS });
-    }
-  }
-
   const beforeCandidate = candidates.find((c) => c.frbr === beforeFrbr) ?? null;
   const afterCandidate = candidates.find((c) => c.frbr === afterFrbr) ?? null;
 
@@ -326,6 +313,23 @@ export async function GET(request: Request) {
   const isLegalAmendmentPair =
     mode === "auto" ||
     isLegalAmendmentRelationship(beforeFrbr, beforeTitle, afterFrbr, afterTitle);
+  // A manual pair with no amendment relation is still allowed, but it is labelled as such and never cached:
+  // the shared cache only holds comparisons between versions of the same regulation.
+  const freeComparison = !isLegalAmendmentPair;
+
+  if (!beforePdf && !afterPdf && !freeComparison) {
+    const cachedDiff = await readCachedDiff(beforeFrbr, afterFrbr);
+    if (cachedDiff && cachedDiff.chainStatus !== "incomplete") {
+      const mergedCached: OfficialDiffApiResponse = {
+        ...cachedDiff,
+        mode,
+        pairingReason: mode === "auto" ? pairingReason : cachedDiff.pairingReason,
+        ...(candidates.length > 0 ? { candidates } : {}),
+        ...(chainFrbrs.length > 0 ? { chainFrbrs } : {}),
+      };
+      return NextResponse.json(mergedCached, { headers: DIFF_READY_CACHE_HEADERS });
+    }
+  }
 
   const beforeParts = parseFrbrParts(beforeFrbr);
   const afterParts = parseFrbrParts(afterFrbr);
@@ -410,8 +414,10 @@ export async function GET(request: Request) {
     const primaryFailure =
       beforeDocResult.state === "failed" ? beforeDocResult : afterDocResult;
     const reason = primaryFailure.state === "failed" ? primaryFailure.reason : "source-unreachable";
-    const beforeSourceUrl = beforeWork.sourceUrl ?? null;
-    const afterSourceUrl = afterWork.sourceUrl ?? null;
+    const beforeSourceUrl = (beforeDocResult.state === "failed" && beforeDocResult.reason === "scanned-needs-ocr"
+      ? beforeDocResult.sourceUrl : null) ?? beforeWork.sourceUrl ?? null;
+    const afterSourceUrl = (afterDocResult.state === "failed" && afterDocResult.reason === "scanned-needs-ocr"
+      ? afterDocResult.sourceUrl : null) ?? afterWork.sourceUrl ?? null;
     const sourceUrl =
       failedSide === "before"
         ? beforeSourceUrl
@@ -510,6 +516,15 @@ export async function GET(request: Request) {
         },
       );
 
+  if (diff.unparsedAmendmentFrbrs?.length) {
+    const labels = diff.unparsedAmendmentFrbrs.map((frbr) => {
+      const parts = parseFrbrParts(frbr);
+      return formatVersionShortCode(parts.type, parts.number, parts.year, frbr);
+    });
+    chainStatus = "incomplete";
+    chainWarning = `Rantai perubahan belum lengkap karena struktur perubahan ${labels.join(", ")} belum terbaca.`;
+  }
+
   const payload = fitDiffPayloadWithinBudget(
     (unitSlice, { truncated, truncationNotice }) => ({
       state: "ready",
@@ -524,6 +539,7 @@ export async function GET(request: Request) {
       beforeWork,
       afterWork,
       comparisonMode: diff.comparisonMode,
+      ...(freeComparison ? { freeComparison: true } : {}),
       summary: diff.summary,
       units: unitSlice,
       ...(truncated
@@ -538,7 +554,12 @@ export async function GET(request: Request) {
     3_500_000,
   );
 
-  if (!beforePdf && !afterPdf && payload.chainStatus !== "incomplete") {
+  const canCache = !freeComparison && !beforePdf && !afterPdf && payload.chainStatus !== "incomplete" &&
+    Array.from(docResultByFrbr.values()).every(
+      (result) => result.state === "ready" && result.document.extraction.parserVersion === parserVersion &&
+        !missingCatalogPdfs(result.document).length,
+    );
+  if (canCache) {
     rememberCachedDiff(beforeFrbr, afterFrbr, payload);
     const persistDiff = () =>
       writeCachedDiff(beforeFrbr, afterFrbr, payload).catch(() => false);
@@ -551,7 +572,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     payload,
-    !beforePdf && !afterPdf && payload.chainStatus !== "incomplete"
+    canCache
       ? { headers: DIFF_READY_CACHE_HEADERS }
       : undefined,
   );

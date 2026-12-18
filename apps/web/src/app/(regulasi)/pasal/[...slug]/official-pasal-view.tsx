@@ -125,6 +125,7 @@ import {
 import {
   AutoRecheck,
   DocumentStatusBox,
+  EXTRACTION_CEILING_S,
 } from "./extraction-status";
 import styles from "./pasal.module.css";
 
@@ -218,7 +219,6 @@ export interface InitialDiffHydration {
 
 // Failures that can clear on their own: the page re-checks instead of leaving a dead end.
 const RECHECK_SECONDS: Partial<Record<FailedReason, number>> = {
-  "scanned-needs-ocr": 60,
   "rate-limited": 15,
   timeout: 30,
   "source-unreachable": 45,
@@ -1952,7 +1952,14 @@ export function OfficialPasalView({
     documentResult.state === "ready"
       ? (initialDoc?.sources[0]?.url ?? sourceFallback ?? null)
       : (documentResult.sourceUrl ?? sourceFallback ?? null);
-  const officialStatus = formatOfficialStatus(work?.status, work?.status_uncertain);
+  // An automatically found official amendment of this document confirms the catalog "diubah" status.
+  const amendmentConfirmed =
+    work?.status?.trim().toLowerCase() === "diubah" &&
+    diffState.data?.state === "ready" &&
+    diffState.data.mode === "auto" &&
+    !diffState.data.freeComparison &&
+    diffState.data.beforeFrbr === frbrPath;
+  const officialStatus = formatOfficialStatus(work?.status, work?.status_uncertain && !amendmentConfirmed);
   const sourceHostLabel = React.useMemo(() => {
     if (!officialSourceHref) return "Portal JDIH Nasional";
     try {
@@ -2352,7 +2359,9 @@ export function OfficialPasalView({
               frbr: initialDoc.frbr,
               ids: toFetch.join(","),
             });
-            const response = await fetch(`/api/regulasi/nodes?${query.toString()}`);
+            const response = await fetch(`/api/regulasi/nodes?${query.toString()}`, {
+              signal: AbortSignal.timeout((EXTRACTION_CEILING_S + 5) * 1000),
+            });
             if (!response.ok) {
               throw new Error(`HTTP ${response.status}`);
             }
@@ -4373,6 +4382,12 @@ export function OfficialPasalView({
             </div>
           </div>
 
+          {diffData.freeComparison ? (
+            <div className={styles.diffChainWarning} role="note">
+              <strong>Perbandingan bebas – bukan perubahan resmi peraturan ini</strong>
+            </div>
+          ) : null}
+
           {diffData.chainStatus === "incomplete" && diffData.chainWarning ? (
             <div className={styles.diffChainWarning} role="status">
               <span>{diffData.chainWarning}</span>
@@ -4384,6 +4399,15 @@ export function OfficialPasalView({
                 <Search size={12} aria-hidden="true" />
                 <span>Pilih Pembanding Manual</span>
               </button>
+            </div>
+          ) : null}
+
+          {diffData.beforeWork.extractionMethod === "ocr" || diffData.afterWork.extractionMethod === "ocr" ? (
+            <div className={styles.diffChainWarning} role="note">
+              <span>
+                Salah satu naskah dibaca dari PDF hasil pindaian. Perbedaan kecil pada huruf, angka, atau tanda
+                baca bisa berasal dari pembacaan otomatis, jadi cocokkan dengan naskah resmi.
+              </span>
             </div>
           ) : null}
 
@@ -4476,14 +4500,16 @@ export function OfficialPasalView({
                 <span>Buka PDF Resmi</span>
               </a>
             ) : null}
-            <button
-              type="button"
-              className={styles.actionBtn}
-              onClick={() => setDiffReloadNonce((n) => n + 1)}
-            >
-              <RotateCw size={12} aria-hidden="true" />
-              <span>Coba lagi</span>
-            </button>
+            {diffData.reason !== "scanned-needs-ocr" ? (
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => setDiffReloadNonce((n) => n + 1)}
+              >
+                <RotateCw size={12} aria-hidden="true" />
+                <span>Coba lagi</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className={styles.actionBtn}
@@ -4891,7 +4917,10 @@ export function OfficialPasalView({
 
           <div className={styles.metaBar}>
             <div className={styles.metaLeft}>
-              <StatusPill status={work?.status} statusUncertain={work?.status_uncertain} />
+              <StatusPill
+                status={work?.status}
+                statusUncertain={work?.status_uncertain && !amendmentConfirmed}
+              />
 
               <span className={styles.metaItem}>
                 <Scale size={14} aria-hidden="true" />
@@ -5139,6 +5168,7 @@ export function OfficialPasalView({
           >
             {/* Left Sidebar (Desktop >= 1024px) */}
             <aside
+              id="pasal-outline"
               className={`${styles.treeCard} ${styles.officialDesktopOnly}`}
               aria-label={pageMode === "baca" ? "Daftar pasal" : "Daftar pasal berubah"}
             >
@@ -5388,6 +5418,7 @@ export function OfficialPasalView({
 
                           {initialDoc &&
                             (initialDoc.extraction.method === "ocr" ||
+                              initialDoc.extraction.lowTextQuality ||
                               initialDoc.extraction.issues.length > 0) && (
                               <div className={styles.officialExtractionBanner} role="note">
                                 <div className={styles.officialExtractionTop}>
@@ -5396,7 +5427,9 @@ export function OfficialPasalView({
                                     <span>
                                       {initialDoc.extraction.method === "ocr"
                                         ? "Teks naskah ini dibaca otomatis dari PDF hasil pindaian, sehingga ejaan atau tanda baca tertentu mungkin perlu dicocokkan."
-                                        : "Teks naskah ini diambil otomatis dari PDF resmi dengan beberapa catatan pembacaan."}
+                                        : initialDoc.extraction.lowTextQuality
+                                          ? "Teks di PDF resmi ini berasal dari hasil pindaian berkualitas rendah, sehingga sebagian huruf atau angka bisa tertukar. Cocokkan dengan naskah resmi sebelum mengutip."
+                                          : "Teks naskah ini diambil otomatis dari PDF resmi dengan beberapa catatan pembacaan."}
                                     </span>
                                   </div>
                                   {officialSourceHref ? (
@@ -5616,7 +5649,11 @@ export function OfficialPasalView({
                       {initialDoc
                         ? `Teks dibaca dari ${pageCount} halaman PDF ${
                             initialDoc.extraction.method === "ocr" ? "hasil pindaian" : "resmi"
-                          }; ${Math.round(initialDoc.extraction.coverage * 1000) / 10}% isi naskah berhasil terbaca.`
+                          }; ${
+                            initialDoc.extraction.method === "ocr"
+                              ? "ketepatan teks hasil pindaian tidak dapat diukur otomatis, jadi cocokkan dengan naskah resmi."
+                              : `${Math.round(initialDoc.extraction.coverage * 1000) / 10}% isi naskah berhasil terbaca.`
+                          }`
                         : "Buka tautan resmi untuk melihat berkas PDF sumber."}
                     </p>
 
@@ -6162,8 +6199,8 @@ export function OfficialPasalView({
                     ? `Memuat ${pendingPasalLabel}...`
                     : isTargetArticleFailed
                       ? `Gagal memuat ${pendingPasalLabel}`
-                      : activeArticle
-                        ? `Pasal ${activeArticle.number}`
+                      : sidebarArticleLabel
+                        ? sidebarArticleLabel
                         : isActiveArticleMissing
                           ? pendingPasalLabel
                           : shortCode}

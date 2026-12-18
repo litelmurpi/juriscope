@@ -87,6 +87,7 @@ const STATUS_CLASS: Record<RegulationChangeStatus, string> = {
   Baru: styles.statusBaru,
   Berlaku: styles.statusBerlaku,
   Rancangan: styles.statusRancangan,
+  Dicabut: styles.statusRancangan,
 };
 
 function StatusPill({ status }: { status: RegulationChangeStatus }) {

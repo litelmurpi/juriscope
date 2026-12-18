@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, open, readFile, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
@@ -11,16 +12,21 @@ import {
   buildPageLayout,
   characterCount,
   extractPageRawData,
+  garbledTextLayerLines,
+  isOfficialPdfArtifact,
   textLayerCoverage,
 } from "./layout";
 import { openOfficial, pdfLinks, SourceFailure, validateSource } from "./source";
-import type { OfficialDocument, OfficialDocumentResult, OfficialLine, OfficialNode } from "./types";
+import { MISSING_CATALOG_PDF_PREFIX, type OfficialDocument, type OfficialDocumentResult, type OfficialLine, type OfficialNode } from "./types";
 
-export const parserVersion = "official-layout-4";
+export const parserVersion = "official-layout-7";
+export const MAX_ON_DEMAND_PAGES = 2500;
 const IN_MEMORY_PDF_LIMIT = 25 * 1024 * 1024;
 const PUBLIC_PDF_LIMIT = 60 * 1024 * 1024;
 const PAGE_EXTRACT_BATCH_SIZE = 8;
 const MULTI_PDF_DOWNLOAD_CONCURRENCY = 3;
+const ON_DEMAND_CATALOG_DOWNLOAD_MS = 60_000;
+const ON_DEMAND_EXTRA_DOWNLOAD_MS = 10_000;
 type Pdf = Awaited<ReturnType<typeof getDocumentProxy>>;
 type Page = Awaited<ReturnType<Pdf["getPage"]>>;
 type Role = OfficialDocument["sources"][number]["role"];
@@ -34,10 +40,47 @@ function hasPdfHeader(buffer: Uint8Array) {
   return Buffer.from(buffer.subarray(0, 1024)).includes("%PDF-");
 }
 
+// Glyph confusions that do not occur in correctly typeset Indonesian legal text: a 0/1 inside a word
+// ("Da1am", "Pasa1"), a word starting with "ln" ("lndonesia"), "€" glued to letters, damaged running headers.
+const OCR_GLYPH_RE = /\p{L}[01]\p{Ll}|\bln\p{Ll}{2,}|\p{L}€|€\p{L}|\b(?:FRESIDEN|PRESTDEN|PRESlDEN|REPUEL\S*|REFUEL\S*)/gu;
+const LOW_TEXT_QUALITY_GLYPHS = 10;
+
+export function findOcrGlyphs(nodes: OfficialNode[]) {
+  const found: string[] = [];
+  walk(nodes, (node) => {
+    for (const line of node.lines) {
+      if (line.furniture || line.cells) continue;
+      found.push(...(line.text.match(OCR_GLYPH_RE) ?? []));
+    }
+  });
+  return found;
+}
+
 function walk(nodes: OfficialNode[], visitor: (node: OfficialNode) => void) {
   for (const node of nodes) {
     visitor(node);
     walk(node.children, visitor);
+  }
+}
+
+function normalizeAyatMarkers(node: OfficialNode) {
+  if (node.kind !== "article") return;
+  const markers = node.lines.flatMap((line) => {
+    if (line.furniture || line.cells) return [];
+    const marker = /^\s*(\((?:\d{1,2}\)|[lIsS]\)|[2-9][1lI]))(?=\s+\S)/.exec(line.text)?.[1];
+    if (!marker) return [];
+    const number = Number(marker.slice(1, -1).replace(/^[lI]$/, "1").replace(/^[sS]$/, "5"));
+    return [{ line, marker, number, clean: /^\(\d+\)$/.test(marker) }];
+  });
+  for (const [index, { line, marker, number, clean }] of markers.entries()) {
+    const previous = markers[index - 1];
+    const next = markers[index + 1];
+    const startsArticle = index === 0 && number === 1 &&
+      node.lines.slice(1, node.lines.indexOf(line)).every((row) => row.furniture);
+    if (!clean && (startsArticle || (previous?.clean && previous.number + 1 === number)) &&
+        next?.clean && next.number === number + 1) {
+      line.text = line.text.replace(marker, "(" + number + ")");
+    }
   }
 }
 
@@ -52,12 +95,14 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
   const keepAliveAgent = new Agent({ keepAlive: true, maxSockets: 4 });
   let fileSequence = 0;
   let source = sourceUrl;
+  let extraDownloadTimer: ReturnType<typeof setTimeout> | undefined;
   const stage: { step: "download" | "parse" } = { step: "download" };
   try {
     const parser = createOfficialParser<OfficialLine>();
     const sources: OfficialDocument["sources"] = [];
     const issues: string[] = [];
     const scanned: number[] = [];
+    const garbled: number[] = [];
     const lowConfidence: string[] = [];
     const ocrConfidence: number[] = [];
     const empty: number[] = [];
@@ -66,10 +111,12 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     let pageCount = 0;
     let sourceCharacters = 0;
     let pagesRead = 0;
+    let pagesWithText = 0;
 
     type DownloadedSource = {
       pdf: boolean;
       bytes: number;
+      digest: string;
       buffer?: Buffer;
       filepath?: string;
     };
@@ -82,6 +129,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       }
 
       const chunks: Buffer[] = [];
+      const hash = createHash("sha256");
       let bytes = 0;
       let diskPath: string | undefined;
       let diskStream: ReturnType<typeof createWriteStream> | undefined;
@@ -97,10 +145,12 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       signal.addEventListener("abort", onAbort, { once: true });
 
       try {
+        signal.throwIfAborted();
         for await (const rawChunk of response) {
           signal.throwIfAborted();
           const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
           bytes += chunk.length;
+          hash.update(chunk);
           if (onDemand && bytes > PUBLIC_PDF_LIMIT) {
             throw exceeded();
           }
@@ -119,6 +169,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
             await writeChunk(diskStream, chunk);
           }
         }
+        signal.throwIfAborted();
         if (diskStream) {
           await new Promise<void>((resolve, reject) => {
             diskStream!.end((err?: Error | null) => (err ? reject(err) : resolve()));
@@ -127,7 +178,8 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
           try {
             const prefix = Buffer.alloc(1024);
             await file.read(prefix);
-            return { pdf: hasPdfHeader(prefix), bytes, filepath: diskPath };
+            signal.throwIfAborted();
+            return { pdf: hasPdfHeader(prefix), bytes, digest: hash.digest("hex"), filepath: diskPath };
           } finally {
             await file.close();
           }
@@ -136,10 +188,13 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
         return {
           pdf: hasPdfHeader(buffer.subarray(0, 1024)),
           bytes,
+          digest: hash.digest("hex"),
           buffer,
         };
       } catch (err) {
+        response.destroy();
         diskStream?.destroy();
+        signal.throwIfAborted();
         throw err;
       } finally {
         signal.removeEventListener("abort", onAbort);
@@ -203,13 +258,11 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       onDemand?.addEventListener("abort", cancel, { once: true });
       if (onDemand?.aborted) cancel();
       let attachment = role === "attachment";
-      let pagesWithText = 0;
-      const noText: number[] = [];
       const sourceLines: OfficialLine[] = [];
       const edges = new Map<OfficialLine, "top" | "bottom">();
       try {
         const pdf = await task.promise;
-        if (onDemand && pageCount + pdf.numPages > 2500) {
+        if (onDemand && pageCount + pdf.numPages > MAX_ON_DEMAND_PAGES) {
           throw new SourceFailure("needs-ingestion", source, "Dokumen melebihi batas publik 2.500 halaman dan perlu ingestion.");
         }
 
@@ -226,8 +279,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
               const page = await pdf.getPage(index);
               try {
                 const raw = await extractPageRawData(page);
-                const keepForOcr = raw.sourceCharacters === 0 && raw.hasOperators && Boolean(ocr);
-                if (!keepForOcr) {
+                if (!ocr || (!raw.sourceCharacters && !raw.hasOperators)) {
                   page.cleanup();
                   return { index, raw, page: null as Page | null };
                 }
@@ -249,19 +301,30 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
               sourceCharacters += result.sourceCharacters;
               let lines = result.lines;
               let pageEdges = result.edges;
-              if (result.sourceCharacters) {
-                pagesWithText++;
-              } else {
-                if (result.hasOperators) noText.push(number);
-                else empty.push(number);
-                if (ocr && result.hasOperators && entry.page) {
-                  const recognized = await ocr.recognize(entry.page, number, attachment);
+              const badLines = garbledTextLayerLines(lines);
+              if (badLines.length) {
+                garbled.push(number);
+                const rejected = new Set(badLines);
+                lines = lines.filter((line) => !rejected.has(line));
+                badLines.forEach((line) => pageEdges.delete(line));
+              }
+              if (ocr && entry.page && (badLines.length || !result.sourceCharacters)) {
+                const recognized = await ocr.recognize(entry.page, number, attachment);
+                if (recognized.lines.length) {
                   lines = recognized.lines;
                   pageEdges = recognized.edges;
-                  ocrConfidence.push(recognized.confidence);
-                  if (recognized.confidence < 80) lowConfidence.push(`${number} (${recognized.confidence.toFixed(1)}%)`);
-                  if (!lines.length) empty.push(number);
+                  sourceCharacters -= result.sourceCharacters;
+                  scanned.push(number);
                 }
+                ocrConfidence.push(recognized.confidence);
+                if (recognized.confidence < 80) lowConfidence.push(`${number} (${recognized.confidence.toFixed(1)}%)`);
+              }
+              if (lines.length) {
+                pagesWithText++;
+              } else if (!ocr && result.hasOperators) {
+                scanned.push(number);
+              } else if (!badLines.length) {
+                empty.push(number);
               }
               sourceLines.push(...lines);
               pageEdges.forEach((edge, line) => edges.set(line, edge));
@@ -274,11 +337,14 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
           }
         }
 
-        scanned.push(...noText);
-        markOfficialFurniture(sourceLines, edges);
-        const verifiedOrdinals = resolveVerifiedOrdinals(frbr, url.href, sourceLines);
-        parser.push(sourceLines, role, true, verifiedOrdinals);
-        if (!pagesWithText && !noText.length) throw new SourceFailure("scanned-needs-ocr", source, "PDF tidak memiliki lapisan teks yang dapat dibaca.");
+        const legalLines = sourceLines.filter((line) => {
+          if (!isOfficialPdfArtifact(line.text)) return true;
+          if (!scanned.includes(line.page)) sourceCharacters -= characterCount(line.text);
+          return false;
+        });
+        markOfficialFurniture(legalLines, edges);
+        const verifiedOrdinals = resolveVerifiedOrdinals(frbr, url.href, legalLines);
+        parser.push(legalLines, role, true, verifiedOrdinals);
         sources.push({ url: url.href, role, pages: pdf.numPages });
         pageCount += pdf.numPages;
       } catch (error) {
@@ -309,40 +375,75 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
         throw new SourceFailure("needs-ingestion", source, "Katalog memiliki lebih dari 8 PDF dan perlu ingestion.");
       }
 
-      const downloadedParts: Array<{ url: URL; role: Role; downloaded: DownloadedSource }> = new Array(candidates.length);
+      const downloadedParts: Array<{ url: URL; role: Role; downloaded: DownloadedSource }> = [];
+      const failedParts: Array<{ url: URL; role: Role; error: unknown }> = [];
+      const isMain = ({ role }: { role: Role }) => role === "body" || role === "combined";
+      // A body PDF can include "lampiran" in its filename.
+      const isOptional = (candidate: (typeof candidates)[number]) => !isMain(candidate) &&
+        /^(?:lampiran|lmp|lamp|penjelasan|pjl)(?=[\W_\d]|$)/i.test(candidate.filename.trim());
+      const extraDownloads = new AbortController();
+      const catalogSignal = onDemand && candidates.length > 1
+        ? AbortSignal.any([onDemand, AbortSignal.timeout(ON_DEMAND_CATALOG_DOWNLOAD_MS)])
+        : onDemand;
+      const optionalSignal = catalogSignal && candidates.some(isOptional)
+        ? AbortSignal.any([catalogSignal, extraDownloads.signal])
+        : undefined;
       for (let i = 0; i < candidates.length; i += MULTI_PDF_DOWNLOAD_CONCURRENCY) {
         const batch = candidates.slice(i, i + MULTI_PDF_DOWNLOAD_CONCURRENCY);
-        await Promise.all(
-          batch.map(async (candidate, offset) => {
-            stage.step = "download";
-            const candidateHref = candidate.url.href;
-            source = candidateHref;
-            const signal = onDemand ?? AbortSignal.timeout(90_000);
+        const results = await Promise.allSettled(
+          batch.map(async (candidate) => {
+            const signal = (isOptional(candidate) ? optionalSignal : catalogSignal) ?? AbortSignal.timeout(90_000);
             const part = await openOfficial(candidate.url, signal, keepAliveAgent);
-            source = part.url.href;
             const downloaded = await download(part.response, signal);
             if (!downloaded.pdf) {
               throw new SourceFailure("not-pdf", part.url.href, "Tautan berkas tidak mengembalikan PDF.");
             }
-            downloadedParts[i + offset] = {
-              url: part.url,
-              role: candidate.role,
-              downloaded,
-            };
+            if (optionalSignal && isMain(candidate) && !extraDownloadTimer) {
+              extraDownloadTimer = setTimeout(
+                () => extraDownloads.abort(new DOMException("Waktu unduh berkas tambahan habis.", "TimeoutError")),
+                ON_DEMAND_EXTRA_DOWNLOAD_MS,
+              ).unref();
+            }
+            return { url: part.url, role: candidate.role, downloaded };
           }),
         );
+        onDemand?.throwIfAborted();
+        for (const [index, result] of results.entries()) {
+          if (result.status === "fulfilled") downloadedParts.push(result.value);
+          else failedParts.push({ ...batch[index]!, error: result.reason });
+        }
       }
 
+      const missingMain = failedParts.find(isMain);
+      if (missingMain && !downloadedParts.some(isMain)) {
+        source = missingMain.url.href;
+        throw missingMain.error;
+      }
+      if (!downloadedParts.length) {
+        source = candidates[0]!.url.href;
+        throw failedParts[0]!.error;
+      }
+      for (const { url } of failedParts) {
+        issues.push(MISSING_CATALOG_PDF_PREFIX + url.href);
+      }
+
+      const parsedDigests = new Set<string>();
       for (const part of downloadedParts) {
+        if (parsedDigests.has(part.downloaded.digest)) continue;
         await parse(part.url, part.role, part.downloaded);
+        parsedDigests.add(part.downloaded.digest);
       }
     }
 
-    if (scanned.length && !ocr) {
+    if (!ocr && scanned.length && pagesWithText * 2 <= pageCount) {
       throw new SourceFailure("scanned-needs-ocr", source, `Diperiksa ${pagesRead}/${pageCount} halaman. Tanpa text layer: ${scanned.join(", ")}.`);
+    }
+    if (!pagesWithText) {
+      throw new SourceFailure("scanned-needs-ocr", source, "PDF tidak memiliki lapisan teks yang dapat dibaca.");
     }
 
     const nodes: OfficialNode[] = parser.finish();
+    if (!ocrConfidence.length) walk(nodes, normalizeAyatMarkers);
     issues.push(...parser.issues);
     if (lampungMirror) issues.push("Sumber resmi alternatif JDIH BPK digunakan untuk Perda Lampung 5/2021 karena katalog JDIHN tidak stabil.");
     if (!nodes.length) throw new SourceFailure("parse-error", source, "Tidak ada teks yang bisa ditampilkan.");
@@ -366,8 +467,22 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       }
       for (const line of node.lines) sinceLastArticle.push(line);
     });
-    const coverage = textLayerCoverage(retained, sourceCharacters);
+    // Coverage can only be measured against a text layer; OCR pages count as unverified instead of complete.
+    const textLayerPages = pageCount - scannedPages.size;
+    const coverage = textLayerCoverage(retained, sourceCharacters) * (pageCount ? textLayerPages / pageCount : 0);
+    if (scannedPages.size) {
+      issues.push(ocr
+        ? `Kelengkapan hanya dapat diukur pada ${textLayerPages}/${pageCount} halaman yang memiliki text layer; halaman hasil OCR tidak terukur otomatis.`
+        : `Halaman pindaian tanpa lapisan teks dilewati: ${scanned.join(", ")}. Buka PDF resmi untuk membaca halaman tersebut.`);
+    }
+    const ocrGlyphs = ocrConfidence.length ? [] : findOcrGlyphs(nodes);
+    const lowTextQuality = ocrGlyphs.length >= LOW_TEXT_QUALITY_GLYPHS;
+    if (lowTextQuality) {
+      const examples = [...new Set(ocrGlyphs)].slice(0, 4).map((glyph) => `"${glyph}"`).join(", ");
+      issues.push(`Text layer PDF tampaknya hasil OCR penerbit: ${ocrGlyphs.length} potongan kata dengan huruf/angka tertukar, misalnya ${examples}.`);
+    }
     if (retained < sourceCharacters) issues.push(`${sourceCharacters - retained} karakter nonspasi text layer tidak masuk dalam node.`);
+    if (garbled.length) issues.push(`Lapisan teks PDF rusak pada halaman ${garbled.join(", ")}. Bagian tersebut hanya ditampilkan jika dapat dibaca.`);
     if (empty.length) issues.push(`Halaman tanpa teks yang terbaca: ${empty.join(", ")}.`);
     if (rotated.length) issues.push(`Teks berotasi, urutan visual perlu diperiksa pada halaman ${rotated.join(", ")}.`);
     if (tableLayoutEstimated) issues.push("Kolom lampiran diperkirakan dari jarak horizontal antar teks.");
@@ -380,7 +495,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     if (pagesRead !== pageCount) throw new SourceFailure("parse-error", source, `Jumlah halaman dibaca ${pagesRead}/${pageCount}.`);
     const document: OfficialDocument = {
       frbr, sources, pageCount,
-      extraction: { method: ocrConfidence.length ? "ocr" : "text-layer", parserVersion, extractedAt: new Date().toISOString(), coverage, issues },
+      extraction: { method: ocrConfidence.length ? "ocr" : "text-layer", parserVersion, extractedAt: new Date().toISOString(), coverage, issues, ...(lowTextQuality ? { lowTextQuality } : {}) },
       nodes,
     };
     return { state: "ready", document, outline: makeOutline(nodes) };
@@ -396,6 +511,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     return { state: "failed", reason: timeout ? (lampungMirror && stage.step === "download" ? "source-unreachable" : "timeout") : stage.step === "parse" ? "parse-error" : "source-unreachable",
       sourceUrl: source, detail: error instanceof Error ? error.message : undefined };
   } finally {
+    clearTimeout(extraDownloadTimer);
     keepAliveAgent.destroy();
     await rm(directory, { force: true, recursive: true });
   }

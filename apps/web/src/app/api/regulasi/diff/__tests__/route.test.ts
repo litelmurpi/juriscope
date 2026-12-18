@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { getRegulationMock, getOfficialDocumentMock, discoverVersionPairMock } = vi.hoisted(() => ({
+const { getRegulationMock, getOfficialDocumentMock, discoverVersionPairMock, readCachedDiffMock, writeCachedDiffMock } = vi.hoisted(() => ({
   getRegulationMock: vi.fn(),
   getOfficialDocumentMock: vi.fn(),
   discoverVersionPairMock: vi.fn(),
+  readCachedDiffMock: vi.fn<typeof import("../../../../../lib/official-document/cache").readCachedDiff>(),
+  writeCachedDiffMock: vi.fn(async () => false),
 }));
 
 vi.mock("@/lib/pasal-id", async () => {
@@ -29,9 +31,10 @@ vi.mock("@/lib/official-document", async () => {
 });
 
 vi.mock("@/lib/official-document/cache", async () => {
-  return vi.importActual<typeof import("../../../../../lib/official-document/cache")>(
+  const actual = await vi.importActual<typeof import("../../../../../lib/official-document/cache")>(
     "../../../../../lib/official-document/cache",
   );
+  return { ...actual, readCachedDiff: readCachedDiffMock.mockImplementation(actual.readCachedDiff), writeCachedDiff: writeCachedDiffMock };
 });
 
 vi.mock("@/lib/official-document/initial-document", async () => {
@@ -71,6 +74,7 @@ vi.mock("@/lib/official-document/version-pairing", async () => {
 import uu2008Raw from "../../../../../lib/official-document/__fixtures__/uu-2008-11.json";
 import uu2016Raw from "../../../../../lib/official-document/__fixtures__/uu-2016-19.json";
 import { resetOfficialCachesForTest } from "../../../../../lib/official-document/cache";
+import { parserVersion } from "../../../../../lib/official-document/extract";
 import { GET } from "../route";
 
 describe("GET /api/regulasi/diff", () => {
@@ -78,7 +82,48 @@ describe("GET /api/regulasi/diff", () => {
     getRegulationMock.mockReset();
     getOfficialDocumentMock.mockReset();
     discoverVersionPairMock.mockReset();
+    readCachedDiffMock.mockClear();
+    writeCachedDiffMock.mockClear();
     resetOfficialCachesForTest();
+  });
+
+  const manualPair = async (beforeTitle: string, afterTitle: string) => {
+    const work = (title: string, number: string, year: number) => ({
+      title, type: "uu", number, year, status: "in-force",
+    });
+    getRegulationMock
+      .mockResolvedValueOnce({ state: "ready", work: work(beforeTitle, "11", 2008), sourceUrl: "https://peraturan.go.id/files/a.pdf", sourceCandidates: [] })
+      .mockResolvedValueOnce({ state: "ready", work: work(afterTitle, "19", 2016), sourceUrl: "https://peraturan.go.id/files/b.pdf", sourceCandidates: [] });
+    const current = (raw: typeof uu2008Raw) => ({
+      ...raw, extraction: { ...raw.extraction, parserVersion },
+    });
+    getOfficialDocumentMock
+      .mockResolvedValueOnce({ state: "ready", document: current(uu2008Raw), outline: [] })
+      .mockResolvedValueOnce({ state: "ready", document: current(uu2016Raw as typeof uu2008Raw), outline: [] });
+    const res = await GET(new Request(
+      "http://localhost/api/regulasi/diff?before=akn/id/act/uu/2008/11&after=akn/id/act/uu/2016/19",
+    ));
+    expect(res.status).toBe(200);
+    return (await res.json()) as { state: string; freeComparison?: boolean };
+  };
+
+  it("labels a free comparison and skips the shared diff cache", async () => {
+    const body = await manualPair("Undang-Undang tentang Informasi dan Transaksi Elektronik", "Undang-Undang tentang Keimigrasian");
+    expect(body.state).toBe("ready");
+    expect(body.freeComparison).toBe(true);
+    expect(readCachedDiffMock).not.toHaveBeenCalled();
+    expect(writeCachedDiffMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps persisting a manual pair that is an amendment of the other regulation", async () => {
+    const body = await manualPair(
+      "Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+      "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan atas Undang-Undang Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik",
+    );
+    expect(body.state).toBe("ready");
+    expect(body.freeComparison).toBeUndefined();
+    expect(readCachedDiffMock).toHaveBeenCalledTimes(1);
+    expect(writeCachedDiffMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns 400 when parameters are missing, mixed, identical, or non-allowlisted PDF", async () => {
@@ -165,7 +210,7 @@ describe("GET /api/regulasi/diff", () => {
       .mockResolvedValueOnce({
         state: "ready",
         work: { title: "UU 19/2016", type: "uu", number: "19", year: 2016 },
-        sourceUrl: "https://peraturan.go.id/files/uu-19-2016.pdf",
+        sourceUrl: "https://peraturan.go.id/id/uu-no-19-tahun-2016",
         sourceCandidates: [],
       });
 
@@ -188,11 +233,13 @@ describe("GET /api/regulasi/diff", () => {
       failedSide: string;
       reason: string;
       afterSourceUrl: string;
+      message: string;
     };
     expect(body.state).toBe("unavailable");
     expect(body.failedSide).toBe("after");
     expect(body.reason).toBe("scanned-needs-ocr");
     expect(body.afterSourceUrl).toBe("https://peraturan.go.id/files/uu-19-2016.pdf");
+    expect(body.message).toContain("Teks pindaian belum tersedia");
   });
 
   it("returns state=ready full official diff on auto-discovery success", async () => {
@@ -335,24 +382,36 @@ describe("GET /api/regulasi/diff", () => {
     expect(body.reason).toBe("metadata_busy");
   });
 
-  it("serves cached diff on repeat requests without calling getOfficialDocument and includes Cache-Control", async () => {
-    getRegulationMock.mockResolvedValue({
+  it.each([true, false])("only caches a repeat diff when it uses current extractions (%s)", async (current) => {
+    getRegulationMock.mockImplementation(async (frbr: string) => ({
       state: "ready",
-      work: { title: "UU 11/2008", type: "uu", number: "11", year: 2008 },
+      work: frbr.endsWith("2016/19")
+        ? { title: "Undang-Undang Nomor 19 Tahun 2016 tentang Perubahan atas Undang-Undang Nomor 11 Tahun 2008", type: "uu", number: "19", year: 2016 }
+        : { title: "UU 11/2008", type: "uu", number: "11", year: 2008 },
       sourceUrl: "https://peraturan.go.id/files/uu-11-2008.pdf",
       sourceCandidates: [],
-    });
+    }));
 
+    const prepare = (document: typeof uu2008Raw | typeof uu2016Raw) => ({
+      state: "ready",
+      document: {
+        ...document,
+        extraction: { ...document.extraction, parserVersion: current ? parserVersion : "official-layout-4" },
+      },
+      outline: [],
+    });
     getOfficialDocumentMock
-      .mockResolvedValueOnce({ state: "ready", document: uu2008Raw, outline: [] })
-      .mockResolvedValueOnce({ state: "ready", document: uu2016Raw, outline: [] });
+      .mockResolvedValueOnce(prepare(uu2008Raw))
+      .mockResolvedValueOnce(prepare(uu2016Raw))
+      .mockResolvedValueOnce(prepare(uu2008Raw))
+      .mockResolvedValueOnce(prepare(uu2016Raw));
 
     const req1 = new Request(
       "http://localhost/api/regulasi/diff?before=akn/id/act/uu/2008/11&after=akn/id/act/uu/2016/19",
     );
     const res1 = await GET(req1);
     expect(res1.status).toBe(200);
-    expect(res1.headers.get("Cache-Control")).toContain("s-maxage=3600");
+    expect(res1.headers.get("Cache-Control")?.includes("s-maxage=3600") ?? false).toBe(current);
     expect(getOfficialDocumentMock).toHaveBeenCalledTimes(2);
 
     getOfficialDocumentMock.mockClear();
@@ -362,7 +421,7 @@ describe("GET /api/regulasi/diff", () => {
     );
     const res2 = await GET(req2);
     expect(res2.status).toBe(200);
-    expect(res2.headers.get("Cache-Control")).toContain("s-maxage=3600");
-    expect(getOfficialDocumentMock).not.toHaveBeenCalled();
+    expect(res2.headers.get("Cache-Control")?.includes("s-maxage=3600") ?? false).toBe(current);
+    expect(getOfficialDocumentMock).toHaveBeenCalledTimes(current ? 0 : 2);
   });
 });
