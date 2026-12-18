@@ -7,22 +7,22 @@ Juriscope adalah aplikasi web untuk membaca peraturan Indonesia, membandingkan v
 | Informasi | Keterangan |
 | --- | --- |
 | Kompetisi | TECHCOMFEST 2027 |
-| Tim | <!-- TODO: isi --> |
-| Institusi | <!-- TODO: isi --> |
+| Tim | Bangan |
+| Institusi | Universitas Amikom Yogyakarta, S1 Sistem Informasi |
 | Kategori | Web Application Competition |
 | Subtema | Sub-Tema 1 — Smart Governance & Public Service (SDG 16) |
-| Aplikasi | <!-- TODO: isi --> |
+| Aplikasi | [juriscope-three.vercel.app](https://juriscope-three.vercel.app/) |
 | Repository | [litelmurpi/juriscope](https://github.com/litelmurpi/juriscope) |
 
 ## Tim
 
-**Nama tim** <!-- TODO: isi -->
+**Nama tim:** Bangan
 
-| Nama anggota |
-| --- |
-| <!-- TODO: nama anggota --> |
-| <!-- TODO: nama anggota --> |
-| <!-- TODO: nama anggota --> |
+| Nama anggota | Posisi |
+| --- | --- |
+| Ilyas Nur Rohman | Ketua |
+| Yudistira Azfa Dani Wibowo | Anggota |
+| Alief Fathin Adi Kusuma | Anggota |
 
 ## Masalah, solusi, dan pengguna
 
