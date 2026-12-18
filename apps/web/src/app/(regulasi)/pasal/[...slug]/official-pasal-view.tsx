@@ -123,6 +123,7 @@ import {
 import {
   AutoRecheck,
   DocumentStatusBox,
+  EXTRACTION_CEILING_S,
 } from "./extraction-status";
 import styles from "./pasal.module.css";
 
@@ -2311,7 +2312,9 @@ export function OfficialPasalView({
               frbr: initialDoc.frbr,
               ids: toFetch.join(","),
             });
-            const response = await fetch(`/api/regulasi/nodes?${query.toString()}`);
+            const response = await fetch(`/api/regulasi/nodes?${query.toString()}`, {
+              signal: AbortSignal.timeout((EXTRACTION_CEILING_S + 5) * 1000),
+            });
             if (!response.ok) {
               throw new Error(`HTTP ${response.status}`);
             }

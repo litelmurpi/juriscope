@@ -138,7 +138,7 @@ describe("getOfficialDocument candidate fallback", () => {
     );
   });
 
-  it("stops without trying fallback when the first candidate returns scanned-needs-ocr", async () => {
+  it("retains the OCR failure when neither official candidate has readable text", async () => {
     const primaryUrl = "https://peraturan.bpk.go.id/Download/2/uu-2-2026.pdf";
     const secondaryUrl = "https://peraturan.go.id/files/uu-2-2026.pdf";
 
@@ -153,7 +153,7 @@ describe("getOfficialDocument candidate fallback", () => {
       state: "failed",
       reason: "scanned-needs-ocr",
       sourceUrl: primaryUrl,
-    });
+    }).mockResolvedValueOnce({ state: "failed", reason: "source-unreachable", sourceUrl: secondaryUrl });
 
     const result = await getOfficialDocument("akn/id/act/uu/2026/2");
     expect(result).toEqual({
@@ -161,7 +161,29 @@ describe("getOfficialDocument candidate fallback", () => {
       reason: "scanned-needs-ocr",
       sourceUrl: primaryUrl,
     });
-    expect(extractOfficialDocumentMock).toHaveBeenCalledTimes(1);
+    expect(extractOfficialDocumentMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases extraction slots when a metadata lookup outlives the request", async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms === 85_000 ? 30 : ms));
+    getRegulationMock.mockImplementation(() => new Promise(() => {}));
+    const requests = [2010, 2011, 2012, 2013].map((year) => getOfficialDocument(`akn/id/act/uu/${year}/987`));
+    try {
+      await expect(Promise.all(requests)).resolves.toEqual(requests.map(() =>
+        ({ state: "failed", reason: "timeout", sourceUrl: null }),
+      ));
+      expect(getRegulationMock).toHaveBeenCalledTimes(4);
+    } finally {
+      deadline.mockRestore();
+    }
+
+    const source = "https://peraturan.go.id/files/available.pdf";
+    const frbr = "akn/id/act/uu/2014/987";
+    const ready = cachedDocument(frbr, source);
+    getRegulationMock.mockResolvedValue({ state: "ready", sourceUrl: source, sourceCandidates: [source] });
+    extractOfficialDocumentMock.mockResolvedValue(ready);
+    await expect(getOfficialDocument(frbr)).resolves.toEqual(ready);
   });
 
   it("serves an offline-only legacy document without attempting request-time extraction", async () => {

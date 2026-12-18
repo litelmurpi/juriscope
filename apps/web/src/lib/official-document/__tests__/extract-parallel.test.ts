@@ -5,13 +5,19 @@ import { buildPageLayout, extractPageRawData, readLayout } from "../layout";
 
 const { getDocument, sourceResponses } = vi.hoisted(() => ({
   getDocument: vi.fn(),
-  sourceResponses: new Map<string, { body: string; type: string }>(),
+  sourceResponses: new Map<string, { body: string; type: string } | "hang" | "tls">(),
 }));
 vi.mock("unpdf", () => ({ getResolvedPDFJS: async () => ({ getDocument }) }));
 vi.mock("../source", async (importOriginal) => ({
   ...await importOriginal<typeof import("../source")>(),
   openOfficial: async (url: URL) => {
     const source = sourceResponses.get(url.pathname);
+    if (source === "tls") throw new Error("unable to verify the first certificate");
+    if (source === "hang") {
+      return { url, response: Object.assign(new Readable({ read() {} }), {
+        headers: { "content-type": "application/pdf" },
+      }) };
+    }
     return { url, response: Object.assign(Readable.from([Buffer.from(source?.body ?? "%PDF-1.7")]),
       { headers: source ? { "content-type": source.type } : {} }) };
   },
@@ -173,6 +179,28 @@ describe("official PDF extraction without OCR", () => {
       ] } });
       expect(getDocument).toHaveBeenCalledTimes(2);
     } finally {
+      sourceResponses.clear();
+    }
+  });
+
+  it.each(["hang", "tls"] as const)("reads the main PDF when a catalogue download fails (%s)", async (failure) => {
+    const setTimer = globalThis.setTimeout;
+    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, ms) => setTimer(callback, ms === 10_000 ? 15 : ms));
+    sourceResponses.set("/catalogue", {
+      body: '<a href="/main.pdf">PDF</a><a href="/lampiran.pdf">Lampiran</a>',
+      type: "text/html",
+    });
+    sourceResponses.set("/lampiran.pdf", failure);
+    setPages([["Pasal 1", "Ketentuan pertama."]]);
+    try {
+      const result = await extractOfficialDocument(frbr, "https://peraturan.go.id/catalogue", undefined, AbortSignal.timeout(1000));
+      expect(result).toMatchObject({
+        state: "ready",
+        document: { pageCount: 1, extraction: { issues: [expect.stringContaining("/lampiran.pdf")] } },
+        outline: [expect.objectContaining({ label: "Pasal 1" })],
+      });
+    } finally {
+      timeout.mockRestore();
       sourceResponses.clear();
     }
   });

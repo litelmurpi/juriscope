@@ -25,6 +25,8 @@ const IN_MEMORY_PDF_LIMIT = 25 * 1024 * 1024;
 const PUBLIC_PDF_LIMIT = 60 * 1024 * 1024;
 const PAGE_EXTRACT_BATCH_SIZE = 8;
 const MULTI_PDF_DOWNLOAD_CONCURRENCY = 3;
+const ON_DEMAND_CATALOG_DOWNLOAD_MS = 60_000;
+const ON_DEMAND_EXTRA_DOWNLOAD_MS = 10_000;
 type Pdf = Awaited<ReturnType<typeof getDocumentProxy>>;
 type Page = Awaited<ReturnType<Pdf["getPage"]>>;
 type Role = OfficialDocument["sources"][number]["role"];
@@ -93,6 +95,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
   const keepAliveAgent = new Agent({ keepAlive: true, maxSockets: 4 });
   let fileSequence = 0;
   let source = sourceUrl;
+  let extraDownloadTimer: ReturnType<typeof setTimeout> | undefined;
   const stage: { step: "download" | "parse" } = { step: "download" };
   try {
     const parser = createOfficialParser<OfficialLine>();
@@ -142,6 +145,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
       signal.addEventListener("abort", onAbort, { once: true });
 
       try {
+        signal.throwIfAborted();
         for await (const rawChunk of response) {
           signal.throwIfAborted();
           const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
@@ -165,6 +169,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
             await writeChunk(diskStream, chunk);
           }
         }
+        signal.throwIfAborted();
         if (diskStream) {
           await new Promise<void>((resolve, reject) => {
             diskStream!.end((err?: Error | null) => (err ? reject(err) : resolve()));
@@ -173,6 +178,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
           try {
             const prefix = Buffer.alloc(1024);
             await file.read(prefix);
+            signal.throwIfAborted();
             return { pdf: hasPdfHeader(prefix), bytes, digest: hash.digest("hex"), filepath: diskPath };
           } finally {
             await file.close();
@@ -186,7 +192,9 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
           buffer,
         };
       } catch (err) {
+        response.destroy();
         diskStream?.destroy();
+        signal.throwIfAborted();
         throw err;
       } finally {
         signal.removeEventListener("abort", onAbort);
@@ -367,28 +375,50 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
         throw new SourceFailure("needs-ingestion", source, "Katalog memiliki lebih dari 8 PDF dan perlu ingestion.");
       }
 
-      const downloadedParts: Array<{ url: URL; role: Role; downloaded: DownloadedSource }> = new Array(candidates.length);
+      const downloadedParts: Array<{ url: URL; role: Role; downloaded: DownloadedSource }> = [];
+      const failedParts: Array<{ url: URL; role: Role; error: unknown }> = [];
+      const isMain = ({ role }: { role: Role }) => role === "body" || role === "combined";
+      const extraDownloads = new AbortController();
+      const catalogSignal = onDemand && candidates.length > 1
+        ? AbortSignal.any([onDemand, AbortSignal.timeout(ON_DEMAND_CATALOG_DOWNLOAD_MS), extraDownloads.signal])
+        : onDemand;
       for (let i = 0; i < candidates.length; i += MULTI_PDF_DOWNLOAD_CONCURRENCY) {
         const batch = candidates.slice(i, i + MULTI_PDF_DOWNLOAD_CONCURRENCY);
-        await Promise.all(
-          batch.map(async (candidate, offset) => {
-            stage.step = "download";
-            const candidateHref = candidate.url.href;
-            source = candidateHref;
-            const signal = onDemand ?? AbortSignal.timeout(90_000);
+        const results = await Promise.allSettled(
+          batch.map(async (candidate) => {
+            const signal = catalogSignal ?? AbortSignal.timeout(90_000);
             const part = await openOfficial(candidate.url, signal, keepAliveAgent);
-            source = part.url.href;
             const downloaded = await download(part.response, signal);
             if (!downloaded.pdf) {
               throw new SourceFailure("not-pdf", part.url.href, "Tautan berkas tidak mengembalikan PDF.");
             }
-            downloadedParts[i + offset] = {
-              url: part.url,
-              role: candidate.role,
-              downloaded,
-            };
+            if (onDemand && candidates.length > 1 && isMain(candidate) && !extraDownloadTimer) {
+              extraDownloadTimer = setTimeout(
+                () => extraDownloads.abort(new DOMException("Waktu unduh berkas tambahan habis.", "TimeoutError")),
+                ON_DEMAND_EXTRA_DOWNLOAD_MS,
+              ).unref();
+            }
+            return { url: part.url, role: candidate.role, downloaded };
           }),
         );
+        onDemand?.throwIfAborted();
+        for (const [index, result] of results.entries()) {
+          if (result.status === "fulfilled") downloadedParts.push(result.value);
+          else failedParts.push({ ...batch[index]!, error: result.reason });
+        }
+      }
+
+      const missingMain = failedParts.find(isMain);
+      if (missingMain && !downloadedParts.some(isMain)) {
+        source = missingMain.url.href;
+        throw missingMain.error;
+      }
+      if (!downloadedParts.length) {
+        source = candidates[0]!.url.href;
+        throw failedParts[0]!.error;
+      }
+      for (const { url } of failedParts) {
+        issues.push(`Berkas PDF dari katalog tidak dapat dimuat: ${url.href}`);
       }
 
       const parsedDigests = new Set<string>();
@@ -475,6 +505,7 @@ export async function extractOfficialDocument(frbr: string, sourceUrl: string, o
     return { state: "failed", reason: timeout ? (lampungMirror && stage.step === "download" ? "source-unreachable" : "timeout") : stage.step === "parse" ? "parse-error" : "source-unreachable",
       sourceUrl: source, detail: error instanceof Error ? error.message : undefined };
   } finally {
+    clearTimeout(extraDownloadTimer);
     keepAliveAgent.destroy();
     await rm(directory, { force: true, recursive: true });
   }

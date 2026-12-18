@@ -6,14 +6,13 @@ import { ExternalLink, RotateCw } from "lucide-react";
 import styles from "./pasal.module.css";
 
 // The server extraction gives no progress events, so the current stage is
-// inferred from elapsed time. The 85 s ceiling mirrors the AbortSignal.timeout(85_000)
-// extraction budget in lib/official-document/index.ts.
+// inferred from elapsed time. The 85 s ceiling mirrors the server extraction budget.
 const EXTRACTION_STEPS = [
   { from: 0, label: "Mengunduh naskah resmi" },
   { from: 8, label: "Membaca struktur bab dan pasal" },
   { from: 45, label: "Menyiapkan tampilan baca" },
 ] as const;
-const EXTRACTION_CEILING_S = 85;
+export const EXTRACTION_CEILING_S = 85;
 
 function useElapsedSeconds() {
   const [elapsed, setElapsed] = React.useState(0);
@@ -42,6 +41,21 @@ export function ExtractionProgress({
   const current = EXTRACTION_STEPS.reduce((acc, step, i) => (elapsed >= step.from ? i : acc), 0);
   const remaining = Math.max(ceilingSeconds - elapsed, 0);
 
+  if (!remaining) {
+    return (
+      <DocumentStatusBox
+        heading="Waktu muat naskah habis"
+        message="Muat ulang halaman untuk mencoba lagi."
+        officialSourceHref={null}
+      >
+        <button type="button" className={styles.recheckBtn} onClick={() => window.location.reload()}>
+          <RotateCw size={13} aria-hidden="true" />
+          Muat ulang
+        </button>
+      </DocumentStatusBox>
+    );
+  }
+
   return (
     <div className={styles.extractStatus}>
       <div className={styles.extractTrack} aria-hidden="true">
@@ -65,9 +79,7 @@ export function ExtractionProgress({
         <span>Berjalan {formatSeconds(elapsed)}</span>
         <span aria-hidden="true">·</span>
         <span>
-          {remaining > 0
-            ? `Naskah besar bisa butuh hingga ±${formatSeconds(remaining)} lagi`
-            : "Hampir selesai, atau sumber sedang lambat"}
+          {`Naskah besar bisa butuh hingga ±${formatSeconds(remaining)} lagi`}
         </span>
       </p>
       {/* Announce stage changes only, not every tick. */}
@@ -78,41 +90,42 @@ export function ExtractionProgress({
   );
 }
 
-/** Re-runs the server loader on an interval so the page updates by itself once the document is ready. */
+/** Retries once automatically, then leaves the retry button available. */
 export function AutoRecheck({ intervalSeconds }: { intervalSeconds: number }) {
   const router = useRouter();
-  const [left, setLeft] = React.useState(intervalSeconds);
+  const [left, setLeft] = React.useState<number | null>(intervalSeconds);
   const [isPending, startTransition] = React.useTransition();
 
   const recheck = React.useCallback(() => {
-    setLeft(intervalSeconds);
+    setLeft(null);
     startTransition(() => router.refresh());
-  }, [intervalSeconds, router]);
+  }, [router]);
 
   React.useEffect(() => {
     setLeft(intervalSeconds);
   }, [intervalSeconds]);
 
-  const isPendingRef = React.useRef(isPending);
-  isPendingRef.current = isPending;
-
+  const counting = left !== null && !isPending;
   React.useEffect(() => {
+    if (!counting) return;
     const id = window.setInterval(() => {
-      if (!document.hidden && !isPendingRef.current) setLeft((prev) => prev - 1);
+      if (!document.hidden) setLeft((prev) => prev === null ? null : prev - 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [counting]);
 
   React.useEffect(() => {
-    if (left <= 0 && !isPending) recheck();
+    if (left !== null && left <= 0 && !isPending) recheck();
   }, [left, isPending, recheck]);
 
   return (
     <div className={styles.recheckRow}>
-      <span className={styles.recheckPulse} aria-hidden="true" />
-      <span>
-        {isPending ? "Memeriksa ulang…" : `Diperiksa ulang otomatis dalam ${formatSeconds(left)}`}
-      </span>
+      {isPending || left !== null ? (
+        <>
+          <span className={styles.recheckPulse} aria-hidden="true" />
+          <span>{left === null ? "Memeriksa ulang…" : `Diperiksa ulang otomatis dalam ${formatSeconds(left)}`}</span>
+        </>
+      ) : null}
       <button type="button" className={styles.recheckBtn} onClick={recheck} disabled={isPending}>
         <RotateCw size={13} aria-hidden="true" />
         Periksa sekarang
