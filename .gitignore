@@ -8,6 +8,8 @@ out/
 dist/
 build/
 .turbo/
+apps/web/.cache/
+*.tsbuildinfo
 
 # Environment Variables (WAJIB DIABAIKAN - JANGAN COMMIT API KEY)
 .env
@@ -39,3 +41,4 @@ Thumbs.db
 *.figcraft
 harvey-clone/
 juriscope-update/
+.worktrees/

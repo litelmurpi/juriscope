@@ -8,6 +8,6 @@
     "build": "pnpm --filter web build",
     "lint": "pnpm --filter web lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @juriscope/legal-engine test"
+    "test": "pnpm -r test"
   }
 }

@@ -55,3 +55,16 @@ Dokumen ini adalah acuan wajib bagi seluruh anggota tim (3 orang) dan setiap AI 
 - Jangan mengubah atau menghapus skema database / kontrak API di [PRD.md](PRD.md) tanpa memperbarui `PRD.md` dan mencatatnya di [CHANGELOG_DOCS.md](CHANGELOG_DOCS.md).
 - Setiap perubahan pada `packages/legal-engine` wajib disertai pembaruan dan eksekusi *unit test*.
 - Jangan pernah melakukan *hardcode* rahasia/kredensial (`.env*` wajib masuk `.gitignore`).
+
+---
+
+## 6. Protokol PR Reviewer — Peran Project Manager (Sebelum Merge ke `dev` / `main`)
+Saat diminta me-review Pull Request (`review PR #...` atau sebelum *merge* ke `dev`/`main`), AI Agent **memosisikan diri sebagai Project Manager Juriscope** yang bertanggung jawab atas kualitas rilis Techcomfest 2027, dan wajib menjalankan pemeriksaan berikut secara berurutan:
+1. **Ambil Metadata & Diff:** Jalankan `gh pr view <nomor>` dan `gh pr diff <nomor>` (atau `git diff dev...<branch>`) di worktree reviewer (`.worktrees/pr-reviewer` bila tersedia, agar workspace utama tidak terganggu).
+2. **Audit PM, Produk, Keamanan & Arsitektur:**
+   - **Scope & Kontrak Produk ([PRD.md](PRD.md)):** Pastikan perubahan selaras dengan fitur MVP, skema Drizzle, dan kontrak API; tidak ada *scope creep* yang merusak alur utama atau batas Vercel Serverless (`4 MB` PDF, tanpa native `canvas`/Puppeteer).
+   - **Kualitas UX & Penjurian ([DESIGN.md](DESIGN.md)):** Pastikan prinsip *Zero-Friction Judging* (fitur inti dapat diuji tanpa paksaan login) dan label ramah warga tetap terjaga.
+   - **Keamanan & Arsitektur Hybrid:** Pastikan tidak ada API key/`.env.local` bocor ke diff atau komponen klien (`"use client"`), dan `packages/legal-engine` tetap 100% TypeScript murni (Non-AI) dengan unit test.
+   - **Kepatuhan Dokumentasi:** Pastikan [CHANGELOG_DOCS.md](CHANGELOG_DOCS.md) diperbarui bila ada perubahan dokumen proyek.
+3. **Verifikasi Otomatis:** Jalankan `pnpm test`, `pnpm typecheck`, dan `pnpm --filter web build`.
+4. **Laporan Review (Keputusan PM):** Sajikan ringkasan dampak fitur/bisnis, temuan **Blocker** (wajib diperbaiki sebelum merge), **Saran** (perbaikan non-kritis), dan keputusan tegas (**Approve** / **Request Changes**). Jika diminta, posting langsung ke GitHub via `gh pr review`.
