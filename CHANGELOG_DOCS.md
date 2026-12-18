@@ -17,6 +17,16 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-18 23:38 WIB] — `README.md` (identitas tim dan tautan aplikasi)
+- **Pelaku:** Claude Opus 5.5 (Orca coordinator)
+- **Perubahan:** Mengisi nama tim (Bangan), institusi (Universitas Amikom Yogyakarta, S1 Sistem Informasi), tautan aplikasi Vercel, dan nama ketua serta dua anggota.
+- **Alasan:** Melengkapi placeholder README dari data kartu mahasiswa tim untuk pengumpulan TECHCOMFEST 2027.
+
+### [2026-12-18 23:31 WIB] — `README.md` (panduan kompetisi dan pengembangan)
+- **Pelaku:** Sol (Codex, Orca worker)
+- **Perubahan:** Menyusun ulang README dengan informasi kompetisi dan tim, panduan demo, fitur dan akses, arsitektur, penggunaan AI, integrasi, API, instalasi, pengujian, serta atribusi.
+- **Alasan:** Membantu juri dan pengembang menemukan cara mencoba aplikasi serta memahami perilaku dan batas implementasi saat ini.
+
 ### [2026-12-18 20:00 WIB] — `PRD.md` (v1.17 → v1.18)
 - **Pelaku:** AI Agent (Codex, Orca worker)
 - **Perubahan:** Mencatat batas muatan awal pembaca dan opsi pengambilan daftar pasal lewat endpoint node.
