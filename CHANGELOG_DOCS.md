@@ -17,6 +17,11 @@ Setiap entri wajib memuat:
 
 ## Riwayat Perubahan (*Terbaru di Atas*)
 
+### [2026-12-18 20:00 WIB] — `PRD.md` (v1.17 → v1.18)
+- **Pelaku:** AI Agent (Codex, Orca worker)
+- **Perubahan:** Mencatat batas muatan awal pembaca dan opsi pengambilan daftar pasal lewat endpoint node.
+- **Alasan:** Pembaca bisa menunda bagian naskah yang besar sambil mempertahankan daftar pasal lengkap.
+
 ### [2026-12-18 14:18 WIB] — `PRD.md` (v1.16 → v1.17)
 - **Pelaku:** AI Agent (Codex, Orca worker)
 - **Perubahan:** Menjelaskan ekstraksi langsung PDF dengan mayoritas halaman berteks, daftar halaman pindaian yang dilewati, dan dampaknya pada nilai kelengkapan.

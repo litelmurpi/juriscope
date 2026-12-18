@@ -1,6 +1,10 @@
-import type { OfficialDocument, OfficialDocumentResult, OfficialNode } from "./types";
+import type { OfficialDocumentResult, OfficialNode } from "./types";
 
-export const INITIAL_READER_BYTE_BUDGET = 300_000;
+const INLINE_READER_BYTE_BUDGET = 300_000;
+export const INITIAL_READER_BYTE_BUDGET = 1_000_000;
+
+type ReadyDocument = Extract<OfficialDocumentResult, { state: "ready" }>;
+export type InitialReaderResult = OfficialDocumentResult | { state: "deferred" };
 
 export type FailedReason = Extract<OfficialDocumentResult, { state: "failed" }>["reason"];
 
@@ -54,44 +58,78 @@ export function toStubRootNode(node: OfficialNode): OfficialNode {
   };
 }
 
+function serializedBytes(value: object) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+function firstArticlePath(nodes: OfficialNode[]): OfficialNode[] {
+  for (const node of nodes) {
+    if (node.kind === "article" && node.lines.some((line) => !line.furniture && line.text.trim())) {
+      return [node];
+    }
+    const childPath = firstArticlePath(node.children);
+    if (childPath.length) return [node, ...childPath];
+  }
+  return [];
+}
+
+function projectNode(node: OfficialNode, articlePath: Set<string>): OfficialNode {
+  if (articlePath.has(node.id)) {
+    return { ...node, children: node.children.map((child) => projectNode(child, articlePath)) };
+  }
+  if (node.kind === "attachment" && node.children.length && node.lines.length <= 50) {
+    return { ...node, children: node.children.map(toStubRootNode) };
+  }
+  return toStubRootNode(node);
+}
+
 export function buildInitialReaderDocument(
-  document: OfficialDocument,
+  result: ReadyDocument,
   byteBudget = INITIAL_READER_BYTE_BUDGET,
-): OfficialDocument {
-  let usedBytes = 0;
-  let budgetExceeded = false;
-  let keptAny = false;
+): ReadyDocument | { state: "deferred" } {
+  const { document } = result;
+  const baseBytes = serializedBytes(withNodes(result, []));
+  let nodeBytes = 0;
+  if (baseBytes <= byteBudget && document.nodes.every((node, index) => {
+    nodeBytes += serializedBytes(node);
+    return nodeBytes <= INLINE_READER_BYTE_BUDGET && baseBytes + nodeBytes + index <= byteBudget;
+  })) return result;
 
-  const nodes = document.nodes.map((node) => {
-    if (budgetExceeded) {
-      return toStubRootNode(node);
-    }
-    const nodeBytes = Buffer.byteLength(JSON.stringify(node), "utf8");
-    if (keptAny && usedBytes + nodeBytes > byteBudget) {
-      budgetExceeded = true;
-      // Split oversized container attachments (e.g. UU Cipta Kerja Lampiran I) into per-chapter stubs
-      if (node.kind === "attachment" && node.children.length > 0 && node.lines.length <= 50) {
-        const headerBytes = Buffer.byteLength(JSON.stringify({ ...node, children: [] }), "utf8");
-        usedBytes += headerBytes;
-        let childExceeded = false;
-        const chunkedChildren = node.children.map((child) => {
-          if (childExceeded) return toStubRootNode(child);
-          const childBytes = Buffer.byteLength(JSON.stringify(child), "utf8");
-          if (usedBytes + childBytes > byteBudget) {
-            childExceeded = true;
-            return toStubRootNode(child);
-          }
-          usedBytes += childBytes;
-          return child;
-        });
-        return { ...node, children: chunkedChildren };
-      }
-      return toStubRootNode(node);
-    }
-    usedBytes += nodeBytes;
-    keptAny = true;
-    return node;
-  });
+  const structure = withNodes(result, document.nodes.map(toStubRootNode));
+  const bytesLeft = byteBudget - serializedBytes(structure);
+  if (bytesLeft < 0) return { state: "deferred" };
+  return includeInitialText(result, structure, bytesLeft);
+}
 
-  return budgetExceeded ? { ...document, nodes } : document;
+export function buildReaderManifest(result: ReadyDocument): ReadyDocument {
+  const structure = withNodes(result, result.document.nodes.map(toStubRootNode));
+  return includeInitialText(result, structure, INLINE_READER_BYTE_BUDGET);
+}
+
+function withNodes(result: ReadyDocument, nodes: OfficialNode[]): ReadyDocument {
+  return { ...result, document: { ...result.document, nodes } };
+}
+
+function includeInitialText(result: ReadyDocument, structure: ReadyDocument, bytesLeft: number) {
+  const { document } = result;
+  const stubs = structure.document.nodes;
+  const path = firstArticlePath(document.nodes);
+  const articlePath = new Set(path.map((node) => node.id));
+  const firstRoot = document.nodes.indexOf(path[0]);
+  // Reserve the first article before spending bytes on the preamble or attachment headers.
+  const order = document.nodes.map((_, index) => index).filter((index) => index !== firstRoot);
+  if (firstRoot >= 0) order.unshift(firstRoot);
+  for (const index of order) {
+    const node = document.nodes[index];
+    const projected = ["title", "considering", "observing", "approval"].includes(node.kind)
+      ? node
+      : projectNode(node, articlePath);
+    if (projected.lines.length === 0 && projected.children.length === 0) continue;
+    const addedBytes = serializedBytes(projected) - serializedBytes(stubs[index]);
+    if (addedBytes <= bytesLeft) {
+      stubs[index] = projected;
+      bytesLeft -= addedBytes;
+    }
+  }
+  return structure;
 }

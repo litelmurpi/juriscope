@@ -26,6 +26,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
 const { getRegulation, regulationPath } = await import("../src/lib/pasal-id.ts");
 const { extractOfficialDocument } = await import("../src/lib/official-document/extract.ts");
 const { writeCachedDocument, writeLocalDocument } = await import("../src/lib/official-document/cache.ts");
+const { missingCatalogPdfs } = await import("../src/lib/official-document/types.ts");
 
 if (!positionals.length) {
   console.error("Usage: pnpm --filter web ingest:regulations [--local] [--pin] [--dry-run] [--no-ocr] [--output directory] <frbr...>");
@@ -60,6 +61,12 @@ try {
     const elapsedMs = Math.round(performance.now() - start);
     if (result.state === "failed") {
       console.log(JSON.stringify({ frbr, elapsedMs, ...result }));
+      process.exitCode = 1;
+      continue;
+    }
+    const failedParts = missingCatalogPdfs(result.document);
+    if (failedParts.length) {
+      console.log(JSON.stringify({ frbr, status: "partial", pages: result.document.pageCount, failedParts, elapsedMs }));
       process.exitCode = 1;
       continue;
     }

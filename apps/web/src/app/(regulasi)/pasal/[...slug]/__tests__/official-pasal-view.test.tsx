@@ -291,7 +291,7 @@ describe("official-pasal-view UI upgrades on top of perf layer", () => {
   it("wires ExtractionProgress into the Suspense fallback and loading.tsx without a pre-Suspense await", () => {
     expect(pageSource).toContain("<ExtractionProgress />");
     expect(loadingSource).toContain("<ExtractionProgress />");
-    expect(pageSource).toContain("const preparedResult: OfficialDocumentResult");
+    expect(pageSource).toMatch(/getOfficialDocument\(frbrPath\)\.then\(\(result\) =>\s*result\.state === "ready" \? buildInitialReaderDocument\(result\) : result/);
     // isRegulationSaved stays inside the parallel Promise.all, not awaited serially.
     expect(pageSource).not.toMatch(/const initialSaved = await isRegulationSaved/);
     expect(pageSource).toContain("initialDiffData={initialDiffData}");

@@ -1,9 +1,15 @@
-import { lookupOfficialNodes } from "@/lib/official-document";
+import { getOfficialDocument, lookupOfficialNodes } from "@/lib/official-document";
+import { buildReaderManifest } from "@/lib/official-document/initial-document";
 import { officialNodesQuery } from "@/lib/official-document/query";
 import type { OfficialNode } from "@/lib/official-document/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
+
+const failedStatus = {
+  "no-source": 404, "scanned-needs-ocr": 422, "needs-ingestion": 422, "rate-limited": 429,
+  "source-unreachable": 502, "not-pdf": 502, "parse-error": 502, timeout: 504,
+};
 
 function* chunks(nodes: OfficialNode[]): Generator<string> {
   yield "[";
@@ -18,13 +24,19 @@ function* chunks(nodes: OfficialNode[]): Generator<string> {
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  if (params.get("view") === "outline") {
+    const frbr = officialNodesQuery.shape.frbr.safeParse(params.get("frbr"));
+    if (!frbr.success || params.has("ids")) return Response.json({ error: "invalid_query" }, { status: 400 });
+    const result = await getOfficialDocument(frbr.data);
+    return result.state === "ready"
+      ? Response.json(buildReaderManifest(result))
+      : Response.json(result, { status: failedStatus[result.reason] });
+  }
   const parsed = officialNodesQuery.safeParse({ frbr: params.get("frbr"), ids: params.get("ids") });
   if (!parsed.success) return Response.json({ error: "invalid_query" }, { status: 400 });
   const result = await lookupOfficialNodes(parsed.data.frbr, [...new Set(parsed.data.ids)]);
   if (result.state === "failed") {
-    const status = { "no-source": 404, "scanned-needs-ocr": 422, "needs-ingestion": 422, "rate-limited": 429,
-      "source-unreachable": 502, "not-pdf": 502, "parse-error": 502, timeout: 504 }[result.reason];
-    return Response.json({ error: result.reason }, { status });
+    return Response.json({ error: result.reason }, { status: failedStatus[result.reason] });
   }
   const nodes = chunks(result.nodes);
   const body = new ReadableStream<string>({

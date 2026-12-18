@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Metadata } from "next";
 import { and, eq } from "drizzle-orm";
 import Link from "next/link";
@@ -17,7 +18,6 @@ import {
 } from "@/lib/official-document/cache";
 import type { OfficialDiffApiResponse } from "@/lib/official-document/diff-types";
 import { buildInitialReaderDocument } from "@/lib/official-document/initial-document";
-import type { OfficialDocumentResult } from "@/lib/official-document/types";
 import { getRegulation, regulationPath } from "@/lib/pasal-id";
 import { findPreviewBySlug } from "@/lib/regulation-preview-data";
 import { orderPairChronologically } from "./official-diff-helpers";
@@ -32,6 +32,9 @@ import styles from "./pasal.module.css";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
+
+// React's development Flight stream traces awaited I/O, including raw document cache reads.
+const loadOutsideRender = process.env.NODE_ENV === "development" ? AsyncLocalStorage.snapshot() : null;
 
 type Props = {
   params: Promise<{ slug: string[] }>;
@@ -205,8 +208,12 @@ async function OfficialPasalLoader({
       ? readCachedDiffForTarget(frbrPath, initialCompareFrbr)
       : Promise.resolve(null);
 
+  const loadReader = () =>
+    getOfficialDocument(frbrPath).then((result) =>
+      result.state === "ready" ? buildInitialReaderDocument(result) : result,
+    );
   const [docResult, { user, saved: initialSaved }, initialDiffData] = await Promise.all([
-    getOfficialDocument(frbrPath),
+    loadOutsideRender ? loadOutsideRender(loadReader) : loadReader(),
     userAndSavedPromise,
     diffHydrationPromise,
   ]);
@@ -215,7 +222,7 @@ async function OfficialPasalLoader({
   let sourceFallback: string | null = null;
   let metadataPromise: Promise<StreamedOfficialMetadata | null> | undefined;
 
-  if (docResult.state === "ready") {
+  if (docResult.state !== "failed") {
     metadataPromise = regPromise.then((r) =>
       r.state === "ready" ? { work: r.work, sourceFallback: r.sourceUrl } : null,
     );
@@ -230,22 +237,13 @@ async function OfficialPasalLoader({
     }
   }
 
-  const preparedResult: OfficialDocumentResult =
-    docResult.state === "ready"
-      ? {
-          state: "ready",
-          document: buildInitialReaderDocument(docResult.document),
-          outline: docResult.outline,
-        }
-      : docResult;
-
   return (
     <OfficialPasalView
       frbrPath={frbrPath}
       work={work}
       sourceFallback={sourceFallback}
       metadataPromise={metadataPromise}
-      documentResult={preparedResult}
+      documentResult={docResult}
       initialUserId={user?.id ?? null}
       initialSaved={initialSaved}
       initialMode={initialMode}

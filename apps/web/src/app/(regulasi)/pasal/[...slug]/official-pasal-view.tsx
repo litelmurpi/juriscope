@@ -98,7 +98,7 @@ import type {
   OfficialDiffUnitPayload,
   OfficialDiffVersionCandidate,
 } from "@/lib/official-document/diff-types";
-import { FAILED_REASON_COPY, type FailedReason } from "@/lib/official-document/initial-document";
+import { FAILED_REASON_COPY, type FailedReason, type InitialReaderResult } from "@/lib/official-document/initial-document";
 import type {
   OfficialDocument,
   OfficialDocumentResult,
@@ -1347,20 +1347,7 @@ function StreamedMetadataBridge({
   return null;
 }
 
-export function OfficialPasalView({
-  frbrPath,
-  work: initialWork,
-  sourceFallback: initialSourceFallback,
-  metadataPromise,
-  documentResult,
-  initialUserId = null,
-  initialSaved = false,
-  initialMode = "baca",
-  initialTab,
-  initialDraft,
-  initialCompareFrbr = null,
-  initialDiffData = null,
-}: {
+type OfficialPasalViewProps = {
   frbrPath: string;
   work: OfficialWorkMetadata | null;
   sourceFallback: string | null;
@@ -1373,7 +1360,66 @@ export function OfficialPasalView({
   initialDraft?: string;
   initialCompareFrbr?: string | null;
   initialDiffData?: InitialDiffHydration | null;
-}) {
+};
+
+export function OfficialPasalView({
+  documentResult,
+  ...props
+}: Omit<OfficialPasalViewProps, "documentResult"> & { documentResult: InitialReaderResult }) {
+  if (documentResult.state === "deferred") {
+    return <DeferredOfficialPasalView key={props.frbrPath} {...props} />;
+  }
+  return <OfficialPasalViewContent {...props} documentResult={documentResult} />;
+}
+
+function DeferredOfficialPasalView(props: Omit<OfficialPasalViewProps, "documentResult">) {
+  const { frbrPath, sourceFallback } = props;
+  const [result, setResult] = React.useState<OfficialDocumentResult | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ frbr: frbrPath, view: "outline" });
+    fetch(`/api/regulasi/nodes?${query}`, {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout((EXTRACTION_CEILING_S + 5) * 1000)]),
+    }).then(async (response) => {
+      const document = (await response.json()) as OfficialDocumentResult;
+      if (!response.ok || document.state !== "ready") throw new Error("Reader outline request failed");
+      if (!controller.signal.aborted) setResult(document);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [attempt, frbrPath]);
+
+  if (result) return <OfficialPasalViewContent {...props} documentResult={result} />;
+  if (!failed) return <p role="status">Memuat daftar pasal…</p>;
+  return (
+    <DocumentStatusBox heading="Daftar pasal gagal dimuat" message="Coba muat kembali daftar pasal." officialSourceHref={sourceFallback}>
+      <button type="button" className={styles.recheckBtn} onClick={() => {
+        setFailed(false);
+        setAttempt((previous) => previous + 1);
+      }}>
+        Coba lagi
+      </button>
+    </DocumentStatusBox>
+  );
+}
+
+function OfficialPasalViewContent({
+  frbrPath,
+  work: initialWork,
+  sourceFallback: initialSourceFallback,
+  metadataPromise,
+  documentResult,
+  initialUserId = null,
+  initialSaved = false,
+  initialMode = "baca",
+  initialTab,
+  initialDraft,
+  initialCompareFrbr = null,
+  initialDiffData = null,
+}: OfficialPasalViewProps) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
   const activeUserId = isPending ? initialUserId : (session?.user?.id ?? null);

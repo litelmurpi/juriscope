@@ -98,6 +98,7 @@ const { values, positionals } = parseArgs({
 
 const { getRegulation, regulationPath } = await import("../src/lib/pasal-id.ts");
 const { extractOfficialDocument, parserVersion } = await import("../src/lib/official-document/extract.ts");
+const { missingCatalogPdfs } = await import("../src/lib/official-document/types.ts");
 const { getDb } = await import("../src/db/index.ts");
 const { sql } = await import("drizzle-orm");
 const {
@@ -161,8 +162,12 @@ try {
       for (const candidateUrl of candidates) {
         const res = await extractOfficialDocument(frbr, candidateUrl, ocr);
         if (res.state === "ready") {
-          docResult = res;
-          break;
+          if (!missingCatalogPdfs(res.document).length) {
+            docResult = res;
+            break;
+          }
+          docResult ??= res;
+          continue;
         }
         failures.push({ reason: res.reason, source: res.sourceUrl, detail: res.detail });
       }
@@ -171,6 +176,13 @@ try {
         process.exitCode = 1;
         continue;
       }
+    }
+
+    const failedParts = missingCatalogPdfs(docResult.document);
+    if (failedParts.length) {
+      console.error(JSON.stringify({ frbr, step: "extract", status: "partial", pages: docResult.document.pageCount, failedParts }));
+      process.exitCode = 1;
+      continue;
     }
 
     const version = docResult.document.extraction.parserVersion;

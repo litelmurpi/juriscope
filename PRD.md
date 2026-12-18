@@ -7,7 +7,7 @@
 | **Sub-Tema** | Sub-Tema 1 — *Smart Governance & Public Service* |
 | **Relevansi SDGs** | **SDG 16** (*Peace, Justice, and Strong Institutions* — Target 16.6 & 16.7) |
 | **Landasan Kontekstual** | Putusan MK No. 91/PUU-XVIII/2020 (*Meaningful Participation*) & UU No. 13/2022 |
-| **Versi PRD** | v1.17 (Ekstraksi PDF Campuran) |
+| **Versi PRD** | v1.18 (Muatan Awal Pembaca) |
 | **Tanggal Pembaruan** | 18 Desember 2026 |
 | **Target Rilis / Pengumpulan** | 18 Desember 2026 pukul 23.59 WIB *(15 hari efektif)* |
 | **Tech Stack** | pnpm Monorepo + Next.js (App Router) + TypeScript + Tailwind CSS + Drizzle ORM + PostgreSQL (Neon) + Better Auth + Vercel |
@@ -358,6 +358,8 @@ erDiagram
 ### Naskah resmi publik
 
 **GET `/api/regulasi/nodes?frbr=<path>&ids=<id,id>`** mengembalikan `{ nodes }` tanpa login. Tiap node memuat `id`, `kind`, `label`, `heading`, `lines`, `pageStart`, `pageEnd`, dan `children`. Baris menyimpan teks, halaman, indentasi, dan perataan, serta penekanan atau sel tabel bila terdeteksi. ID yang tidak ditemukan dilewati. Permintaan tidak valid menghasilkan `400`. Kegagalan sumber menghasilkan kode `no-source`, `source-unreachable`, `not-pdf`, `scanned-needs-ocr`, `needs-ingestion`, `timeout`, `rate-limited`, atau `parse-error` pada field `error`.
+
+Pembaca menyertakan semua node naskah hingga 300.000 byte JSON bila muatan awal, termasuk daftar pasal, masih muat dalam 1.000.000 byte. Untuk naskah lebih besar, bagian lanjutan dimuat melalui `ids`. Jika daftar pasal, metadata, dan penanda bagian sendiri melampaui batas, pembaca memanggil **GET `/api/regulasi/nodes?frbr=<path>&view=outline`** tanpa `ids`. Respons berhasil memuat `{ state: "ready", document, outline }` dengan seluruh daftar pasal dan bagian teks awal. Respons kegagalan sumber memuat `{ state: "failed", reason, sourceUrl }`, dengan `detail` opsional.
 
 Field opsional `lines[].furniture` menandai elemen tepi berulang atau terkonfirmasi oleh awal halaman berikutnya. Nilainya mencakup `running-header`, `page-number`, `catchword`, dan `copy-mark`. Baris bertanda tetap tersedia dalam naskah dan tidak dipakai sebagai isi pasal untuk analisis.
 
